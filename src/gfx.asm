@@ -1,9 +1,11 @@
 ;=============================================================================
-; gfx.asm - F2: pixels, EOR lines, clipping, spans, clear, text
+; gfx.asm - F2/F2b: pixels, lines, clipping, spans, box clear, text
 ;
-; All drawing is EOR (drawing anything twice restores the screen), so it
-; works the same in both INVERT builds.  Screen = 256 x NLINES, 32 bytes per
-; line, bit 7 = leftmost pixel, page-aligned at DRAWBUF*256.
+; Drawing mode (PLOT, LINE, LINE16, HSPAN): ink (default), paper or EOR,
+; chosen by GMODE, which patches opcodes so the inner loops cost nothing.
+; Polarity (INVERT) is resolved here: callers pass GM_INK / GM_PAPER /
+; GM_EOR and never test INVERT.  Text is always EOR.  Screen = 256 x NLINES,
+; 32 bytes per line, bit 7 = leftmost pixel, page-aligned at DRAWBUF*256.
 ;
 ; DRAWBUF  1-byte variable: high byte of the buffer being drawn (initially
 ;          SCREEN>>8).  All drawing goes through ADDR, which reads it; it is
@@ -11,11 +13,12 @@
 ;          "ld a,hi / ld (DRAWBUF),a" and costs ADDR nothing.
 ;
 ; Entry points (none touch IX, IY or AF')
+;   GMODE    A = GM_INK / GM_PAPER / GM_EOR: mode until changed.  Clobbers A
 ;   ADDR     B = x, C = y           -> HL = screen byte.     Clobbers A
-;   PLOT     EOR pixel B = x, C = y.                    Clobbers A, DE, HL
-;   LINE     EOR line (B,C)-(D,E), 8-bit screen coords, both ends drawn.
+;   PLOT     pixel B = x, C = y.                        Clobbers A, DE, HL
+;   LINE     line (B,C)-(D,E), 8-bit screen coords, both ends drawn.
 ;            Same pixels whichever end comes first (Bresenham as gen.py).
-;            Clobbers A, BC, DE, HL
+;            x-major lines collect pixels per byte.  Clobbers A, BC, DE, HL
 ;   CLIP     clip the 16-bit signed line CX0,CY0-CX1,CY1 (words, inputs in
 ;            -16384..16383) to x 0-255, y 0-VIEWH-1.
 ;            Out: Carry = nothing visible; else NC and B,C-D,E = clipped
@@ -23,17 +26,32 @@
 ;            OX0..OY1 are work space.
 ;            Clobbers A, BC, DE, HL
 ;   LINE16   CLIP then LINE.                                 Clobbers all
-;   HSPAN    EOR span x B..D (any order) on line C.    Clobbers A,BC,DE,HL
-;   CLRLINES fill A lines (A >= 1) from line C with BG.   Clobbers A,BC,DE,HL
+;   HSPAN    span x B..D (any order) on line C.        Clobbers A,BC,DE,HL
+;   CLRBOX   fill bytes x B..D (pixels, B <= D; whole bytes) by lines C..E
+;            (C <= E) with paper; nothing outside them.  Clobbers A,BC,DE,HL
+;   CLRLINES fill A lines (A >= 1) from line C with paper.  Same clobbers
 ;   PCHAR    EOR ROM-font char A at byte address HL (0-63; +128 inverse),
 ;            HL advances one column.                     Clobbers A, BC, DE
 ;   PSTR     PCHAR the string at DE (ends $FF) from HL.  Clobbers A,BC,DE,HL
 ;   Text addresses: ld b,column*8 / ld c,pixel line / call ADDR.
 ;
 ; Clipping moves an outside end to each boundary it crosses with an exact
-; rounded intersection (own 16x16 multiply, 32/16 divide; F3 not needed).  The same input always gives the same pixels, so a line
-; heap can erase by redrawing.
+; rounded intersection (own 16x16 multiply, 32/16 divide).  The same input
+; always gives the same pixels.
 ;=============================================================================
+
+; Mode opcodes (polarity resolved here; callers never test INVERT)
+        IF INVERT
+GM_INK   equ $A6                ; AND (HL): ink = clear bits
+GM_PAPER equ $B6                ; OR (HL)
+CPL_INK  equ $2F
+        ELSE
+GM_INK   equ $B6                ; OR (HL): ink = set bits
+GM_PAPER equ $A6                ; AND (HL)
+CPL_INK  equ $00
+        ENDIF
+GM_EOR   equ $AE                ; XOR (HL)
+JRY_INK  equ $30 ^ (CPL_INK & 8)
 
 GFX_START:
 
@@ -63,8 +81,36 @@ PLOT:   call ADDR
         ld e,a
         ld d,PIXTAB>>8
         ld a,(de)
-        xor (hl)
+        jp APPLY
+
+; FLUSH: apply the accumulated bits D to (HL), D = 0.  APPLY: A = bits.
+FLUSH:  ld a,d
+        ld d,0
+APPLY:
+CPL1:   db CPL_INK              ; SMC: CPL for an AND mode, else NOP
+OPM1:   db GM_INK               ; SMC: OR / AND / XOR (HL)
         ld (hl),a
+        ret
+
+;---- GMODE ------------------------------------------------------------------
+; A = GM_INK, GM_PAPER or GM_EOR: drawing mode for PLOT, LINE, LINE16, HSPAN
+; until changed (default ink).  Patches the opcodes below.  Clobbers A
+GMODE:  ld (OPM1),a
+        ld (OPM2),a
+        ld (OPM3),a
+        sub 5                   ; (HL) op -> C op
+        ld (OPC2),a
+        cp $A1                  ; AND C?
+        ld a,0
+        jr nz,.c
+        ld a,$2F                ; CPL: AND modes use an inverted mask
+.c:     ld (CPL1),a
+        ld (CPL2),a
+        ld (CPL3),a
+        ld (CPL4),a
+        and 8                   ; inverted mask also flips the byte-wrap test
+        xor $30
+        ld (JRY),a
         ret
 
 ;---- LINE16 / LINE ----------------------------------------------------------
@@ -87,62 +133,52 @@ LINE:   ld a,d
         ld hl,$25D6             ; y up:   SUB 32  / DEC H
 .dn:    ld e,a                  ; E = |dy|
         ld a,l
-        ld (XS),a               ; SMC step direction
-        ld (YS),a
+        ld (YS),a               ; SMC step direction
+        ld (FYS),a
         ld a,h
-        ld (XSH),a
         ld (YSH),a
+        ld (FYH),a
         call ADDR
         ld a,b
         and 7
+        ld b,a                  ; B = x0 & 7
+        ld a,d
+        cp e
+        jr c,YMAJ
+        ld a,b                  ; ---- x-major: dx >= dy
+        add a,a
+        add a,a
+        add a,a
+        add a,FBIT&255          ; SMC entry: block for the first pixel's bit
+        ld (.fj+1),a
+        ld a,FBIT>>8
+        adc a,0
+        ld (.fj+2),a
+        ld a,d
+        ld (FDX+1),a            ; SMC dx
+        ld bc,FLUSH             ; the last pixel's RET Z flushes and returns
+        push bc
+        ld b,d
+        inc b                   ; dx+1 pixels (dx=255 -> B=0 -> 256)
+        srl a                   ; A = err = dx/2, E = dy
+        ld d,0                  ; D = bits for the current byte
+.fj:    jp FBIT                 ; SMC
+
+YMAJ:   ld a,b                  ; ---- y-major: dy > dx
         add a,PIXTAB&255
         ld c,a
         ld b,PIXTAB>>8
         ld a,(bc)
-        ld c,a                  ; C = pixel mask
-        ld a,d
-        cp e
-        jr c,YMAJ
-        ld (XADD+1),a           ; ---- x-major: dx >= dy
-        ld b,a
-        inc b                   ; dx+1 pixels (dx=255 -> B=0 -> 256)
-        srl a
-        ld d,e                  ; D = dy
-        ld e,a                  ; E = err = dx/2
-XLOOP:  ld a,(hl)               ; 65 T per pixel, 99 T with a y step
-        xor c
-        ld (hl),a
-        rrc c
-        jr c,XNB
-XL1:    ld a,e
-        sub d
-        jr c,XY
-        ld e,a
-        djnz XLOOP
-        ret
-XNB:    inc l
-        jr XL1
-XY:
-XADD:   add a,0                 ; SMC dx
-        ld e,a
-        ld a,l
-XS:     add a,32                ; SMC ADD/SUB
-        ld l,a
-        jr c,XSH
-        djnz XLOOP
-        ret
-XSH:     inc h                   ; SMC INC/DEC
-        djnz XLOOP
-        ret
-
-YMAJ:   ld a,e                  ; ---- y-major: dy > dx
+CPL2:   db CPL_INK              ; SMC
+        ld c,a                  ; C = pixel mask (inverted for AND modes)
+        ld a,e
         ld (YADD+1),a
         ld b,a
         inc b
         srl a
         ld e,a                  ; E = err = dy/2, D = dx
 YLOOP:  ld a,(hl)               ; 72 T per pixel, 95 T with an x step
-        xor c
+OPC2:   db GM_INK-5             ; SMC
         ld (hl),a
         ld a,l
 YS:     add a,32                ; SMC ADD/SUB
@@ -154,15 +190,52 @@ YL1:    ld a,e
         ld e,a
         djnz YLOOP
         ret
-YSH:     inc h                   ; SMC INC/DEC
+YSH:    inc h                   ; SMC INC/DEC
         jr YL1
 YX:
 YADD:   add a,0                 ; SMC dy
         ld e,a
         rrc c
-        jr nc,.n
+JRY:    db JRY_INK,YNB-JRY-2    ; SMC: JR NC / JR C (no wrap: skip INC L)
         inc l
-.n:     djnz YLOOP
+YNB:    djnz YLOOP
+        ret
+
+; x-major loop: one 8-byte block per bit, pixels collected in D and
+; stored once per byte or when y steps.  A = err, E = dy, B = count.
+; 31 T per pixel + 51 T per byte; a y step adds 88 T.
+FBIT:
+        REPT 8,k
+        set 7-k,d
+        sub e
+        call c,FYSTEP
+        dec b
+        ret z
+        ENDR
+        ld c,a                  ; byte done: store it
+        ld a,d
+CPL3:   db CPL_INK              ; SMC
+OPM2:   db GM_INK               ; SMC
+        ld (hl),a
+        ld a,c
+        ld d,0
+        inc l
+        jp FBIT
+
+FYSTEP:
+FDX:    add a,0                 ; SMC dx: err += dx
+        ld c,a
+        ld a,d                  ; store this byte's pixels
+CPL4:   db CPL_INK              ; SMC
+OPM3:   db GM_INK               ; SMC
+        ld (hl),a
+        ld d,0
+        ld a,l
+FYS:    add a,32                ; SMC ADD/SUB
+        ld l,a
+        jr nc,FYN
+FYH:    inc h                   ; SMC INC/DEC
+FYN:    ld a,c
         ret
 
 ;---- CLIP -------------------------------------------------------------------
@@ -364,7 +437,7 @@ HSPAN:  ld a,d
         rrca
         and 31
         sub e
-        ld c,a                  ; C = bytes from first to last
+        ld c,a                  ; C = bytes after the first
         ld a,d
         and 7
         add a,(LMASK+1)&255
@@ -379,48 +452,61 @@ HSPAN:  ld a,d
         ld b,e
         ld e,a
         ld a,(de)               ; A = left mask, B = right mask
-        inc c
+.lp:    inc c
         dec c
-        jr nz,.m
-        and b                   ; one byte
-        xor (hl)
-        ld (hl),a
-        ret
-.m:     xor (hl)
-        ld (hl),a
+        jr nz,.ap
+        and b                   ; last byte
+.ap:    call APPLY
         inc l
+        ld a,$FF
         dec c
-        jr z,.last
-.mid:   ld a,(hl)
-        cpl
-        ld (hl),a
-        inc l
-        dec c
-        jr nz,.mid
-.last:  ld a,b
-        xor (hl)
-        ld (hl),a
+        jp p,.lp
         ret
 
-;---- CLRLINES ---------------------------------------------------------------
+;---- CLRLINES / CLRBOX --------------------------------------------------------
 CLRLINES:
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        push hl                 ; lines*32
+        add a,c                 ; -> CLRBOX 0,255, C, C+A-1
+        dec a
+        ld e,a
         ld b,0
-        call ADDR
-        pop bc
-        dec bc
-        ld d,h
-        ld e,l
-        inc de
-        ld (hl),BG
-        ldir
+        ld d,255
+
+CLRBOX: call ADDR               ; HL = top-left byte
+        ld a,e
+        sub c
+        inc a
+        ld b,a                  ; B = rows
+        ld a,d
+        rrca
+        rrca
+        rrca
+        and 31
+        ld d,a                  ; last byte column
+        ld a,l
+        and 31
+        sub d                   ; 1 - width
+        add a,31
+        ld e,a                  ; E = 32 - width: row step after the run
+        add a,a
+        add a,CLRUN&255         ; SMC: enter the run (32-width)*2 bytes in
+        ld (.ent+1),a
+        ld a,CLRUN>>8
+        adc a,0
+        ld (.ent+2),a
+        ld c,BG
+.ent:   jp CLRUN                ; SMC
+CLRUN:  REPT 31
+        ld (hl),c
+        inc l
+        ENDR
+        ld (hl),c
+        inc hl                  ; may leave a page when the row is full width
+        ld a,l
+        add a,e
+        ld l,a
+        jr nc,.n
+        inc h
+.n:     djnz CLRBOX.ent
         ret
 
 ;---- text -------------------------------------------------------------------

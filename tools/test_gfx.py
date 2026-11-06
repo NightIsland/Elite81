@@ -41,7 +41,9 @@ m.set_breakpoint(TRAP)
 # bytes a call may change outside the screen: GFX work/SMC bytes and stack
 ALLOWED = set(range(sym['STACKTOP'] - 64, sym['STACKTOP']))
 ALLOWED |= set(range(sym['CX0'], sym['OY1'] + 2))
-for lab in ('XS', 'YS', 'XSH', 'YSH', 'XADD', 'YADD', 'CLIP.bnd'):
+for lab in ('YS', 'YSH', 'YADD', 'CLIP.bnd', 'FYS', 'FYH', 'FDX',
+            'LINE.fj', 'CLRBOX.ent', 'OPM1', 'OPM2', 'OPM3', 'OPC2', 'CPL1', 'CPL2',
+            'CPL3', 'CPL4', 'JRY'):
     ALLOWED |= set(range(sym[lab], sym[lab] + 3))
 LOW = (0x4009, S)
 
@@ -78,8 +80,26 @@ def fill(byte=BG):
 def blank():
     return [BG] * SSIZE
 
-def xor_px(scr, x, y):
-    scr[y * 32 + (x >> 3)] ^= 0x80 >> (x & 7)
+MODES = ('GM_INK', 'GM_PAPER', 'GM_EOR')
+INK = 0xFF ^ BG                                     # ink bits
+mode = 'GM_EOR'
+def setmode(md):
+    global mode
+    mode = md
+    call('GMODE', a=sym[md])
+
+def xor_px(scr, x, y):                              # apply the current mode
+    i, b = y * 32 + (x >> 3), 0x80 >> (x & 7)
+    if mode == 'GM_EOR':
+        scr[i] ^= b
+    else:
+        v = INK if mode == 'GM_INK' else BG
+        scr[i] = (scr[i] & ~b & 0xFF) | (v & b)
+
+def junkscr():
+    j = bytes(rnd.randrange(256) for _ in range(SSIZE))
+    m.set_memory_block(S, j)
+    return bytearray(j)
 
 def model_line(scr, x0, y0, x1, y1):
     """Bresenham exactly as LINE (and the prototype / gen.py)."""
@@ -118,42 +138,66 @@ def check(name, ok, t, args):
 def rpt():
     return rnd.randrange(256), rnd.randrange(NL)
 
-# ---- LINE: all octants, lengths 0..255 ------------------------------------
-cases = [(128, 70, 128 + dx, 70 + dy) for dx in (-60, -25, 0, 25, 60)
-         for dy in (-60, -25, 0, 25, 60)]
-cases += [(0, 0, 255, NL - 1), (255, 0, 0, NL - 1), (0, 5, 255, 5), (7, 0, 7, NL - 1),
-          (0, 0, 255, 0), (3, 3, 3, 3)]
-cases += [rpt() + rpt() for _ in range(a.n)]
-for c in cases:
-    fill()
-    t = call('LINE', b=c[0], c=c[1], d=c[2], e=c[3])
-    want = bytearray(blank())
-    model_line(want, *c)
-    got = screen()
-    check('LINE', got == want, t, c)
-    t2 = call('LINE', b=c[2], c=c[3], d=c[0], e=c[1])      # reversed: erases
-    check('LINE twice', screen() == bytearray(blank()), t2, c)
-
-# ---- PLOT -------------------------------------------------------------------
-for _ in range(a.n // 4):
-    x, y = rpt()
-    fill()
-    t = call('PLOT', b=x, c=y)
-    want = bytearray(blank())
-    xor_px(want, x, y)
-    check('PLOT', screen() == want, t, (x, y))
-
-# ---- HSPAN ------------------------------------------------------------------
-cases = [(0, 255), (0, 0), (255, 255), (7, 8), (8, 15), (3, 5), (250, 3)]
-cases += [(rnd.randrange(256), rnd.randrange(256)) for _ in range(a.n)]
-for x0, x1 in cases:
-    y = rnd.randrange(NL)
-    fill()
-    t = call('HSPAN', b=x0, d=x1, c=y)
-    want = bytearray(blank())
-    for x in range(min(x0, x1), max(x0, x1) + 1):
+# ---- LINE / PLOT / HSPAN in all three modes ----------------------------------
+lcases = [(128, 70, 128 + dx, 70 + dy) for dx in (-60, -25, -7, 0, 7, 25, 60)
+          for dy in (-60, -25, -7, -2, 0, 2, 7, 25, 60)]
+lcases += [(0, 0, 255, NL - 1), (255, 0, 0, NL - 1), (0, 5, 255, 5), (7, 0, 7, NL - 1),
+           (0, 0, 255, 0), (3, 3, 3, 3), (0, 9, 255, 30), (255, 140, 0, 100), (6, 1, 9, 2)]
+lcases += [rpt() + rpt() for _ in range(a.n)]
+lcases += [(x, y, x + rnd.randint(0, 255 - x), min(NL - 1, max(0, y + rnd.randint(-20, 20))))
+           for x, y in (rpt() for _ in range(a.n))]           # many shallow ones
+hcases = [(0, 255), (0, 0), (255, 255), (7, 8), (8, 15), (3, 5), (250, 3)]
+hcases += [(rnd.randrange(256), rnd.randrange(256)) for _ in range(a.n)]
+for md in MODES:
+    setmode(md)
+    tag = md[3:].lower()
+    for c in lcases[:len(lcases) // (1 if md == 'GM_INK' else 3)]:
+        want = junkscr()
+        t = call('LINE', b=c[0], c=c[1], d=c[2], e=c[3])
+        model_line(want, *c)
+        check('LINE ' + tag, screen() == want, t, c)
+    for _ in range(a.n // 4):
+        x, y = rpt()
+        want = junkscr()
+        t = call('PLOT', b=x, c=y)
         xor_px(want, x, y)
-    check('HSPAN', screen() == want, t, (x0, x1, y))
+        check('PLOT ' + tag, screen() == want, t, (x, y))
+    for x0, x1 in hcases[:len(hcases) // (1 if md == 'GM_INK' else 3)]:
+        y = rnd.randrange(NL)
+        want = junkscr()
+        t = call('HSPAN', b=x0, d=x1, c=y)
+        for x in range(min(x0, x1), max(x0, x1) + 1):
+            xor_px(want, x, y)
+        check('HSPAN ' + tag, screen() == want, t, (x0, x1, y))
+
+blankscr = bytearray(blank())
+for c in lcases:                                    # EOR twice, ink then paper: blank
+    fill()
+    setmode('GM_EOR')
+    call('LINE', b=c[0], c=c[1], d=c[2], e=c[3])
+    t = call('LINE', b=c[2], c=c[3], d=c[0], e=c[1])
+    check('LINE eor twice', screen() == blankscr, t, c)
+    setmode('GM_INK')
+    call('LINE', b=c[0], c=c[1], d=c[2], e=c[3])
+    setmode('GM_PAPER')
+    t = call('LINE', b=c[2], c=c[3], d=c[0], e=c[1])
+    check('LINE ink+paper', screen() == blankscr, t, c)
+setmode('GM_INK')
+
+# ---- CLRBOX: exact, nothing outside the box ------------------------------------
+bcases = [(0, 255, 0, NL - 1), (0, 255, 0, VH - 1), (0, 7, 0, 0), (248, 255, NL - 1, NL - 1),
+          (64, 127, 40, 87), (3, 250, 7, 9), (0, 255, 7, 8)]
+for _ in range(a.n // 4):
+    x0, x1 = sorted((rnd.randrange(256), rnd.randrange(256)))
+    y0, y1 = sorted((rnd.randrange(NL), rnd.randrange(NL)))
+    bcases.append((x0, x1, y0, y1))
+for x0, x1, y0, y1 in bcases:
+    want = junkscr()
+    t = call('CLRBOX', b=x0, d=x1, c=y0, e=y1)
+    for y in range(y0, y1 + 1):
+        for xb in range(x0 >> 3, (x1 >> 3) + 1):
+            want[y * 32 + xb] = BG
+    check('CLRBOX', screen() == want, t, (x0, x1, y0, y1))
 
 # ---- CLRLINES -----------------------------------------------------------------
 for first, n in [(0, NL), (0, 1), (NL - 1, 1), (0, VH)] + [
@@ -241,33 +285,43 @@ for c in cases:
     check('CLIP', ok, t, c)
 print(f"CLIP: worst distance {worst:.2f} px between drawn and exactly clipped segment")
 
-for c in cases[:200]:                               # LINE16 = CLIP + LINE, EOR twice
-    fill()
-    for _ in range(2):
-        for lab, v in zip(('CX0', 'CY0', 'CX1', 'CY1'), c):
-            w16(lab, v)
-        t = call('LINE16')
-    check('LINE16 twice', screen() == bytearray(blank()), t, c)
+for c in cases[:300]:                               # LINE16: EOR twice, ink + paper
+    for pair in (('GM_EOR', 'GM_EOR'), ('GM_INK', 'GM_PAPER')):
+        fill()
+        for md in pair:
+            setmode(md)
+            for lab, v in zip(('CX0', 'CY0', 'CX1', 'CY1'), c):
+                w16(lab, v)
+            t = call('LINE16')
+        check('LINE16 ' + pair[1][3:].lower(), screen() == bytearray(blank()), t, c)
+setmode('GM_INK')
 
 # ---- test card: CARD twice leaves the screen blank -------------------------
 call('CLS')
 t_card = call('CARD')
+mode = 'GM_EOR'                                     # CARD selects EOR itself
 card = screen()
 call('CARD')
 check('CARD twice', screen() == bytearray(blank()), t_card, ())
 
-# ---- DRAWBUF: everything follows it (buffer A of the 32K map at $8000) -------
+# ---- DRAWBUF: everything follows it, into a second buffer --------------------
+# SCREEN_B once the 32K map defines it (F4); until then any page-aligned
+# buffer clear of SCREEN.  Never the same as SCREEN, or the test proves nothing.
 S0 = S
 m.set_memory_block(S0, bytes([0x5A]) * SSIZE)       # marker: must stay as is
-S = 0x8000
+S = sym.get('SCREEN_B', 0x9200 if S0 == 0x8000 else 0x8000)
+assert S & 0xFF == 0 and abs(S - S0) >= SSIZE, f"bad second buffer {S:04X}"
 m.memory[sym['DRAWBUF']] = S >> 8
+setmode('GM_INK')
 for c in [rpt() + rpt() for _ in range(a.n // 4)]:
-    fill()
+    want = junkscr()
     t = call('LINE', b=c[0], c=c[1], d=c[2], e=c[3])
-    want = bytearray(blank())
     model_line(want, *c)
     check('LINE @DRAWBUF', screen() == want, t, c)
+call('CLRBOX', b=0, d=255, c=0, e=NL - 1)
+check('CLRBOX @DRAWBUF', screen() == bytearray(blank()), 0, ())
 fill()
+setmode('GM_EOR')
 call('HSPAN', b=3, d=200, c=NL - 1)
 want = bytearray(blank())
 for x in range(3, 201):
@@ -277,6 +331,7 @@ call('CLS')
 call('CARD')
 check('CARD @DRAWBUF', screen() == card, 0, ())
 check('SCREEN untouched', mem(S0, S0 + SSIZE) == bytes([0x5A]) * SSIZE, 0, ())
+setmode('GM_INK')
 S = S0
 m.memory[sym['DRAWBUF']] = S >> 8
 
@@ -284,16 +339,20 @@ m.memory[sym['DRAWBUF']] = S >> 8
 print(f"\n{'routine':12} {'cases':>6} {'min T':>7} {'mean T':>7} {'max T':>7}")
 for k, v in times.items():
     print(f"{k:12} {len(v):6} {min(v):7} {sum(v)/len(v):7.0f} {max(v):7}")
-print("\n100-pixel lines (T-states, incl. setup, excl. CALL):")
-for name, c in [('horizontal', (0, 10, 99, 10)), ('vertical', (10, 0, 10, 99)),
-                ('45 degrees', (0, 0, 99, 99)), ('dx 99 dy 41', (0, 0, 99, 41)),
-                ('dx 41 dy 99', (0, 0, 41, 99)), ('dx 99 dy 20', (0, 20, 99, 0))]:
+print("\n100-pixel lines, ink mode (T-states, incl. setup, excl. CALL):")
+for name, c in [('horizontal', (0, 10, 99, 10)), ('dx 99 dy 10', (0, 0, 99, 10)),
+                ('dx 99 dy 20', (0, 20, 99, 0)), ('dx 99 dy 32', (0, 0, 99, 32)),
+                ('dx 99 dy 41', (0, 0, 99, 41)), ('45 degrees', (0, 0, 99, 99)),
+                ('dx 41 dy 99', (0, 0, 41, 99)), ('vertical', (10, 0, 10, 99))]:
     fill()
     t = call('LINE', b=c[0], c=c[1], d=c[2], e=c[3])
     print(f"  {name:12} {t:6} T  ({t / 100:.0f} T/pixel)")
 fill()
+print(f"  PLOT         {call('PLOT', b=5, c=5):6} T")
 print(f"  HSPAN 0-99   {call('HSPAN', b=0, d=99, c=5):6} T")
-print(f"  CLRLINES     {call('CLRLINES', a=VH, c=0):6} T for the {VH}-line view")
+print(f"  CLRBOX 64x48 {call('CLRBOX', b=64, d=127, c=40, e=87):6} T")
+print(f"  CLRBOX view  {call('CLRBOX', b=0, d=255, c=0, e=VH - 1):6} T  (256 x {VH})")
+print(f"  CLRLINES all {call('CLRLINES', a=NL, c=0):6} T  ({NL} lines)")
 print(f"  CARD         {t_card:6} T")
 
 if a.png:

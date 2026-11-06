@@ -29,7 +29,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F0 | Toolchain, .P skeleton, harness, size check | — | 40 | done (6 Nov) | 3 | autoruns in emulator ✓ |
 | F1 | WRX display + keyboard | F0 | 150 | done (6 Nov) | 138 | test card correct in emulator ✓; FREE T = 22,909 |
 | F2 | Pixels, EOR lines, clipping, text | F1 | 650 | done (6 Nov) | 649 | all harness tests pass; draws via `DRAWBUF`; 100-px line 7.1–10.6K T; clip within 0.5 px |
-| F2b | Ink/paper/EOR modes, CLRBOX, faster lines | F2 | +250 (F2 total 900) | not started | | can run alongside F4 |
+| F2b | Ink/paper/EOR modes, CLRBOX, faster lines | F2 | +250 (F2 total 900) | done (6 Nov) | 871 (F2 total) | all tests pass, 3 modes × 2 builds; horizontal line 1.7× faster, 45° 1.2× slower; CLRBOX 64×48 = 6,796 T |
 | F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | done (6 Nov) | 304 (+256 static, 512 runtime) | all harness tests pass; `MULS` now full-range |
 | F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | not started | | **M1** + memory gate; port prototype pipeline |
 | F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2** |
@@ -59,7 +59,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 
 ### F2 (6 Nov)
 - `src/gfx.asm` (649 bytes incl. 17 table + 16 work bytes). Entry points and clobbers are in its header: `ADDR` (B,C → HL), `PLOT`, `LINE` (8-bit ends, both drawn), `CLIP` (16-bit `CX0,CY0,CX1,CY1` → B,C,D,E or Carry = not visible), `LINE16` (= CLIP + LINE), `HSPAN`, `CLRLINES`, `PCHAR`/`PSTR` (ROM font, EOR, +128 = inverse). **Everything is EOR**, so one code path serves both INVERT builds. IX, IY, AF' untouched.
-- **`DRAWBUF`** (32K requirement): one byte, high byte of the buffer being drawn, initially `SCREEN>>8`. Every drawing routine goes through `ADDR`, and `DRAWBUF` is `ADDR`'s own `ADD A,n` operand (SMC), so a swap is `ld a,hi / ld (DRAWBUF),a` and costs no bytes or T-states. Harness redraws lines, a span and the card with `DRAWBUF` = $80 and checks they land at $8000 with `SCREEN` untouched. Buffers must be page-aligned. F2 does not touch `SCRPTR`/`SHOWBUF` (F1/F4).
+- **`DRAWBUF`** (32K requirement): one byte, high byte of the buffer being drawn, initially `SCREEN>>8`. Every drawing routine goes through `ADDR`, and `DRAWBUF` is `ADDR`'s own `ADD A,n` operand (SMC), so a swap is `ld a,hi / ld (DRAWBUF),a` and costs no bytes or T-states. Harness redraws lines, a span, a box and the card through `DRAWBUF` into a second buffer (`SCREEN_B` once F4 defines it, else a page clear of `SCREEN`) and checks `SCREEN` is untouched; also run against a simulated post-F4 build (`SCREEN` $8000, `SCREEN_B` $9200). Buffers must be page-aligned. F2 does not touch `SCRPTR`/`SHOWBUF` (F1/F4).
 - `LINE` is the prototype's Bresenham with XOR, the SMC step kept, end-swap so x0 ≤ x1 (same pixels whichever end comes first, as `gen.py`), loops reordered so the common case falls through.
 - `CLIP`: Cohen–Sutherland; each crossing is computed from the **original** line (exact, rounded once) with its own 16×16 multiply and 32/16 divide (≈ 60 bytes; F3's routines were not yet there). Clipping one end against the already-clipped other end, or bisecting with integer midpoints, was measured at 3–16 px off on long or shallow lines, so neither is used. Inputs −16384..16383. A line grazing a corner within half a pixel draws that corner pixel. New constant `VIEWH` = 128 in `config.asm` (clip window y 0..VIEWH−1; F6 may change it).
 - `tools/test_gfx.py` (≈ 30 s for -n 2000): LINE pixel-exact against the Bresenham model on all octants and 2,000 random lines, each redrawn reversed (screen must return to blank); PLOT, HSPAN, CLRLINES, PCHAR exact; CLIP on 7,000+ cases (random at 3 scales + corner grazers) against exact Liang–Barsky: worst distance between drawn and true visible segment **0.50 px**; LINE16 drawn twice = blank; CARD drawn twice = blank; every call checked for writes outside the screen. Both INVERT builds pass. `--png` writes the test card (`build/gfxcard.png`).
@@ -79,6 +79,27 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 | CLRLINES, 128-line view | 86,218 | LDIR: ≈ 4 frames; for screen changes, not per frame |
 
 - For the architect: (1) **Line speed vs the frame:** a 100-px line is 31–46% of the 22,909 T frame. A Cobra (~25 visible edges × ~30 px) costs ≈ 65K T to draw and the same to erase, ≈ 5–6 frames per update. F4/F14 should budget for this; a byte-accumulating or unrolled x-major loop could roughly halve shallow lines but costs bytes F2 does not have. (2) **EOR at shared vertices:** where an even number of lines meet, the vertex pixel cancels (visible as a 1-pixel gap at each wireframe corner). F4 can live with it, or skip the first pixel of each edge (a flag in LINE, a few bytes). (3) CLIP has its own multiply/divide; switching to F3's `MUL1616` + a 32/16 divide would save little because F3 has no 32/16 divide and the call conventions differ. (4) CLRLINES could be ≈ 2× faster with an unrolled store loop (+≈ 50 bytes) if any per-frame clearing appears.
+
+### F2b (6 Nov)
+- **Modes:** `GMODE` with `A = GM_INK / GM_PAPER / GM_EOR` (equates in `gfx.asm`, polarity resolved there) patches 10 opcode bytes; the mode stays until changed, default ink. Inner loops are unchanged in cost: AND modes use a pre-inverted mask (and a flipped byte-wrap test) rather than an extra CPL per pixel. Text stays EOR. The test card selects EOR itself.
+- **`CLRBOX`** (B = x0, D = x1, C = y0, E = y1; whole bytes): jumps into a 32-store unrolled run (`ld (hl),c / inc l`, prototype `CLRUN` style) per row, 11 T per byte + 49 T per row. `CLRLINES` is now a 6-byte front end to it (was LDIR).
+- **Faster lines:** every x-major line now runs an 8-block unrolled loop (one block per bit: `set n,d / sub e / call c,step / dec b / ret z`), collecting pixels in D and storing once per byte or when y steps. The F2 per-pixel x-major loop is gone (it did not fit the budget alongside the new one, and averaged over 0–45° the two cost the same). y-major lines keep the F2 loop. Entry addresses into both unrolled runs are computed in 16 bits, so they can sit anywhere.
+- `tools/test_gfx.py`: LINE, PLOT, HSPAN pixel-exact in all three modes, drawn over random screens (so ink, paper and EOR are each checked against existing pixels); ink then paper and EOR twice both leave the screen blank for every line and every clipped LINE16; CLRBOX exact on 500+ random boxes and edge cases (1-byte, full width, full screen), nothing outside the box changed; all F2 tests as before. Both INVERT builds pass. `tools/sizes.py` adds an extension row's `+N` (F2b) to its feature's module budget.
+- T-states (ink mode, excluding CALL; F2 figures in brackets):
+
+| Operation | T | F2 | |
+|---|---|---|---|
+| LINE 100 px horizontal | 4,133 | 7,061 | 1.71× |
+| LINE dx 99 dy 10 / dy 20 | 5,012 / 5,904 | 7,410 / 7,772 | 1.48× / 1.32× |
+| LINE dx 99 dy 32 / dy 41 | 6,945 / 7,736 | 8,185 / 8,500 | 1.18× / 1.10× |
+| LINE 100 px at 45° | 12,921 | 10,569 | **0.82×** |
+| LINE y-major, vertical | 9,085 / 7,778 | 9,073 / 7,766 | same |
+| PLOT | 168 | 154 | |
+| HSPAN 100 px | 1,416 | 727 | slower: one mode-patched store routine per byte |
+| CLRBOX 64×48 | 6,796 | — | ≈ 30% of a frame |
+| CLRBOX 256×128 (view) | 51,554 | 86,218 (LDIR) | |
+
+- For the architect: (1) **Target ≈ 2× missed: 1.7× on horizontal lines.** The rest is the per-pixel `dec b / ret z` count (9 of 31 T); removing it means patching a RET at the last pixel's block for the final byte (measured design ≈ +45 bytes), which does not fit in 900. (2) **45° lines are 22% slower** than F2, because each y step stores the byte (88 T). Cobra edges are mostly shallow in typical views, so the net effect on a ship should be a gain; F4 should measure. Restoring the old loop for steep x-major lines costs ≈ 45 bytes. (3) HSPAN gave up speed for bytes; if the sun needs it, a mode-specific middle-byte store is ≈ +15 bytes. (4) 29 bytes left in the F2 budget.
 
 ### F3 (6 Nov)
 - `src/maths.asm` (304 code bytes + 256-byte `SINTAB`). Entry points and clobbers are in its header: `MKSQ`, `MULS` (HL = B×C), `MUL168` (A:HL = DE×B, 24-bit), `MUL1616` (DE:HL = DE×BC, 32-bit), `DIV16` (HL/C, A = rem), `DIV8` (A:L/C with A < C, 8 steps), `DIVS` (signed HL / unsigned C, toward zero), `SQRT` (A = ⌊√HL⌋), `SIN`/`COS` (s.7, 127·sin, index 0–255). All signed results are two's complement; IX, IY, AF' untouched.

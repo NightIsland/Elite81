@@ -220,7 +220,9 @@ CLS:    ld c,0
         ld a,NLINES
         jp CLRLINES
 
-CARD:   ld bc,0                 ; frame: spans top and bottom, lines at sides
+CARD:   ld a,GM_EOR             ; the card is all EOR (drawn twice = blank)
+        call GMODE
+        ld bc,0                 ; frame: spans top and bottom, lines at sides
         ld d,255
         call HSPAN
         ld bc,VIEWH-1

@@ -29,7 +29,12 @@ for line in open(planfile):
     if len(c) > 5 and re.fullmatch(r'F\d+', c[1]):
         n = re.match(r'[\d,]+', c[4])
         if n:
-            budget[c[1]] = int(n.group().replace(',', ''))
+            budget[c[1]] = budget.get(c[1], 0) + int(n.group().replace(',', ''))
+    elif len(c) > 5 and re.fullmatch(r'F\d+[a-z]', c[1]):    # extension: F2b adds
+        n = re.match(r'\+([\d,]+)', c[4])                     # "+250" to F2's module
+        if n:
+            f = c[1][:-1]
+            budget[f] = budget.get(f, 0) + int(n.group(1).replace(',', ''))
 budget.update({k: int(v) for k, v in over.items()})
 
 fail = False
