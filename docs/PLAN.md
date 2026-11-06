@@ -115,6 +115,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Accept: stable test pattern (team check); key buffer test; measured CPU free recorded.
 
 ### F2 — Pixels, EOR lines, clipping, text
+- **Added 6 Nov (32K):** address the screen through a variable (`DRAWBUF`, high byte of the buffer being drawn), never the `SCREEN` constant directly, so double buffering can be switched on later without touching F2 code.
 - EOR plot and line (from prototype `DRAWLINE`, switch OR→XOR, keep the SMC step), fast horizontal span, clip 16-bit endpoints to the view rectangle, clear a line range, ROM-font text.
 - Accept: harness PNG test card (all octants, clipped lines, text); drawing every line twice leaves the screen blank; T-states for a 100-pixel line recorded.
 
