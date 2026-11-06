@@ -182,7 +182,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Accept: timing table before/after per change; all tests pass in both builds; emulator team check that the demo looks the same at every distance.
 
 ### F5 — Universe & flight model
-- **Notes from F4 (6 Nov):** orientation vectors must stay ≤ $4080 per component (s.6 rounding to 65; `XVERT`'s unchecked multiply) — orthonormalising keeps them ≤ $4000; ship positions must fit 16 bits for drawing (24-bit store); use the 6 spare bytes in the 36-byte block, ask before growing it; boxes are one per slot per buffer, all clears before all draws. Workspace: slots and dust go in $A800+ (ask the architect for the allocation). Work to the frame targets in ARCHITECTURE §6a: update distant ships less often if needed.
+- **Notes from F4 (6 Nov):** orientation vectors must stay ≤ $4080 per component (s.6 rounding to 65; `XVERT`'s unchecked multiply) — orthonormalising keeps them ≤ $4000; ship positions must fit 16 bits for drawing (24-bit store); use the 6 spare bytes in the 36-byte block, ask before growing it; boxes are one per slot per buffer, all clears before all draws. Workspace allocated: slots + boxes $A800–$A8FF, stardust $A900–$A9FF (ARCHITECTURE §5). Work to the frame targets in ARCHITECTURE §6a: update distant ships less often if needed.
 - 5 slots, roll/pitch/speed from keys, rotating the universe, ships move along their noses, orthonormalise every N frames, ≈ 12 stardust particles, spawn/despawn at range.
 - Accept: flying feels right (team check); orientation vectors stay unit length within tolerance over 10,000 frames (harness).
 

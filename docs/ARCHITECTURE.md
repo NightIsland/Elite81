@@ -115,7 +115,9 @@ $9200-$A3FF  screen B        }
 $A400-$A5FF  quarter squares (MKSQ at start; game INIT must call it)
 $A600-$A6FF  reciprocal table (F4)
 $A700-$A7FF  SHIPWS: ship-drawing scratch (F4, confirmed 6 Nov)
-$A800-$BFFF  workspaces (6,144): allocated by the architect; ask before using
+$A800-$A8FF  F5: ship slots (5 x 36 = 180) + bounding boxes (5 slots x 2 buffers x 4 = 40) + slot table
+$A900-$A9FF  F5: stardust (positions and per-buffer old screen positions)
+$AA00-$BFFF  workspaces (5,632): allocated by the architect; ask before using
 ```
 
 ## 5a. 32K memory rules (6 Nov)
