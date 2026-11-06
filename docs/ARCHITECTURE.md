@@ -1,0 +1,131 @@
+# ZX81 Elite — Architecture & Decisions
+
+Owner: architect thread. Feature threads read this first and do not change it; propose changes to the architect instead.
+Last revised: 2026-10-31 (v2 — after reviewing `Resources/TestRenderer`).
+
+## 1. Target
+
+- **Machine:** Sinclair ZX81 (PAL, 50 Hz), Z80 @ 3.25 MHz, 8K ROM. **Memory map must fit 16K RAM at $4000–$7FFF.**
+- **Test hardware:** ZX81 + ZXpand+ (as used by the TestRenderer prototype), and EightyOne with WRX on. ZXpand+ joystick and AY sound are optional extras: the game must also run with keyboard only and no sound.
+- **Graphics:** WRX true hi-res bitmap, 1 bit per pixel, 32 bytes per line (see §4).
+- **Hardware requirement (must be stated to anyone running it):** WRX needs RAM that answers during Z80 refresh cycles — ZXpand/ZXpand+, a WRX-modified static RAM pack, or a modern WRX-capable 16K expansion. The original Sinclair 16K pack (dynamic RAM) cannot show WRX.
+- **Assembler:** sjasmplus (z00m128), built with `make USE_LUA=0` (the Lua submodule is not needed). v1.24.0 reproduces the prototype's `.P` files byte for byte.
+- **Output:** a ZX81 `.P` file built directly by sjasmplus (`OUTPUT` + `org $4009` system variables + `1 REM` code line + `2 RAND USR 16514`), as the prototype already does.
+- **Never returns to BASIC.**
+
+## 2. What Elite is (research summary)
+
+Source studied: Mark Moxon's fully commented BBC Micro cassette Elite (elite.bbcelite.com). Use it as an algorithm reference; we write original Z80 code.
+
+**Memory reality of the original.** Cassette Elite fills a 32K BBC Micro: main code ≈ 18.2K, ship blueprints ≈ 2.5K, text tokens 1K, Python blueprint 0.25K (≈ 22K code + data), ≈ 2K workspaces, 7.75K screen; 144 bytes unused. Disc Elite swapped docked/flight code from disc.
+
+| Subsystem | What it does | Notes for us |
+|---|---|---|
+| Main flight loop (M%, TT100) | Keys, rotate universe, move ships, tactics, draw, dashboard | Spread work across frames with a loop counter |
+| Local bubble (K%, FRIN, INWK) | Fixed slots of ship data blocks | Elite's block is 36 bytes; we cap slots at 5 |
+| Rotating the universe (MVEIT, MVS4) | Everything else is rotated by our roll/pitch (small-angle) | Plus orthonormalisation (TIDY) every few frames |
+| Ship drawing (LL9) | Project, back-face cull, clip, draw | Prototype already does project + cull + draw |
+| Line drawing + clipping (LOIN, LL145) | Bresenham, clip extended coords | Hot path |
+| Planet / sun (PLANET, SUN) | Circles, meridians, filled sun | Circle first |
+| Stardust (STARS) | Moving dust particles | Cheap, big payoff |
+| Scanner (SCAN) | 3D elliptical scanner with sticks | Dashboard |
+| Combat (TACTICS, laser, explosions) | Hit test, AI, shields, dot-cloud explosions | Simplified AI |
+| Universe generation (seeds, TT54) | 3×16-bit seeds → galaxies, names | Tiny code |
+| Market (GVL) | Price formula | Small |
+| Text (TT27) | Recursive tokens | Saves bytes |
+| Docking | Coriolis, slot checks, safe zone | Late |
+| Maths | multiply, divide, sqrt, sin | Two's complement on Z80 |
+
+## 3. Memory verdict for 16K
+
+**16K is enough for an "Elite-lite" with one screen buffer; not for the whole game, and not with double buffering.**
+
+What 16K buys: flight in a system with planet, sun and station; stardust; 3–4 ship types (5 slots); laser combat and explosions; scanner and bars; one procedural galaxy, system data, simple market and cargo; hyperspace; docking.
+What it does not: full ship roster, missiles/ECM/equipment shop, missions, Thargoids, long text, full long-range chart.
+
+**Budget (bytes, $4000–$7FFF = 16,384):**
+
+| Item | Budget |
+|---|---|
+| System vars + BASIC lines + collapsed D_FILE (25 × $76) | 160 |
+| Display file 256 × 144, single buffer | 4,608 |
+| Stack | 128 |
+| Code (all features) | 7,500 |
+| Static tables (sine 256, perspective/recip ≤ 256) | 512 |
+| Runtime tables (quarter squares 512, built at start) | 512 |
+| Ship blueprints | 800 |
+| Text tokens + strings | 800 |
+| Workspaces (slots, line heaps, dust, vertex heap, commander) | 1,200 |
+| **Headroom** | **≈ 160** |
+
+Note the prototype ships a full 24-line D_FILE (793 bytes); we collapse it to 25 NEWLINEs since WRX never shows it.
+
+**Gate:** after F4 the architect compares real sizes with this table. Fallback: 32K (ZXpand+ already provides it), which would also allow double buffering and/or 192 lines.
+
+## 4. Graphics decision
+
+| Option | Hardware | Model | Verdict |
+|---|---|---|---|
+| Lo-res block graphics | None | 64 × 48 | Rejected: too coarse |
+| Pseudo hi-res | None | 256 × 192, only ROM byte patterns | Rejected: lines need arbitrary bytes |
+| UDG / CHR$128 | RAM 8–16K + mod | 64/128 redefinable chars | Rejected: too few tiles for wireframes |
+| ARX | RAM 8–16K | char-based hi-res | Rejected: no advantage over WRX |
+| G007 / Quicksilva / HRG boards | Rare boards | 256 × 192 | Rejected: rare, poorly emulated |
+| **WRX** | WRX-capable RAM (ZXpand+) | **Linear 256 × N bitmap** | **Chosen — proven by the prototype** |
+
+**Display driver: adopt the prototype's approach.** It hooks the ROM's own NMI display chain: `JP (IX)` lands in our `HR` routine, which shows N lines at 207 T-states each (`LD I,A` / `LD R,A` + 32 NOP-executed bytes), hands the bottom margin back to ROM at $029B, and `VSHOOK` calls ROM $0220 for VSYNC, keyboard and FRAMES. ≈ 45 bytes, tested on real hardware. We do not write our own NMI handler.
+
+**Screen buffering — decision for 16K: single buffer, EOR draw and erase.** The prototype double-buffers (two × 4,608 bytes at $5C00/$6E00, clearing a bounding box each frame). That is flicker-free but costs 4,608 bytes the 16K game cannot spare. Elite itself uses EOR erase on one buffer, which flickers mildly; we accept that. Double buffering returns as an option if the gate moves us to 32K.
+
+**Line count: 144** (space view 128 + dashboard 16, or 112 + 32; F6 decides the split, not the total). CPU per frame (144 measured in the emulator, others estimated):
+
+| Lines | Display RAM | CPU free (≈) |
+|---|---|---|
+| 192 | 6,144 | 28% |
+| **144** | **4,608** | **35% measured** (22,909 T/frame, F1) |
+| 128 | 4,096 | 43% |
+
+Text uses the ROM font at $1E00 (the prototype embeds its own glyphs for one caption; the game should use ROM glyphs).
+
+## 5. Memory map (target for 16K; F0/F1 fix exact addresses)
+
+```
+$4009-$407C  system variables (in the .P)
+$407D-$4081  "1 REM" header
+$4082-....   code, static tables, blueprints, text
+....         workspaces (slots, line heaps, dust, vertex arrays)
+....         quarter-square tables, 2 pages, page-aligned (built at start)
+$6D80-$6DFF  stack
+$6E00-$7FFF  WRX display file, 144 × 32
+(after REM)  line 2 RAND USR 16514, collapsed D_FILE, VARS, E_LINE — small, sits after the code line
+```
+
+## 6. Conventions
+
+- **Reserved registers while WRX runs (ROM NMI chain):** IX = display vector, IY = $4000, AF' = NMI line counter; interrupts stay disabled. Game code never touches IX, IY or AF'. Ship code addresses the current ship block through HL or a pointer variable, not IX.
+- **Numbers:** two's complement. Positions 24-bit signed. Orientation vectors 16-bit 2.14 (1.0 = $4000) for flight; the prototype's 8-bit s.6 matrix is fine for drawing one view but not for accumulated rotation.
+- **Multiply:** quarter squares (prototype `MKSQ`/`MULS`, signed 8×8 in ≈ 60 T), table built at start into RAM.
+- **Drawing:** space view uses EOR; each object keeps its line list to erase. Dashboard uses OR/AND.
+- **Style:** minimalist and efficiency-focused; don't split one-use blocks into routines unless it removes real duplication or simplifies the caller. Speed beats elegance on hot paths. SMC allowed, marked `; SMC` (the prototype patches matrix immediates into `XVERT`).
+- **Files:** `src/main.asm` includes `src/<module>.asm`; header comment per module (purpose, entry points, registers in/out/clobbered). Constants in `src/config.asm`.
+- **Sizes:** each module brackets itself with `<MODULE>_START`/`<MODULE>_END`; `tools/sizes.py` reads the `.sym` file and fails the build if a budget in PLAN.md is exceeded.
+
+## 7. Where things live
+
+- **Source of truth: `~/Desktop/Projects/Elite81`** on the user's Mac: `docs/`, `src/`, `tools/`, `build/`. `Resources/` holds reference material (the TestRenderer prototype) and is not changed.
+- Feature threads link to that computer and work in the folder. The Project knowledge keeps a copy of `ARCHITECTURE.md` and `PLAN.md` for reference.
+- Git repo at the Elite81 root (user, 6 Nov); `build/` is ignored. Feature threads commit their own work; the architect commits doc changes.
+
+## 8. Prototype review (Resources/TestRenderer, 31 Oct 2026)
+
+Rotating Cobra Mk III (28 vertices, 38 edges, 13 faces, Elite blueprint scaled), back-face culling, perspective table, Bresenham with SMC step direction, QAOP + ZXpand+ joystick, AY "ping", two builds (black-on-white / white-on-black). `gen.py` generates `model.inc` and is a bit-exact Python reference renderer — a ready-made test oracle.
+
+| Part | Bytes |
+|---|---|
+| Code ($4082–$4851, incl. 96-byte caption font, AY + joystick) | 2,000 |
+| Model (verts 84, edges 152, faces 65) | 301 |
+| Tables (sine 256, perspective 256) | 512 |
+| Full D_FILE (removable) | 793 |
+| Runtime: quarter squares 512, work arrays ≈ 200, two screens 9,216 | — |
+
+Reusable as-is: WRX driver, `.P` packaging, quarter-square multiply, line draw, face culling. Must change for the game: single EOR buffer, 16-bit orientation, clipping, line heaps, 2.14 matrices, collapsed D_FILE.

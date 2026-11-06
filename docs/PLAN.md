@@ -1,0 +1,124 @@
+# ZX81 Elite — Development Plan & Status
+
+Owner: architect thread. Feature threads update **only** their own row in the Status table and their result notes.
+Read `docs/ARCHITECTURE.md` first. Last revised: 2026-11-06 (v3.1 — F0/F1 passed).
+
+## Roles
+
+- **Architect thread** (the original planning chat): owns `docs/ARCHITECTURE.md`, the Status table layout, budgets, the memory map and all design decisions; co-ordinates feature threads and reviews their reports. Brings only non-obvious choices to the user.
+- **Feature threads**: build one feature to its spec, update only their own Status row and Results notes, commit their own work. Anything that changes an interface, the memory map, a budget or another module goes to the architect first.
+- **User / team**: runs team checks (emulator, later hardware), relays reports between threads, makes the choices the architect escalates.
+
+## How a feature thread works
+
+1. Start a new chat in the "ZX81 Elite" Project, linked to the Mac, with: **"Feature Fn — <name>. Read docs/ARCHITECTURE.md and docs/PLAN.md in ~/Desktop/Projects/Elite81 and build it."**
+2. Work in `~/Desktop/Projects/Elite81`. Build sjasmplus in the session workspace with `tools/setup.sh` (after F0).
+3. Build only what the spec says. Stay inside the byte budget; if you can't, stop and report rather than squeeze other modules.
+4. Meet every acceptance check. Headless tests run in the harness; anything needing a real display is a **team check** (EightyOne with WRX on, or the ZX81 + ZXpand+).
+5. Update your Status row (state, bytes used, notes) and finish with a short report: what was built, sizes, measured speeds, open issues.
+6. Design questions come back to the architect thread, not into code.
+
+## Status
+
+| ID | Feature | Depends on | Code budget | State | Bytes used | Notes |
+|---|---|---|---|---|---|---|
+| F0 | Toolchain, .P skeleton, harness, size check | — | 40 | done (6 Nov) | 3 | autoruns in emulator ✓ |
+| F1 | WRX display + keyboard | F0 | 150 | done (6 Nov) | 138 | test card correct in emulator ✓; FREE T = 22,909 |
+| F2 | Pixels, EOR lines, clipping, text | F1 | 650 | not started | | start from prototype `DRAWLINE` |
+| F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | not started | | parallel with F1/F2; lift `MKSQ`/`MULS` |
+| F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | not started | | **M1** + memory gate; port prototype pipeline |
+| F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2** |
+| F6 | Dashboard & scanner | F5 | 650 | not started | | |
+| F7 | Planet, sun, station, safe zone | F5 | 650 | not started | | |
+| F8 | Combat | F6, F7 | 900 | not started | | **M3** |
+| F9 | Galaxy generation & token text | F2 | 600 | not started | | can start after F2 |
+| F10 | Market & cargo | F9 | 400 | not started | | |
+| F11 | Hyperspace & fuel | F8, F9 | 250 | not started | | |
+| F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
+| F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
+| F14 | Performance & polish | M4 | headroom | not started | | |
+| | **Total code** | | **≈ 7,890** | | | budget 7,500; overrun must come from F13/F14 or the gate |
+
+Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 16-bit orientation, inside the 16K map) · **M2** fly among drifting ships · **M3** a playable dogfight · **M4** trade, jump, fight, dock.
+
+## Results
+
+### F0 (6 Nov)
+- `tools/build.sh` → `build/elite81.p` (+ `.sym`, `.lst`), then `tools/sizes.py` checks module sizes against the table above (`--budget=F1=100` proves it fails).
+- `tools/run.py LABEL [--png] [--dump KEYS:8] [--keys FE=01] [--rom zx81.rom]`: headless Z80 (pip `z80`), returns T-states. No ULA, so it runs routines, not the display; text needs `--rom`.
+- `.P` layout: code from $4082, collapsed D_FILE; 10,904 bytes free between program and stack.
+
+### F1 (6 Nov)
+- `src/display.asm`: `HR`/`VSHOOK`/`HRLINE` (byte-identical to the prototype bar one pointer), `DISPON`, `KEYSCAN` (8 half-rows → `KEYS`, 1 = pressed; 473 T).
+- `src/test.asm` test card: frame, X, line count, FREE T (user T-states per frame, measured live over 29 frames), key bars. **Team check:** stable picture, key bars respond, **passed 6 Nov** (Mac emulator, WRX on). FREE T = **22,909 T-states per frame** at 144 lines ≈ 35% of the 65,000 T frame ≈ 1.15 MHz effective (estimate was 39%). Budget the game loop on ~22,900 T per frame; a 25 fps game has ~45,800 T per update.
+
+## Feature specs
+
+### F0 — Toolchain, .P skeleton, harness, size check
+- `tools/setup.sh`: clone z00m128/sjasmplus, `make USE_LUA=0`.
+- `src/main.asm`: the prototype's `.P` header (system variables at $4009, `1 REM`, `2 RAND USR 16514`, autorun) with a **collapsed D_FILE** (25 × $76). Start code: DI, set SP, loop.
+- Headless harness `tools/run.py` (Python Z80 emulator package or equivalent): load the .P image at $4009, call a routine by label from the `.sym` file, read memory, dump the display area to PNG.
+- `tools/sizes.py`: per-module sizes from `<MODULE>_START/_END` in the `.sym` file, fails on any budget overrun.
+- `make` (or `tools/build.sh`) builds `build/elite81.p` plus `.sym` and `.lst`.
+- Accept: builds; loads and autoruns (team check); harness runs a trivial routine and writes a PNG; size check fails when a budget is lowered.
+
+### F1 — WRX display + keyboard
+- Port `HR`, `VSHOOK`, `HRLINE` from the prototype into `src/display.asm`; one buffer at $6E00, line count from `config.asm`.
+- Keyboard: read all 8 rows each frame (ours, or reuse the ROM's LAST_K from $0220) into an 8-byte buffer; ZXpand+ joystick folded in when present.
+- Measure free T-states per frame at 128/144/192 lines (count a busy loop between FRAMES ticks) and record them here.
+- Accept: stable test pattern (team check); key buffer test; measured CPU free recorded.
+
+### F2 — Pixels, EOR lines, clipping, text
+- EOR plot and line (from prototype `DRAWLINE`, switch OR→XOR, keep the SMC step), fast horizontal span, clip 16-bit endpoints to the view rectangle, clear a line range, ROM-font text.
+- Accept: harness PNG test card (all octants, clipped lines, text); drawing every line twice leaves the screen blank; T-states for a 100-pixel line recorded.
+
+### F3 — Maths core
+- Quarter-square tables built at start (prototype `MKSQ`), signed 8×8 (`MULS`); add signed 16×8 and 16×16 as F4/F5 need, 16/8 divide, 16-bit sqrt, sine table.
+- Accept: harness tests against Python over exhaustive 8-bit / random 16-bit inputs; T-state table.
+
+### F4 — 3D ship pipeline (M1 + gate)
+- Ship data block (≤ 36 bytes: 24-bit position, 3 × 2.14 orientation vectors, speed, flags), blueprint format (vertices, edges, faces, visibility distance), projection with perspective divide by real Z, back-face culling, clipping via F2, per-ship line heap for EOR erase.
+- Reuse the prototype's Cobra data (`gen.py` → `model.inc`) and use `gen.py`'s renderer as the test oracle.
+- Accept: harness PNG sequence of a correctly culled rotating Cobra; frame time measured; **memory gate report** (actual vs budget for F0–F4, projected total).
+
+### F5 — Universe & flight model
+- 5 slots, roll/pitch/speed from keys, rotating the universe, ships move along their noses, orthonormalise every N frames, ≈ 12 stardust particles, spawn/despawn at range.
+- Accept: flying feels right (team check); orientation vectors stay unit length within tolerance over 10,000 frames (harness).
+
+### F6 — Dashboard & scanner
+- Decide space/dashboard split; elliptical scanner with sticks, speed/energy/shield bars, roll/pitch indicators, compass.
+- Accept: harness PNGs with ships at known positions.
+
+### F7 — Planet, sun, station
+- Circle planet (optional meridian), filled sun, Coriolis blueprint with rotation, safe-zone flag.
+
+### F8 — Combat
+- Laser hit test, enemy energy, dot-cloud explosions, our shields/energy/death, simple tactics, pirate spawning, 2 more ship types. AY sound effects only when ZXpand+ is present.
+- Accept: playable dogfight (team check); harness test of the hit test.
+
+### F9 — Galaxy & text
+- Galaxy 1 seeds and twisting, system data, names from 2-letter tokens, recursive token printer, short-range chart, system data screen.
+- Accept: first systems match Elite's known values (Tibedied, Lave…) in a harness test.
+
+### F10 — Market & cargo
+- Price/availability formula, buy/sell screen, credits, 20 t hold. Accept: Lave prices match Elite at the same fluctuation byte.
+
+### F11 — Hyperspace & fuel
+- Target selection on the chart, range check, fuel, jump effect, arrival.
+
+### F12 — Docking, launch, docked menu
+- Approach checks, docked loop with menu (market, chart, data, launch), launch tunnel. Accept: M4 loop end to end (team check).
+
+### F13 — Save/load (optional)
+- Commander block via ZXpand+ file save or tape.
+
+### F14 — Performance & polish
+- Profile the frame, spread work across frames, tune spawning, reduce flicker, spend leftover bytes.
+
+## Decisions
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | WRX hardware accepted? | Yes (user, 6 Nov). Testing first in a Mac ZX81 emulator with WRX on; compatible hardware to follow. A software driver cannot remove the WRX RAM requirement (refresh-cycle reads are a hardware property) |
+| 2 | Where does source live? | `~/Desktop/Projects/Elite81` (user, 31 Oct). `git init` recommended |
+| 3 | 16K Elite-lite or 32K? | Open until the F4 gate. 16K means single-buffer EOR (some flicker); 32K keeps the prototype's flicker-free double buffer |

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Build build/elite81.p (+ .sym, .lst) and check module sizes against PLAN.md.
+# Usage: tools/build.sh [-DINVERT=0] [extra sjasmplus options]
+set -e
+cd "$(dirname "$0")/.."
+SJ="${SJASMPLUS:-$(command -v sjasmplus || echo "$HOME/sjasmplus/sjasmplus")}"
+mkdir -p build
+"$SJ" --nologo --msg=war -Isrc --sym=build/elite81.sym --lst=build/elite81.lst "$@" src/main.asm
+python3 tools/sizes.py build/elite81.sym docs/PLAN.md
