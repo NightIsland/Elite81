@@ -3,7 +3,7 @@
 ;
 ; WRX handler hooked into the ROM's NMI display chain (Wilf Rigter's method,
 ; timing as proven in Resources/TestRenderer): the ROM's JP (IX) lands in HR,
-; which shows NLINES lines of 32 bytes from SCREEN at 207 T per line, gives
+; which shows NLINES lines of 32 bytes from SHOWBUF at 207 T per line, gives
 ; the bottom margin back to the ROM, and VSHOOK lets the ROM do VSYNC,
 ; keyboard and FRAMES before re-arming IX.
 ;
@@ -24,7 +24,7 @@ HR:     ld b,6                  ; left-edge delay
         ld hl,0                 ; fine tuning (do not change)
         nop
         dec b                   ; Z=0 for RET NZ in HRLINE
-        ld hl,(SCRPTR)          ; 16 T - keep (timing)
+        ld hl,(SHOWBUF)         ; 16 T - keep (timing)
         ld de,32
         ld b,NLINES
 .line:  ld a,h
@@ -53,7 +53,7 @@ HRLINE: ld r,a                  ; R = low byte of line address
         ds 32,0                 ; 32 "NOPs" -> 256 pixels from I:R
         ret nz                  ; 11 T, keeps 207 T per line
 
-SCRPTR  dw SCREEN
+SHOWBUF dw SCREEN               ; buffer shown (page-aligned); see FLIP
 
 DISPON: ld hl,SV_FRAMES+1       ; keep FRAMES bit 15 set (avoids ROM PAUSE path)
         set 7,(hl)

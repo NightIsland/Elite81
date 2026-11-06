@@ -7,7 +7,8 @@ NLINES   equ 144                        ; WRX lines shown (do not change lightly
                                         ; memory map and timing depend on it)
 VIEWH    equ 128                        ; space-view height: lines are clipped
                                         ; to x 0-255, y 0-VIEWH-1 (F6 may change)
-SCREEN   equ $8000-NLINES*32            ; display file, top of 16K RAM ($6E00)
+SCREEN   equ $8000                      ; WRX buffer A ($8000-$91FF)
+SCREEN_B equ SCREEN+NLINES*32           ; WRX buffer B ($9200-$A3FF)
 
         IFNDEF INVERT
         DEFINE INVERT 1                 ; 1 = white on black (Elite look)
@@ -19,12 +20,18 @@ BG       equ $00
         ENDIF
 
 ; ---- stack ------------------------------------------------------------------
-STACKTOP  equ SCREEN                    ; grows down from the display file
+STACKTOP  equ $8000                     ; $7F80-$7FFF; code runs below $8000
 STACKSIZE equ 128
 
 ; ---- maths (F3) -------------------------------------------------------------
-SQLO     equ ((STACKTOP-STACKSIZE) & $FF00) - $200  ; quarter squares, low bytes
-SQHI     equ SQLO+$100                  ; high bytes (built by MKSQ, $6B00/$6C00)
+SQLO     equ $A400                      ; quarter squares, low bytes
+SQHI     equ SQLO+$100                  ; high bytes (built by MKSQ)
+
+; ---- 3D (F4) ----------------------------------------------------------------
+RECIP    equ $A600                      ; reciprocals, built by MKRECIP
+SHIPWS   equ $A700                      ; F4 workspace page (vertices, flags)
+CENX     equ 128                        ; projection centre
+CENY     equ VIEWH/2
 
 ; ---- ROM and system variables ----------------------------------------------
 SV_MARGIN equ $4028

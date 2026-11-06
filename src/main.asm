@@ -1,7 +1,7 @@
 ;=============================================================================
 ; main.asm - ELITE81: .P file layout and module includes
 ;
-; Target : ZX81, 16K RAM, WRX hi-res (see docs/ARCHITECTURE.md)
+; Target : ZX81, 32K RAM, WRX hi-res (see docs/ARCHITECTURE.md)
 ; Build  : tools/build.sh   ->  build/elite81.p, .sym, .lst
 ;
 ; The whole program lives in the REM of BASIC line 1 (from 16514 = $4082);
@@ -13,7 +13,11 @@
 ;=============================================================================
 
         INCLUDE "config.asm"
+        IFDEF BUILD_CARD
+        OUTPUT  "build/card.p"          ; tools/build.sh: F2 test card build
+        ELSE
         OUTPUT  "build/elite81.p"
+        ENDIF
 
 ;---- system variables from $4009 (saved in the .P) --------------------------
         org $4009
@@ -59,13 +63,21 @@ L1TXT   db $EA                  ; REM
         ASSERT $ == $4082
 
 MAIN_START:
-START:  jp INIT
+START:
+        IFDEF BUILD_CARD
+        jp INIT                 ; F2 test card (test.asm)
+        ELSE
+        jp DEMO                 ; M1: spinning Cobra (demo.asm)
+        ENDIF
 MAIN_END:
 
         INCLUDE "display.asm"
         INCLUDE "maths.asm"
         INCLUDE "gfx.asm"
+        INCLUDE "ship.asm"
         INCLUDE "test.asm"      ; test card - replaced by the game later
+        INCLUDE "demo.asm"      ; M1 demo - replaced by the game later
+        INCLUDE "blueprints.asm"
 
         db $76                  ; end of REM line
 L1END:
@@ -83,6 +95,8 @@ ELINE:
 
 ;---- memory map checks ------------------------------------------------------
 FREE_LO  equ ELINE+5+32         ; ROM calculator stack margin above E_LINE
-FREE_HI  equ SQLO               ; maths tables sit below the stack
+FREE_HI  equ STACKTOP-STACKSIZE ; $7F80
         ASSERT FREE_LO <= FREE_HI
-        ASSERT (SCREEN & $FF) == 0
+        ASSERT (SCREEN & $FF) == 0 && (SCREEN_B & $FF) == 0
+        ASSERT SCREEN_B+NLINES*32 <= SQLO
+        ASSERT SQHI+$100 <= RECIP && RECIP+$100 <= SHIPWS && SHIPWS+$100 <= $C000
