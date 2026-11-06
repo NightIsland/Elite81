@@ -29,6 +29,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F0 | Toolchain, .P skeleton, harness, size check | — | 40 | done (6 Nov) | 3 | autoruns in emulator ✓ |
 | F1 | WRX display + keyboard | F0 | 150 | done (6 Nov) | 138 | test card correct in emulator ✓; FREE T = 22,909 |
 | F2 | Pixels, EOR lines, clipping, text | F1 | 650 | done (6 Nov) | 649 | all harness tests pass; draws via `DRAWBUF`; 100-px line 7.1–10.6K T; clip within 0.5 px |
+| F2b | Ink/paper/EOR modes, CLRBOX, faster lines | F2 | +250 (F2 total 900) | not started | | can run alongside F4 |
 | F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | done (6 Nov) | 304 (+256 static, 512 runtime) | all harness tests pass; `MULS` now full-range |
 | F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | not started | | **M1** + memory gate; port prototype pipeline |
 | F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2** |
@@ -41,7 +42,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
 | F14 | Performance & polish | M4 | headroom | not started | | |
-| | **Total code** | | **≈ 7,890** | | | 32K budget 11,000: ≈ 3,100 spare for phase 2 (after M4) |
+| | **Total code** | | **≈ 8,140** | | | 32K budget 11,000: ≈ 2,860 spare for phase 2 (after M4) |
 
 Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 16-bit orientation, inside the 16K map) · **M2** fly among drifting ships · **M3** a playable dogfight · **M4** trade, jump, fight, dock.
 
@@ -120,13 +121,19 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - EOR plot and line (from prototype `DRAWLINE`, switch OR→XOR, keep the SMC step), fast horizontal span, clip 16-bit endpoints to the view rectangle, clear a line range, ROM-font text.
 - Accept: harness PNG test card (all octants, clipped lines, text); drawing every line twice leaves the screen blank; T-states for a 100-pixel line recorded.
 
+### F2b — Ink/paper/EOR modes, CLRBOX, faster lines (6 Nov)
+- **Modes:** `LINE`, `LINE16`, `PLOT`, `HSPAN` take a mode — ink (default), paper (erase), EOR — selected per call by SMC so the inner loops cost nothing extra. Polarity (`INVERT`) handled inside `gfx.asm` (masks/opcodes), never by callers. Text keeps its current behaviour.
+- **`CLRBOX`:** fill a byte-aligned rectangle of `DRAWBUF` with paper; in: x0, x1, y0, y1 (pixels); fast enough to clear a ship's box every frame (unrolled stores, prototype `CLRUN` style). Record T for a 64×48 box and the full 256×128 view.
+- **Faster lines:** speed up shallow (x-major) lines, e.g. accumulate pixels within a byte and store once per byte; target ≈ 2× on near-horizontal lines with no pixel changes (`test_gfx.py` must still pass pixel-exact). Re-measure the T-state table.
+- Budget: F2 total 900 bytes. Accept: all existing tests pass in all three modes and both INVERT builds; drawing ink then paper over the same lines leaves the screen blank; CLRBOX exact and never writes outside the box.
+
 ### F3 — Maths core
 - Quarter-square tables built at start (prototype `MKSQ`), signed 8×8 (`MULS`); add signed 16×8 and 16×16 as F4/F5 need, 16/8 divide, 16-bit sqrt, sine table.
 - Accept: harness tests against Python over exhaustive 8-bit / random 16-bit inputs; T-state table.
 
 ### F4 — 3D ship pipeline (M1 + gate)
 - **32K layout first (6 Nov):** move to the map in ARCHITECTURE §5 — `SCREEN`/`SCREEN_B` = $8000/$9200, `STACKTOP` = $8000, `SQLO` = $A400, reciprocal at $A600, `FREE_HI` = $7F80; `SHOWBUF` (rename `SCRPTR`, keep the 16 T load in `HR`) and `DRAWBUF`, swapped after each completed frame. Re-run the test card in the emulator (team check) before the 3D work.
-- Choose and measure the back-buffer erase: bounding-box clear vs EOR redraw from per-buffer line heaps; record both timings.
+- Back-buffer erase is decided (ARCHITECTURE §4): ink-mode drawing, clear each ship's bounding box from two frames ago with F2b's `CLRBOX`; keep one box per buffer in the ship block or alongside it. Until F2b lands, develop with EOR and switch over.
 - Ship data block (≤ 36 bytes: 24-bit position, 3 × 2.14 orientation vectors, speed, flags), blueprint format (vertices, edges, faces, visibility distance), projection with perspective divide by real Z, back-face culling, clipping via F2, per-ship line heap for EOR erase.
 - Reuse the prototype's Cobra data (`gen.py` → `model.inc`) and use `gen.py`'s renderer as the test oracle.
 - Perspective: one reciprocal per ship (`DIV16` or a 256-byte reciprocal table in the reserved `MTAB` space, F4's choice), then multiply per vertex. No divide per vertex.

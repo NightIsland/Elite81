@@ -82,7 +82,14 @@ Source studied: Mark Moxon's fully commented BBC Micro cassette Elite (elite.bbc
 
 **Display driver: adopt the prototype's approach.** It hooks the ROM's own NMI display chain: `JP (IX)` lands in our `HR` routine, which shows N lines at 207 T-states each (`LD I,A` / `LD R,A` + 32 NOP-executed bytes), hands the bottom margin back to ROM at $029B, and `VSHOOK` calls ROM $0220 for VSYNC, keyboard and FRAMES. ≈ 45 bytes, tested on real hardware. We do not write our own NMI handler.
 
-**Screen buffering — double buffered (32K).** Two buffers at $8000 and $9200. The display shows `SHOWBUF` (the existing `SCRPTR` read in `HR`, 16 T, timing unchanged) while the game draws into `DRAWBUF`; they swap once a frame is complete. Drawing uses EOR or OR. Erasing the back buffer before redrawing is F4's choice, measured on the Cobra: clear the previous bounding box (prototype) or EOR-redraw the lines last drawn in that buffer (one line heap per object per buffer). Fallback if a real RAM pack can't show WRX above $8000: one screen at $6E00 with EOR erase.
+**Screen buffering — double buffered (32K).** Two buffers at $8000 and $9200. The display shows `SHOWBUF` (the existing `SCRPTR` read in `HR`, 16 T, timing unchanged) while the game draws into `DRAWBUF`; they swap once a frame is complete.
+
+**Drawing mode — ink, not EOR (6 Nov).** With double buffering nothing needs erasing by redrawing, so lines and pixels **set ink** (OR in the black-on-white build, AND with an inverted mask in white-on-black). Corners where lines meet stay solid (EOR left a 1-pixel gap wherever an even number of lines met). Erasing the back buffer before redrawing it:
+- **ships, planet, sun, explosions:** clear the bounding box each object had in that buffer (`CLRBOX`); each object keeps one box per buffer;
+- **stardust and other scattered dots:** un-plot the old positions for that buffer (paper mode);
+- **dashboard:** redraw only what changed, in place.
+EOR stays available as a third mode for anything that wants it (e.g. a cursor), at no inner-loop cost.
+Fallback (single screen at $6E00 if a real pack can't show WRX above $8000): back to EOR with line heaps.
 
 **Line count: 144** (space view 128 + dashboard 16, or 112 + 32; F6 decides the split, not the total). CPU per frame (144 measured in the emulator, others estimated):
 
@@ -126,7 +133,7 @@ $A700-$BFFF  workspaces: allocated by the architect; ask before using
 - **Multiply:** quarter squares (`src/maths.asm`, F3). `MULS` signed 8×8 is exact over the full range: 103 T when |B±C| ≤ 127, ≈ 146 T mean, 215 T max. Budget ≈ 100 T per multiply in hot loops, 150 T elsewhere. A hot loop whose operands are provably in range (|B±C| ≤ 127, e.g. s.6 matrix × vertex coords ≤ 63) may inline the prototype's unchecked form (96 T), with an `ASSERT`/comment stating why it is in range.
 - **Divide:** ≈ 830 T (`DIV16`). Never per vertex: one reciprocal per object, then multiplies.
 - **Sine:** `SIN`/`COS` give 127·sin (s.7). A product with a 2.14 value needs no rescale beyond the usual shift; treat 127 as 1.0 (0.8% low, acceptable).
-- **Drawing:** space view uses EOR; each object keeps its line list to erase. Dashboard uses OR/AND.
+- **Drawing:** ink mode by default, back buffer erased per object by bounding box (§4). Polarity (`INVERT`) is handled inside `gfx.asm`; callers never test it.
 - **Style:** minimalist and efficiency-focused; don't split one-use blocks into routines unless it removes real duplication or simplifies the caller. Speed beats elegance on hot paths. SMC allowed, marked `; SMC` (the prototype patches matrix immediates into `XVERT`).
 - **Files:** `src/main.asm` includes `src/<module>.asm`; header comment per module (purpose, entry points, registers in/out/clobbered). Constants in `src/config.asm`.
 - **Sizes:** each module brackets itself with `<MODULE>_START`/`<MODULE>_END`; `tools/sizes.py` reads the `.sym` file and fails the build if a budget in PLAN.md is exceeded.
