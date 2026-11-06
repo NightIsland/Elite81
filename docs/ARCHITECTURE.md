@@ -3,6 +3,10 @@
 Owner: architect thread. Feature threads read this first and do not change it; propose changes to the architect instead.
 Last revised: 2026-10-31 (v2 — after reviewing `Resources/TestRenderer`).
 
+## 0. Decision log
+
+- **6 Nov — target 32K, not 16K** (user). ZX81 + 32K WRX-capable RAM at $4000–$BFFF (e.g. ZXpand+, M=H); emulator set to 32K + WRX. §3 and §5 below still show the 16K plan until the screen-placement test (§5a) settles the new map.
+
 ## 1. Target
 
 - **Machine:** Sinclair ZX81 (PAL, 50 Hz), Z80 @ 3.25 MHz, 8K ROM. **Memory map must fit 16K RAM at $4000–$7FFF.**
@@ -101,6 +105,15 @@ $6D80-$6DFF  stack
 $6E00-$7FFF  WRX display file, 144 × 32
 (after REM)  line 2 RAND USR 16514, collapsed D_FILE, VARS, E_LINE — small, sits after the code line
 ```
+
+## 5a. 32K memory rules (6 Nov)
+
+- **Code must run below $8000.** An opcode fetched at $8000+ with bit 6 clear is turned into a display NOP by the ULA, so $8000–$BFFF is **data only**.
+- **The .P stays below the screen / $8000.** Everything above $8000 is created at run time (tables built at start, workspaces, line heaps, screen buffers). Static data (blueprints, text, sine) ships in the .P below $8000.
+- **Open test: can the WRX screen live at $8000+?** `build/wrx_screen_8000.p` is the F1 test card with `SCREEN = $8000`.
+  - **If it displays correctly:** two screen buffers at $8000 and $9200 (double buffering, flicker-free like the prototype), runtime tables and workspaces at $A400–$BFFF (7K), and $4082–$7F7F (~15.8K) for code + static data. The 16K-era feature cuts (§3) are revisited.
+  - **If not:** single EOR screen at $6E00 as now; $8000–$BFFF holds tables and workspaces, freeing ~1.7K below $8000 for code.
+  - Either way the result must be re-checked on the real RAM pack when it arrives: whether RAM above $8000 answers WRX refresh reads depends on the pack.
 
 ## 6. Conventions
 

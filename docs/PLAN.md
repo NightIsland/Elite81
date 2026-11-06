@@ -28,7 +28,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 |---|---|---|---|---|---|---|
 | F0 | Toolchain, .P skeleton, harness, size check | — | 40 | done (6 Nov) | 3 | autoruns in emulator ✓ |
 | F1 | WRX display + keyboard | F0 | 150 | done (6 Nov) | 138 | test card correct in emulator ✓; FREE T = 22,909 |
-| F2 | Pixels, EOR lines, clipping, text | F1 | 650 | not started | | start from prototype `DRAWLINE` |
+| F2 | Pixels, EOR lines, clipping, text | F1 | 650 | done (6 Nov) | 649 | all harness tests pass; 100-px line 7.1–10.6K T; clip within 0.5 px |
 | F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | done (6 Nov) | 304 (+256 static, 512 runtime) | all harness tests pass; `MULS` now full-range |
 | F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | not started | | **M1** + memory gate; port prototype pipeline |
 | F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2** |
@@ -55,6 +55,28 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 ### F1 (6 Nov)
 - `src/display.asm`: `HR`/`VSHOOK`/`HRLINE` (byte-identical to the prototype bar one pointer), `DISPON`, `KEYSCAN` (8 half-rows → `KEYS`, 1 = pressed; 473 T).
 - `src/test.asm` test card: frame, X, line count, FREE T (user T-states per frame, measured live over 29 frames), key bars. **Team check:** stable picture, key bars respond, **passed 6 Nov** (Mac emulator, WRX on). FREE T = **22,909 T-states per frame** at 144 lines ≈ 35% of the 65,000 T frame ≈ 1.15 MHz effective (estimate was 39%). Budget the game loop on ~22,900 T per frame; a 25 fps game has ~45,800 T per update.
+
+### F2 (6 Nov)
+- `src/gfx.asm` (649 bytes incl. 17 table + 16 work bytes). Entry points and clobbers are in its header: `ADDR` (B,C → HL), `PLOT`, `LINE` (8-bit ends, both drawn), `CLIP` (16-bit `CX0,CY0,CX1,CY1` → B,C,D,E or Carry = not visible), `LINE16` (= CLIP + LINE), `HSPAN`, `CLRLINES`, `PCHAR`/`PSTR` (ROM font, EOR, +128 = inverse). **Everything is EOR**, so one code path serves both INVERT builds. IX, IY, AF' untouched.
+- `LINE` is the prototype's Bresenham with XOR, the SMC step kept, end-swap so x0 ≤ x1 (same pixels whichever end comes first, as `gen.py`), loops reordered so the common case falls through.
+- `CLIP`: Cohen–Sutherland; each crossing is computed from the **original** line (exact, rounded once) with its own 16×16 multiply and 32/16 divide (≈ 60 bytes; F3's routines were not yet there). Clipping one end against the already-clipped other end, or bisecting with integer midpoints, was measured at 3–16 px off on long or shallow lines, so neither is used. Inputs −16384..16383. A line grazing a corner within half a pixel draws that corner pixel. New constant `VIEWH` = 128 in `config.asm` (clip window y 0..VIEWH−1; F6 may change it).
+- `tools/test_gfx.py` (≈ 30 s for -n 2000): LINE pixel-exact against the Bresenham model on all octants and 2,000 random lines, each redrawn reversed (screen must return to blank); PLOT, HSPAN, CLRLINES, PCHAR exact; CLIP on 7,000+ cases (random at 3 scales + corner grazers) against exact Liang–Barsky: worst distance between drawn and true visible segment **0.50 px**; LINE16 drawn twice = blank; CARD drawn twice = blank; every call checked for writes outside the screen. Both INVERT builds pass. `--png` writes the test card (`build/gfxcard.png`).
+- No ROM in the repo, so the harness checks PCHAR against random "font" bytes and draws the PNG with a stand-in font; `--rom zx81.rom` uses real glyphs (the ROM is not committed: copyright).
+- `src/test.asm`: INIT now shows the F2 card and spins one spoke (draw, wait a frame, redraw = erase) as an optional team check of EOR on the display. The F1 card stays callable (`run.py TESTCARD`); its PLOT/PSTR moved to gfx.asm.
+- T-states (excluding CALL):
+
+| Operation | T | Notes |
+|---|---|---|
+| LINE 100 px horizontal / vertical | 7,061 / 7,766 | 65 T/px x-major, 72 T/px y-major inner loop |
+| LINE 100 px at 45° | 10,569 | 99 T/px: every pixel steps both ways |
+| LINE 100 px dx 99 dy 41 / dx 41 dy 99 | 8,500 / 9,073 | |
+| PLOT | 154 | |
+| HSPAN 100 px | 727 | 38 T per middle byte |
+| PCHAR | 684 | |
+| CLIP | 481 min, ≈ 7,400 mean on off-screen lines | ≈ 4,000 T per crossing; trivial accept/reject ≈ 500 |
+| CLRLINES, 128-line view | 86,218 | LDIR: ≈ 4 frames; for screen changes, not per frame |
+
+- For the architect: (1) **Line speed vs the frame:** a 100-px line is 31–46% of the 22,909 T frame. A Cobra (~25 visible edges × ~30 px) costs ≈ 65K T to draw and the same to erase, ≈ 5–6 frames per update. F4/F14 should budget for this; a byte-accumulating or unrolled x-major loop could roughly halve shallow lines but costs bytes F2 does not have. (2) **EOR at shared vertices:** where an even number of lines meet, the vertex pixel cancels (visible as a 1-pixel gap at each wireframe corner). F4 can live with it, or skip the first pixel of each edge (a flag in LINE, a few bytes). (3) CLIP has its own multiply/divide; switching to F3's `MUL1616` + a 32/16 divide would save little because F3 has no 32/16 divide and the call conventions differ. (4) CLRLINES could be ≈ 2× faster with an unrolled store loop (+≈ 50 bytes) if any per-frame clearing appears.
 
 ### F3 (6 Nov)
 - `src/maths.asm` (304 code bytes + 256-byte `SINTAB`). Entry points and clobbers are in its header: `MKSQ`, `MULS` (HL = B×C), `MUL168` (A:HL = DE×B, 24-bit), `MUL1616` (DE:HL = DE×BC, 32-bit), `DIV16` (HL/C, A = rem), `DIV8` (A:L/C with A < C, 8 steps), `DIVS` (signed HL / unsigned C, toward zero), `SQRT` (A = ⌊√HL⌋), `SIN`/`COS` (s.7, 127·sin, index 0–255). All signed results are two's complement; IX, IY, AF' untouched.
@@ -147,4 +169,4 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 |---|---|---|
 | 1 | WRX hardware accepted? | Yes (user, 6 Nov). Testing first in a Mac ZX81 emulator with WRX on; compatible hardware to follow. A software driver cannot remove the WRX RAM requirement (refresh-cycle reads are a hardware property) |
 | 2 | Where does source live? | `~/Desktop/Projects/Elite81` (user, 31 Oct). `git init` recommended |
-| 3 | 16K Elite-lite or 32K? | Open until the F4 gate. 16K means single-buffer EOR (some flicker); 32K keeps the prototype's flicker-free double buffer |
+| 3 | 16K Elite-lite or 32K? | **32K** (user, 6 Nov). Screen placement (and so double buffering) depends on the `wrx_screen_8000.p` test: ARCHITECTURE §5a |
