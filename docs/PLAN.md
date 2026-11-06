@@ -194,7 +194,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Commander block via ZXpand+ file save or tape.
 
 ### F14 — Performance & polish
-- **Candidates recorded so far (architect, 6 Nov):** F2b's RET-patch on the last x-major byte (≈ +45 bytes, removes 9 of 31 T per pixel); restoring the per-pixel loop for steep x-major lines (≈ +45 bytes) if F4's measurements show 45°-ish edges dominate; mode-specific HSPAN middle store (≈ +15 bytes, F7 may take it for the sun); unrolled `DIV16` (≈ +130 bytes, −200 T). Decide from a whole-frame profile, not in isolation.
+- **Candidates recorded so far (architect, 6 Nov):** F2b's RET-patch on the last x-major byte (≈ +45 bytes, removes 9 of 31 T per pixel); restoring the per-pixel loop for steep x-major lines (≈ +45 bytes) if F4's measurements show 45°-ish edges dominate; mode-specific HSPAN middle store (≈ +15 bytes, F7 may take it for the sun); unrolled `DIV16` (≈ +130 bytes, −200 T). PUSH clearing (ARCHITECTURE §6): (a) `CLRLINES` for full-width clears — 256×128 view ≈ 23,400 T vs 51,554 now, ≈ +40 bytes; (b) `CLRBOX` switching to a full-width PUSH band when a box is ≥ 12 bytes (96 px) wide, the break-even point, which speeds the worst frames (a close ship) by up to 2.2×. Decide from a whole-frame profile, not in isolation.
 - Profile the frame, spread work across frames, tune spawning, reduce flicker, spend leftover bytes.
 
 ## Decisions
