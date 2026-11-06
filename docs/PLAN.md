@@ -12,7 +12,7 @@ Read `docs/ARCHITECTURE.md` first. Last revised: 2026-11-06 (v3.1 — F0/F1 pass
 ## How a feature thread works
 
 1. Start a new chat in the "ZX81 Elite" Project, linked to the Mac, with: **"Feature Fn — <name>. Read docs/ARCHITECTURE.md and docs/PLAN.md in ~/Desktop/Projects/Elite81 and build it."**
-2. Work in `~/Desktop/Projects/Elite81`. Build sjasmplus in the session workspace with `tools/setup.sh` (after F0).
+2. Work in `~/Desktop/Projects/Elite81`. Git needs file deletion allowed in that folder (for its lock files): ask the user for it once at the start. Build sjasmplus in the session workspace with `tools/setup.sh` (after F0).
 3. Build only what the spec says. Stay inside the byte budget; if you can't, stop and report rather than squeeze other modules.
 4. Meet every acceptance check. Headless tests run in the harness; anything needing a real display is a **team check** (EightyOne with WRX on, or the ZX81 + ZXpand+).
 5. Update your Status row (state, bytes used, notes) and finish with a short report: what was built, sizes, measured speeds, open issues.
