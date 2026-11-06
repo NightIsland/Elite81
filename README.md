@@ -19,3 +19,4 @@ fill when keys are pressed.
 ## Headless tests
     python3 tools/run.py TESTCARD --png build/testcard.png
     python3 tools/run.py KEYSCAN --keys 7F=01 --dump KEYS:8
+    python3 tools/test_maths.py     # F3 maths vs Python, prints T-state table

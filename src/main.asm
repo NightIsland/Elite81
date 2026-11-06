@@ -63,6 +63,7 @@ START:  jp INIT
 MAIN_END:
 
         INCLUDE "display.asm"
+        INCLUDE "maths.asm"
         INCLUDE "test.asm"      ; F1 test card - replaced by the game later
 
         db $76                  ; end of REM line
@@ -81,6 +82,6 @@ ELINE:
 
 ;---- memory map checks ------------------------------------------------------
 FREE_LO  equ ELINE+5+32         ; ROM calculator stack margin above E_LINE
-FREE_HI  equ STACKTOP-STACKSIZE
+FREE_HI  equ SQLO               ; maths tables sit below the stack
         ASSERT FREE_LO <= FREE_HI
         ASSERT (SCREEN & $FF) == 0

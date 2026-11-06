@@ -25,7 +25,7 @@ Read `docs/ARCHITECTURE.md` first. Last revised: 2026-11-06 (v3.1 — F0/F1 pass
 | F0 | Toolchain, .P skeleton, harness, size check | — | 40 | done (6 Nov) | 3 | autoruns in emulator ✓ |
 | F1 | WRX display + keyboard | F0 | 150 | done (6 Nov) | 138 | test card correct in emulator ✓; FREE T = 22,909 |
 | F2 | Pixels, EOR lines, clipping, text | F1 | 650 | not started | | start from prototype `DRAWLINE` |
-| F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | not started | | parallel with F1/F2; lift `MKSQ`/`MULS` |
+| F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | done (6 Nov) | 304 (+256 static, 512 runtime) | all harness tests pass; `MULS` now full-range |
 | F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | not started | | **M1** + memory gate; port prototype pipeline |
 | F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2** |
 | F6 | Dashboard & scanner | F5 | 650 | not started | | |
@@ -51,6 +51,26 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 ### F1 (6 Nov)
 - `src/display.asm`: `HR`/`VSHOOK`/`HRLINE` (byte-identical to the prototype bar one pointer), `DISPON`, `KEYSCAN` (8 half-rows → `KEYS`, 1 = pressed; 473 T).
 - `src/test.asm` test card: frame, X, line count, FREE T (user T-states per frame, measured live over 29 frames), key bars. **Team check:** stable picture, key bars respond, **passed 6 Nov** (Mac emulator, WRX on). FREE T = **22,909 T-states per frame** at 144 lines ≈ 35% of the 65,000 T frame ≈ 1.15 MHz effective (estimate was 39%). Budget the game loop on ~22,900 T per frame; a 25 fps game has ~45,800 T per update.
+
+### F3 (6 Nov)
+- `src/maths.asm` (304 code bytes + 256-byte `SINTAB`). Entry points and clobbers are in its header: `MKSQ`, `MULS` (HL = B×C), `MUL168` (A:HL = DE×B, 24-bit), `MUL1616` (DE:HL = DE×BC, 32-bit), `DIV16` (HL/C, A = rem), `DIV8` (A:L/C with A < C, 8 steps), `DIVS` (signed HL / unsigned C, toward zero), `SQRT` (A = ⌊√HL⌋), `SIN`/`COS` (s.7, 127·sin, index 0–255). All signed results are two's complement; IX, IY, AF' untouched.
+- **Prototype `MULS` was only correct when B+C and B−C fit a signed byte** (true for its s.6 matrix, false in general, and fatal for 16-bit products whose low bytes are unsigned). Same quarter-square table, but on overflow (at most one of B±C can) the wrapped entry is corrected by 128·(128−|w|). Exact for all 65,536 pairs.
+- Quarter squares at `SQLO`/`SQHI` = $6B00/$6C00 (`config.asm`), built by `MKSQ` (19,101 T). `FREE_HI` in `main.asm` now = `SQLO`. $6D00–$6D7F (128 bytes) between the tables and the stack is unused, free for workspaces. Test-card `INIT` calls `MKSQ`; **the game's INIT must too**.
+- `tools/test_maths.py` (≈1 s): exhaustive `MULS`, `SQRT`, `SIN`/`COS`, `DIV8` (every divisor, edge + sampled dividends); 20k random + edge cases for `MUL168`, `MUL1616`, `DIV16`, `DIVS`. `tools/sizes.py` also checks static tables (`MTAB_START/_END`, 512).
+- T-states per call (excluding CALL):
+
+| Routine | min | mean | max | Notes |
+|---|---|---|---|---|
+| MULS | 103 | 146 | 215 | 103 whenever \|B±C\| ≤ 127 (the prototype's domain; prototype was 96) |
+| MUL168 | 416 | 503 | 640 | 2 × MULS |
+| MUL1616 | 1,124 | 1,314 | 1,574 | 2 × MUL168 |
+| DIV16 | 798 | 829 | 870 | rolled; unrolling (+≈130 bytes) saves ≈200 T |
+| DIV8 | 402 | 427 | 450 | |
+| DIVS | 821 | 896 | 984 | |
+| SQRT | 752 | 773 | 800 | |
+| SIN / COS | 37 / 44 | | | unaligned table (16-bit add) |
+
+- For the architect: (1) ARCHITECTURE §6's "≈60 T" for MULS is optimistic; budget ≈100 T. (2) Sine scale chosen s.7 (127) for precision; 2.14 orientation wants ×128 (`<<7`), if s.6 is preferred it is a one-line change in the generator. (3) The other 256 static bytes (perspective/reciprocal) are left for F4: one divide per ship plus a multiply per vertex is far cheaper than ≈830 T per vertex coordinate. (4) Not built (no consumer yet): unsigned 8×8, 24-bit ops; F4/F5 add them if needed.
 
 ## Feature specs
 

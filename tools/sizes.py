@@ -10,6 +10,7 @@ MODULES = {'MAIN': 'F0', 'DISPLAY': 'F1', 'GFX': 'F2', 'MATHS': 'F3',
            'COMBAT': 'F8', 'GALAXY': 'F9', 'MARKET': 'F10', 'HYPER': 'F11',
            'DOCK': 'F12', 'SAVE': 'F13'}
 UNBUDGETED = {'TEST'}           # test cards etc.: reported, never checked
+STATIC = {'MTAB': 512}          # static tables: fixed budgets, not code
 
 args = [a for a in sys.argv[1:] if not a.startswith('--budget')]
 over = dict(a.split('=', 1)[1].split('=') for a in sys.argv[1:]
@@ -38,6 +39,11 @@ for name in sorted({k[:-6] for k in sym if k.endswith('_START')}):
     if name + '_END' not in sym:
         continue
     size = sym[name + '_END'] - sym[name + '_START']
+    if name in STATIC:
+        flag = '  << OVER BUDGET' if size > STATIC[name] else ''
+        fail |= bool(flag)
+        print(f"{name:10} {'static':7} {size:6} {STATIC[name]:6}{flag}")
+        continue
     if name in UNBUDGETED:
         print(f"{name:10} {'-':7} {size:6} {'-':>6}")
         continue

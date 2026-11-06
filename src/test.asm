@@ -15,6 +15,7 @@ TEST_START:
 
 INIT:   di
         ld sp,STACKTOP
+        call MKSQ
         call TESTCARD
         call DISPON
         call MEASURE

@@ -20,6 +20,10 @@ BG       equ $00
 STACKTOP  equ SCREEN                    ; grows down from the display file
 STACKSIZE equ 128
 
+; ---- maths (F3) -------------------------------------------------------------
+SQLO     equ ((STACKTOP-STACKSIZE) & $FF00) - $200  ; quarter squares, low bytes
+SQHI     equ SQLO+$100                  ; high bytes (built by MKSQ, $6B00/$6C00)
+
 ; ---- ROM and system variables ----------------------------------------------
 SV_MARGIN equ $4028
 SV_FRAMES equ $4034                     ; counts DOWN once per TV frame
