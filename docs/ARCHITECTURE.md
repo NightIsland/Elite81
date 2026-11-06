@@ -5,7 +5,8 @@ Last revised: 2026-10-31 (v2 — after reviewing `Resources/TestRenderer`).
 
 ## 0. Decision log
 
-- **6 Nov — target 32K, not 16K** (user). ZX81 + 32K WRX-capable RAM at $4000–$BFFF (e.g. ZXpand+, M=H); emulator set to 32K + WRX. §3 and §5 below still show the 16K plan until the screen-placement test (§5a) settles the new map.
+- **6 Nov — target 32K, not 16K** (user). ZX81 + 32K WRX-capable RAM at $4000–$BFFF (e.g. ZXpand+, M=H); emulator set to 32K + WRX. 
+- **6 Nov — WRX screen above $8000 works** (emulator test `wrx_screen_8000.p`, identical picture). Adopted: double-buffered screens at $8000/$9200, code below $8000. §3–§5 rewritten. Re-test on the real RAM pack when it arrives; fallback is the single EOR screen at $6E00 (one `config.asm` change plus the erase method).
 
 ## 1. Target
 
@@ -40,31 +41,33 @@ Source studied: Mark Moxon's fully commented BBC Micro cassette Elite (elite.bbc
 | Docking | Coriolis, slot checks, safe zone | Late |
 | Maths | multiply, divide, sqrt, sin | Two's complement on Z80 |
 
-## 3. Memory verdict for 16K
+## 3. Memory verdict (32K)
 
-**16K is enough for an "Elite-lite" with one screen buffer; not for the whole game, and not with double buffering.**
+**32K holds a fuller Elite than 16K could, with flicker-free double buffering.** Code is limited by the space below $8000 (the CPU cannot execute above it); the upper 16K holds the screens and all run-time data.
 
-What 16K buys: flight in a system with planet, sun and station; stardust; 3–4 ship types (5 slots); laser combat and explosions; scanner and bars; one procedural galaxy, system data, simple market and cargo; hyperspace; docking.
-What it does not: full ship roster, missiles/ECM/equipment shop, missions, Thargoids, long text, full long-range chart.
-
-**Budget (bytes, $4000–$7FFF = 16,384):**
+**Below $8000 — loaded from the .P (code and static data):**
 
 | Item | Budget |
 |---|---|
-| System vars + BASIC lines + collapsed D_FILE (25 × $76) | 160 |
-| Display file 256 × 144, single buffer | 4,608 |
-| Stack | 128 |
-| Code (all features) | 7,500 |
-| Static tables (sine 256 = `SINTAB`, F3; reciprocal 256, reserved for F4) | 512 |
-| Runtime tables (quarter squares 512, built at start) | 512 |
-| Ship blueprints | 800 |
-| Text tokens + strings | 800 |
-| Workspaces (slots, line heaps, dust, vertex heap, commander) | 1,200 |
-| **Headroom** | **≈ 160** |
+| System vars, BASIC lines, collapsed D_FILE, ROM margin | 200 |
+| Code (all features) | 11,000 |
+| Static data: sine 256, ship blueprints 1,500, text tokens 1,500, misc 250 | 3,500 |
+| Stack ($7F80–$7FFF) | 128 |
+| **Headroom** | **≈ 800** |
 
-Note the prototype ships a full 24-line D_FILE (793 bytes); we collapse it to 25 NEWLINEs since WRX never shows it.
+**$8000–$BFFF — built at run time (data only):**
 
-**Gate:** after F4 the architect compares real sizes with this table. Fallback: 32K (ZXpand+ already provides it), which would also allow double buffering and/or 192 lines.
+| Item | Address | Bytes |
+|---|---|---|
+| Screen buffer A | $8000–$91FF | 4,608 |
+| Screen buffer B | $9200–$A3FF | 4,608 |
+| Quarter squares SQLO/SQHI | $A400–$A5FF | 512 |
+| Reciprocal / perspective table (F4) | $A600–$A6FF | 256 |
+| Workspaces (slots, line heaps ×2 buffers, vertex arrays, dust, galaxy cache, commander) | $A700–$BFFF | 6,400 |
+
+**Gate:** F4 still reports actual vs budget and a projection.
+
+**Scope.** Phase 1 (F0–F14) is unchanged: the core trade–jump–fight–dock loop. With the extra room, phase 2 (after M4) can add back what 16K ruled out: more ship types, missiles and ECM, an equipment shop, all 8 galaxies with a galactic hyperdrive, the long-range chart. Phase 2 is planned after M4, against measured sizes.
 
 ## 4. Graphics decision
 
@@ -79,7 +82,7 @@ Note the prototype ships a full 24-line D_FILE (793 bytes); we collapse it to 25
 
 **Display driver: adopt the prototype's approach.** It hooks the ROM's own NMI display chain: `JP (IX)` lands in our `HR` routine, which shows N lines at 207 T-states each (`LD I,A` / `LD R,A` + 32 NOP-executed bytes), hands the bottom margin back to ROM at $029B, and `VSHOOK` calls ROM $0220 for VSYNC, keyboard and FRAMES. ≈ 45 bytes, tested on real hardware. We do not write our own NMI handler.
 
-**Screen buffering — decision for 16K: single buffer, EOR draw and erase.** The prototype double-buffers (two × 4,608 bytes at $5C00/$6E00, clearing a bounding box each frame). That is flicker-free but costs 4,608 bytes the 16K game cannot spare. Elite itself uses EOR erase on one buffer, which flickers mildly; we accept that. Double buffering returns as an option if the gate moves us to 32K.
+**Screen buffering — double buffered (32K).** Two buffers at $8000 and $9200. The display shows `SHOWBUF` (the existing `SCRPTR` read in `HR`, 16 T, timing unchanged) while the game draws into `DRAWBUF`; they swap once a frame is complete. Drawing uses EOR or OR. Erasing the back buffer before redrawing is F4's choice, measured on the Cobra: clear the previous bounding box (prototype) or EOR-redraw the lines last drawn in that buffer (one line heap per object per buffer). Fallback if a real RAM pack can't show WRX above $8000: one screen at $6E00 with EOR erase.
 
 **Line count: 144** (space view 128 + dashboard 16, or 112 + 32; F6 decides the split, not the total). CPU per frame (144 measured in the emulator, others estimated):
 
@@ -91,26 +94,27 @@ Note the prototype ships a full 24-line D_FILE (793 bytes); we collapse it to 25
 
 Text uses the ROM font at $1E00 (the prototype embeds its own glyphs for one caption; the game should use ROM glyphs).
 
-## 5. Memory map (target for 16K; F0/F1 fix exact addresses)
+## 5. Memory map (32K)
 
 ```
+$0000-$1FFF  ROM: font at $1E00; display chain $0220/$029B/$02A4
 $4009-$407C  system variables (in the .P)
 $407D-$4081  "1 REM" header
-$4082-....   code, static tables, blueprints, text
-....         workspaces (slots, line heaps, dust, vertex arrays)
-....         free RAM (FREE_LO..FREE_HI, sizes.py reports it)
-$6B00-$6CFF  quarter-square tables SQLO/SQHI (built by MKSQ at start; game INIT must call it)
-$6D00-$6D7F  workspace, 128 bytes, unassigned: allocated by the architect on request
-$6D80-$6DFF  stack
-$6E00-$7FFF  WRX display file, 144 × 32
-(after REM)  line 2 RAND USR 16514, collapsed D_FILE, VARS, E_LINE — small, sits after the code line
+$4082-....   code + static data (the REM line), then line 2, D_FILE (25 x $76), VARS
+....         free (FREE_LO..FREE_HI)
+$7F80-$7FFF  stack (SP = $8000)
+$8000-$91FF  screen A        } WRX buffers, 144 x 32 each
+$9200-$A3FF  screen B        }
+$A400-$A5FF  quarter squares (MKSQ at start; game INIT must call it)
+$A600-$A6FF  reciprocal table (F4)
+$A700-$BFFF  workspaces: allocated by the architect; ask before using
 ```
 
 ## 5a. 32K memory rules (6 Nov)
 
 - **Code must run below $8000.** An opcode fetched at $8000+ with bit 6 clear is turned into a display NOP by the ULA, so $8000–$BFFF is **data only**.
 - **The .P stays below the screen / $8000.** Everything above $8000 is created at run time (tables built at start, workspaces, line heaps, screen buffers). Static data (blueprints, text, sine) ships in the .P below $8000.
-- **Open test: can the WRX screen live at $8000+?** `build/wrx_screen_8000.p` is the F1 test card with `SCREEN = $8000`.
+- **Test passed 6 Nov (emulator): the WRX screen can live at $8000+.** `build/wrx_screen_8000.p` is the F1 test card with `SCREEN = $8000`.
   - **If it displays correctly:** two screen buffers at $8000 and $9200 (double buffering, flicker-free like the prototype), runtime tables and workspaces at $A400–$BFFF (7K), and $4082–$7F7F (~15.8K) for code + static data. The 16K-era feature cuts (§3) are revisited.
   - **If not:** single EOR screen at $6E00 as now; $8000–$BFFF holds tables and workspaces, freeing ~1.7K below $8000 for code.
   - Either way the result must be re-checked on the real RAM pack when it arrives: whether RAM above $8000 answers WRX refresh reads depends on the pack.

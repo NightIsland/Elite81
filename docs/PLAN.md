@@ -41,7 +41,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
 | F14 | Performance & polish | M4 | headroom | not started | | |
-| | **Total code** | | **≈ 7,890** | | | budget 7,500; overrun must come from F13/F14 or the gate |
+| | **Total code** | | **≈ 7,890** | | | 32K budget 11,000: ≈ 3,100 spare for phase 2 (after M4) |
 
 Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 16-bit orientation, inside the 16K map) · **M2** fly among drifting ships · **M3** a playable dogfight · **M4** trade, jump, fight, dock.
 
@@ -124,6 +124,8 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Accept: harness tests against Python over exhaustive 8-bit / random 16-bit inputs; T-state table.
 
 ### F4 — 3D ship pipeline (M1 + gate)
+- **32K layout first (6 Nov):** move to the map in ARCHITECTURE §5 — `SCREEN`/`SCREEN_B` = $8000/$9200, `STACKTOP` = $8000, `SQLO` = $A400, reciprocal at $A600, `FREE_HI` = $7F80; `SHOWBUF` (rename `SCRPTR`, keep the 16 T load in `HR`) and `DRAWBUF`, swapped after each completed frame. Re-run the test card in the emulator (team check) before the 3D work.
+- Choose and measure the back-buffer erase: bounding-box clear vs EOR redraw from per-buffer line heaps; record both timings.
 - Ship data block (≤ 36 bytes: 24-bit position, 3 × 2.14 orientation vectors, speed, flags), blueprint format (vertices, edges, faces, visibility distance), projection with perspective divide by real Z, back-face culling, clipping via F2, per-ship line heap for EOR erase.
 - Reuse the prototype's Cobra data (`gen.py` → `model.inc`) and use `gen.py`'s renderer as the test oracle.
 - Perspective: one reciprocal per ship (`DIV16` or a 256-byte reciprocal table in the reserved `MTAB` space, F4's choice), then multiply per vertex. No divide per vertex.
