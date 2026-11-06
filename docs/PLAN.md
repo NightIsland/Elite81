@@ -154,6 +154,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 
 ### F4 — 3D ship pipeline (M1 + gate)
 - **32K layout first (6 Nov):** move to the map in ARCHITECTURE §5 — `SCREEN`/`SCREEN_B` = $8000/$9200, `STACKTOP` = $8000, `SQLO` = $A400, reciprocal at $A600, `FREE_HI` = $7F80; `SHOWBUF` (rename `SCRPTR`, keep the 16 T load in `HR`) and `DRAWBUF`, swapped after each completed frame. Re-run the test card in the emulator (team check) before the 3D work.
+- Measure the Cobra's edge mix (shallow vs ≈45°) and the draw time with F2b's lines; report whether the 45° slowdown matters (feeds the F14 list).
 - Back-buffer erase is decided (ARCHITECTURE §4): ink-mode drawing, clear each ship's bounding box from two frames ago with F2b's `CLRBOX`; keep one box per buffer in the ship block or alongside it. Until F2b lands, develop with EOR and switch over.
 - Ship data block (≤ 36 bytes: 24-bit position, 3 × 2.14 orientation vectors, speed, flags), blueprint format (vertices, edges, faces, visibility distance), projection with perspective divide by real Z, back-face culling, clipping via F2, per-ship line heap for EOR erase.
 - Reuse the prototype's Cobra data (`gen.py` → `model.inc`) and use `gen.py`'s renderer as the test oracle.
@@ -193,6 +194,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Commander block via ZXpand+ file save or tape.
 
 ### F14 — Performance & polish
+- **Candidates recorded so far (architect, 6 Nov):** F2b's RET-patch on the last x-major byte (≈ +45 bytes, removes 9 of 31 T per pixel); restoring the per-pixel loop for steep x-major lines (≈ +45 bytes) if F4's measurements show 45°-ish edges dominate; mode-specific HSPAN middle store (≈ +15 bytes, F7 may take it for the sun); unrolled `DIV16` (≈ +130 bytes, −200 T). Decide from a whole-frame profile, not in isolation.
 - Profile the frame, spread work across frames, tune spawning, reduce flicker, spend leftover bytes.
 
 ## Decisions
