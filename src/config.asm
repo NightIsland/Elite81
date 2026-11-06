@@ -5,6 +5,8 @@
 ; ---- display ----------------------------------------------------------------
 NLINES   equ 144                        ; WRX lines shown (do not change lightly:
                                         ; memory map and timing depend on it)
+VIEWH    equ 128                        ; space-view height: lines are clipped
+                                        ; to x 0-255, y 0-VIEWH-1 (F6 may change)
 SCREEN   equ $8000-NLINES*32            ; display file, top of 16K RAM ($6E00)
 
         IFNDEF INVERT

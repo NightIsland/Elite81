@@ -1,29 +1,64 @@
 ;=============================================================================
-; test.asm - F1 test card (not part of the game; excluded from size budgets)
+; test.asm - test cards (not part of the game; excluded from size budgets)
 ;
-; Shows: a frame round the whole window (all lines and both edges visible),
+; INIT shows the F2 card (below) and spins one spoke: draw, wait a frame,
+; redraw = erase.
+;
+; F1 card (TESTCARD, harness only now) shows: a frame round the whole window (all lines and both edges visible),
 ; an X on the right (pixel aspect), the line count, free T-states per frame
 ; measured with WRX running, and live key bars for all 40 keys.
 ;
 ; Entry points
 ;   INIT      program start (never returns)
-;   TESTCARD  draw the static card into SCREEN   Clobbers: all but IX, IY
-;   MEASURE   Out: DE = free T-states per frame (counted over 29 frames)
+;   TESTCARD  F1: draw the static card into SCREEN   Clobbers: all but IX, IY
+;   MEASURE   F1: Out: DE = free T-states per frame (counted over 29 frames)
+;   CARD      F2: EOR card: frame, 32-spoke star (all octants, alternate
+;             spokes reversed), 16-bit lines clipped to the view (two fully
+;             outside), span disc, dotted PLOT row, normal and inverse text.
+;             Drawing it twice leaves the screen blank.  Clobbers: all but IX,IY
+;   CLS       clear the whole screen to BG               Clobbers: A, BC, DE, HL
 ;=============================================================================
 
 TEST_START:
 
 INIT:   di
         ld sp,STACKTOP
-        call MKSQ
-        call TESTCARD
+        call MKSQ               ; F3 tables (the game's INIT must do this too)
+        call CLS
+        call CARD
         call DISPON
-        call MEASURE
-        ld hl,SCREEN+44*32+12
-        call PNUM
-.loop:  call KEYSCAN
-        call SHOWKEYS
-        jr .loop
+        ld c,0
+.spin:  push bc
+        call SPOKE
+        ld hl,SV_FRAMES
+        ld a,(hl)
+.w:     cp (hl)
+        jr z,.w
+        pop bc
+        push bc
+        call SPOKE              ; erase
+        pop bc
+        inc c
+        jr .spin
+
+; SPOKE: C = spoke number (any; uses C & 31) from the star centre outward
+SPOKE:  ld a,c
+        and 31
+        add a,a
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,STAR
+        add hl,de
+        ld b,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld e,(hl)
+        jp LINE
+
 
 TESTCARD:
         ld hl,SCREEN            ; clear
@@ -86,68 +121,7 @@ TESTCARD:
         ld de,S_KEYS
         jp PSTR
 
-; PLOT: XOR pixel at B = x, C = y.  Clobbers A, E, HL
-PLOT:   ld l,c
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld a,b
-        rrca
-        rrca
-        rrca
-        and 31
-        or l
-        ld l,a
-        ld a,h
-        add a,SCREEN>>8
-        ld h,a
-        ld a,b
-        and 7
-        ld e,a
-        ld a,$80
-        jr z,.p
-.sh:    rrca
-        dec e
-        jr nz,.sh
-.p:     xor (hl)
-        ld (hl),a
-        ret
-
-; PSTR: print ZX81-coded string at DE ($FF end) to byte address HL
-PSTR:   ld a,(de)
-        inc de
-        cp $FF
-        ret z
-        push de
-        push hl
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld de,ROM_FONT
-        add hl,de
-        ex de,hl                ; DE = glyph
-        pop hl
-        push hl
-        ld b,8
-.r:     ld a,(de)
-        xor BG
-        ld (hl),a
-        inc de
-        ld a,l
-        add a,32
-        ld l,a
-        jr nc,.n
-        inc h
-.n:     djnz .r
-        pop hl
-        inc hl
-        pop de
-        jr PSTR
+; PLOT and PSTR: now in gfx.asm (F2), same registers
 
 ; PNUM: print DE as 5 decimal digits at HL
 PNUM:   push hl
@@ -169,7 +143,7 @@ PNUM:   push hl
         ld (de),a
         pop hl
         ld de,NUMBUF
-        jr PSTR
+        jp PSTR
 .d:     ld a,$1C-1
 .dl:    inc a
         add hl,bc
@@ -240,5 +214,118 @@ S_LINES db 'L'-27,'I'-27,'N'-27,'E'-27,'S'-27,$FF
 S_FREE  db 'F'-27,'R'-27,'E'-27,'E'-27,0,'T'-27,$FF
 S_KEYS  db 'K'-27,'E'-27,'Y'-27,'S'-27,$FF
 NUMBUF  ds 6
+
+;---- F2 card -----------------------------------------------------------------
+CLS:    ld c,0
+        ld a,NLINES
+        jp CLRLINES
+
+CARD:   ld bc,0                 ; frame: spans top and bottom, lines at sides
+        ld d,255
+        call HSPAN
+        ld bc,VIEWH-1
+        ld d,255
+        call HSPAN
+        ld bc,1
+        ld de,VIEWH-2
+        call LINE
+        ld bc,$FF01
+        ld de,$FF00+VIEWH-2
+        call LINE
+        ld hl,STAR              ; star
+        ld a,32
+.s:     push af
+        ld b,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        push hl
+        call LINE
+        pop hl
+        pop af
+        dec a
+        jr nz,.s
+        ld hl,CLIPS             ; clipped 16-bit lines
+        ld a,NCLIPS
+.c:     push af
+        ld de,CX0
+        ld bc,8
+        ldir
+        push hl
+        call LINE16
+        pop hl
+        pop af
+        dec a
+        jr nz,.c
+        ld hl,SUN               ; disc of spans, centre (224,100)
+        ld c,100-14
+.u:     ld e,(hl)
+        inc hl
+        push hl
+        push bc
+        ld a,224
+        sub e
+        ld b,a
+        ld a,224
+        add a,e
+        ld d,a
+        call HSPAN
+        pop bc
+        pop hl
+        inc c
+        ld a,c
+        cp 100+15
+        jr nz,.u
+        ld bc,$0478             ; dotted row at y 120
+.d:     push bc
+        call PLOT
+        pop bc
+        ld a,b
+        add a,3
+        ld b,a
+        cp 253
+        jr c,.d
+        ld bc,$1004             ; digits inside the view, column 2, line 4
+        call ADDR
+        ld de,S_DIG
+        call PSTR
+        ld bc,$0800+VIEWH+4     ; dashboard: column 1
+        call ADDR
+        ld de,S_F2TTL
+        call PSTR
+        ld bc,$B800+VIEWH+4     ; column 23, inverse
+        call ADDR
+        ld de,S_INV
+        jp PSTR
+
+STAR    ; x0,y0,x1,y1 x 32: centre (64,64), radius 8..56, odd spokes reversed
+        db 72,64,120,64, 119,53,72,62, 71,61,116,43, 111,33,71,60
+        db 70,58,104,24, 95,17,68,57, 67,57,85,12, 75,9,66,56
+        db 64,56,64,8, 53,9,62,56, 61,57,43,12, 33,17,60,57
+        db 58,58,24,24, 17,33,57,60, 57,61,12,43, 9,53,56,62
+        db 56,64,8,64, 9,75,56,66, 57,67,12,85, 17,95,57,68
+        db 58,70,24,104, 33,111,60,71, 61,71,43,116, 53,119,62,72
+        db 64,72,64,120, 75,119,66,72, 67,71,85,116, 95,111,68,71
+        db 70,70,104,104, 111,95,71,68, 71,67,116,85, 119,75,72,66
+CLIPS   ; CX0,CY0,CX1,CY1 (16-bit); the last two are fully outside
+        dw -3000,20,4000,110
+        dw 180,-5000,240,6000
+        dw 130,300,300,-40
+        dw -100,-100,400,300
+        dw 200,60,16000,70
+        dw -16000,-16000,16000,16000
+        dw -20,140,40,-20
+        dw 255,-30,140,200
+        dw -50,-50,-10,500
+        dw 300,10,260,120
+NCLIPS  equ 10
+SUN     db 4,6,8,9,10,11,12,13,13,14,14,14,14,14,14,14,14,14,14,14,13,13,12,11,10,9,8,6,4         ; half-widths, lines 86..114
+S_DIG   db 28,29,30,31,32,33,34,35,36,37,255
+S_F2TTL db 42,49,46,57,42,36,29,0,43,30,0,44,43,61,255
+S_INV   db 128,170,180,183,128,185,170,189,185,128,255
 
 TEST_END:

@@ -12,11 +12,12 @@ Reference prototype (do not edit): `Resources/TestRenderer`.
 Load `build/elite81.p` in an emulator set to **16K RAM with WRX hi-res enabled**
 (real hardware: WRX-capable RAM such as ZXpand/ZXpand+). It autoruns.
 
-Current program is the F1 test card: a white frame round the 256x144 window,
-an X on the right, LINES 144, FREE T (spare CPU per frame) and key bars that
-fill when keys are pressed.
+Current program is the F2 test card: view frame, a 32-spoke star, lines
+clipped to the 128-line view, a span-filled disc, a dotted row, text in the
+dashboard area, and one spoke spinning (drawn and erased with EOR).
 
 ## Headless tests
     python3 tools/run.py TESTCARD --png build/testcard.png
     python3 tools/run.py KEYSCAN --keys 7F=01 --dump KEYS:8
     python3 tools/test_maths.py     # F3 maths vs Python, prints T-state table
+    python3 tools/test_gfx.py --png build/gfxcard.png   # F2 graphics (add --rom zx81.rom for real glyphs)

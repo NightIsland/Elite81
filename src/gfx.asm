@@ -1,0 +1,481 @@
+;=============================================================================
+; gfx.asm - F2: pixels, EOR lines, clipping, spans, clear, text
+;
+; All drawing is EOR (drawing anything twice restores the screen), so it
+; works the same in both INVERT builds.  Screen = 256 x NLINES, 32 bytes per
+; line, bit 7 = leftmost pixel, page-aligned at DRAWBUF*256.
+;
+; DRAWBUF  1-byte variable: high byte of the buffer being drawn (initially
+;          SCREEN>>8).  All drawing goes through ADDR, which reads it; it is
+;          ADDR's own operand byte (SMC), so swapping buffers is
+;          "ld a,hi / ld (DRAWBUF),a" and costs ADDR nothing.
+;
+; Entry points (none touch IX, IY or AF')
+;   ADDR     B = x, C = y           -> HL = screen byte.     Clobbers A
+;   PLOT     EOR pixel B = x, C = y.                    Clobbers A, DE, HL
+;   LINE     EOR line (B,C)-(D,E), 8-bit screen coords, both ends drawn.
+;            Same pixels whichever end comes first (Bresenham as gen.py).
+;            Clobbers A, BC, DE, HL
+;   CLIP     clip the 16-bit signed line CX0,CY0-CX1,CY1 (words, inputs in
+;            -16384..16383) to x 0-255, y 0-VIEWH-1.
+;            Out: Carry = nothing visible; else NC and B,C-D,E = clipped
+;            ends (endpoints may come back swapped).  CX0..CY1 are changed,
+;            OX0..OY1 are work space.
+;            Clobbers A, BC, DE, HL
+;   LINE16   CLIP then LINE.                                 Clobbers all
+;   HSPAN    EOR span x B..D (any order) on line C.    Clobbers A,BC,DE,HL
+;   CLRLINES fill A lines (A >= 1) from line C with BG.   Clobbers A,BC,DE,HL
+;   PCHAR    EOR ROM-font char A at byte address HL (0-63; +128 inverse),
+;            HL advances one column.                     Clobbers A, BC, DE
+;   PSTR     PCHAR the string at DE (ends $FF) from HL.  Clobbers A,BC,DE,HL
+;   Text addresses: ld b,column*8 / ld c,pixel line / call ADDR.
+;
+; Clipping moves an outside end to each boundary it crosses with an exact
+; rounded intersection (own 16x16 multiply, 32/16 divide; F3 not needed).  The same input always gives the same pixels, so a line
+; heap can erase by redrawing.
+;=============================================================================
+
+GFX_START:
+
+ADDR:   ld a,c                  ; y = abcdefgh -> fghabcde
+        rrca
+        rrca
+        rrca
+        ld h,a
+        and $E0
+        ld l,a                  ; L = y*32 low
+        xor h                   ; A = y>>3
+ADDRHI: add a,SCREEN>>8         ; SMC: operand is DRAWBUF
+        ld h,a
+        ld a,b
+        rrca
+        rrca
+        rrca
+        and 31
+        or l
+        ld l,a
+        ret
+
+PLOT:   call ADDR
+        ld a,b
+        and 7
+        add a,PIXTAB&255
+        ld e,a
+        ld d,PIXTAB>>8
+        ld a,(de)
+        xor (hl)
+        ld (hl),a
+        ret
+
+;---- LINE16 / LINE ----------------------------------------------------------
+LINE16: call CLIP
+        ret c
+LINE:   ld a,d
+        sub b
+        jr nc,.ord
+        push bc                 ; swap ends so x0 <= x1
+        push de
+        pop bc
+        pop de
+        neg
+.ord:   ld d,a                  ; D = dx
+        ld a,e
+        sub c
+        ld hl,$24C6             ; y down: ADD A,32 / INC H
+        jr nc,.dn
+        neg
+        ld hl,$25D6             ; y up:   SUB 32  / DEC H
+.dn:    ld e,a                  ; E = |dy|
+        ld a,l
+        ld (XS),a               ; SMC step direction
+        ld (YS),a
+        ld a,h
+        ld (XSH),a
+        ld (YSH),a
+        call ADDR
+        ld a,b
+        and 7
+        add a,PIXTAB&255
+        ld c,a
+        ld b,PIXTAB>>8
+        ld a,(bc)
+        ld c,a                  ; C = pixel mask
+        ld a,d
+        cp e
+        jr c,YMAJ
+        ld (XADD+1),a           ; ---- x-major: dx >= dy
+        ld b,a
+        inc b                   ; dx+1 pixels (dx=255 -> B=0 -> 256)
+        srl a
+        ld d,e                  ; D = dy
+        ld e,a                  ; E = err = dx/2
+XLOOP:  ld a,(hl)               ; 65 T per pixel, 99 T with a y step
+        xor c
+        ld (hl),a
+        rrc c
+        jr c,XNB
+XL1:    ld a,e
+        sub d
+        jr c,XY
+        ld e,a
+        djnz XLOOP
+        ret
+XNB:    inc l
+        jr XL1
+XY:
+XADD:   add a,0                 ; SMC dx
+        ld e,a
+        ld a,l
+XS:     add a,32                ; SMC ADD/SUB
+        ld l,a
+        jr c,XSH
+        djnz XLOOP
+        ret
+XSH:     inc h                   ; SMC INC/DEC
+        djnz XLOOP
+        ret
+
+YMAJ:   ld a,e                  ; ---- y-major: dy > dx
+        ld (YADD+1),a
+        ld b,a
+        inc b
+        srl a
+        ld e,a                  ; E = err = dy/2, D = dx
+YLOOP:  ld a,(hl)               ; 72 T per pixel, 95 T with an x step
+        xor c
+        ld (hl),a
+        ld a,l
+YS:     add a,32                ; SMC ADD/SUB
+        ld l,a
+        jr c,YSH
+YL1:    ld a,e
+        sub d
+        jr c,YX
+        ld e,a
+        djnz YLOOP
+        ret
+YSH:     inc h                   ; SMC INC/DEC
+        jr YL1
+YX:
+YADD:   add a,0                 ; SMC dy
+        ld e,a
+        rrc c
+        jr nc,.n
+        inc l
+.n:     djnz YLOOP
+        ret
+
+;---- CLIP -------------------------------------------------------------------
+CLIP:   ld hl,CX0               ; keep the original line: every crossing is
+        ld de,OX0               ; computed from it, never from a clipped end
+        ld bc,8
+        ldir
+.loop:  ld hl,(CX0)
+        ld de,(CY0)
+        call OUTC
+        ld b,a                  ; B = code(P0)
+        ld hl,(CX1)
+        ld de,(CY1)
+        call OUTC               ; A = C = code(P1)
+        or b
+        jr z,.in
+        ld a,c
+        and b
+        scf
+        ret nz                  ; both outside one edge: reject
+        ld a,b
+        or a
+        jr nz,.out
+        ld hl,CX0               ; P0 inside: swap so P0 is the outside end
+        ld de,CX1
+        ld b,4
+        call SWAPB
+        jr .loop
+.out:   neg                     ; A = lowest set bit of code(P0) = edge
+        and b
+        ld hl,0                 ; boundary: 0, 255, 0 or VIEWH-1
+        cp 2
+        jr nz,.b1
+        ld l,255
+.b1:    cp 8
+        jr nz,.b2
+        ld l,VIEWH-1
+.b2:    ld (.bnd+1),hl          ; SMC
+        cp 4                    ; Carry = x edge: clip with x and y exchanged
+        push af
+        call c,SWAPXY
+        call .edge
+        pop af
+        call c,SWAPXY
+        jr .loop
+.in:    ld a,(CX0)              ; NC from OR
+        ld b,a
+        ld a,(CY0)
+        ld c,a
+        ld a,(CX1)
+        ld d,a
+        ld a,(CY1)
+        ld e,a
+        ret
+
+; .edge: move P0 to where the original line crosses y = boundary:
+;   x0 = ox0 + round((ox1-ox0) * (b-oy0) / (oy1-oy0)),  y0 = b
+.edge:  ld hl,(OY1)
+        ld de,(OY0)
+        or a
+        sbc hl,de
+        call CABS
+        push hl                 ; |d| = |y1-y0|
+.bnd:   ld hl,0                 ; SMC boundary
+        push hl
+        or a
+        sbc hl,de
+        call CABS
+        ex de,hl                ; DE = |n| = |b-y0|
+        ld hl,(OX1)
+        ld bc,(OX0)
+        or a
+        sbc hl,bc
+        call CABS               ; Carry = x1 < x0
+        ld b,h
+        ld c,l
+        pop hl
+        ld (CY0),hl             ; y0 = b
+        pop hl                  ; |d|
+        push af
+        push hl
+        call CMUL                ; DEHL = |dx| * |n|
+        pop bc
+        push bc
+        srl b                   ; + |d|/2 to round
+        rr c
+        add hl,bc
+        jr nc,.r
+        inc de
+.r:     pop bc
+        ld a,16                 ; DEHL / BC -> HL (quotient fits: |n| <= |d|)
+.dv:    add hl,hl
+        ex de,hl
+        adc hl,hl               ; no carry: remainder < BC < $8000
+        sbc hl,bc
+        jr nc,.q
+        add hl,bc
+        jr .nq
+.q:     inc e                   ; quotient bit
+.nq:    ex de,hl
+        dec a
+        jr nz,.dv
+        pop af
+        call c,CNEG
+        ld de,(OX0)
+        add hl,de
+        ld (CX0),hl
+        ret
+
+; CMUL: DEHL = BC * DE (unsigned).  Clobbers A
+CMUL:   ld hl,0
+        ld a,16
+.l:     add hl,hl
+        rl e
+        rl d
+        jr nc,.n
+        add hl,bc
+        jr nc,.n
+        inc de
+.n:     dec a
+        jr nz,.l
+        ret
+
+; CABS: HL = |HL|, Carry = it was negative.  CNEG: HL = -HL, Carry set.  A
+CABS:   or a
+        bit 7,h
+        ret z
+CNEG:   xor a
+        sub l
+        ld l,a
+        sbc a,a
+        sub h
+        ld h,a
+        scf
+        ret
+
+; SWAPXY: exchange x and y of the current and original points.
+; SWAPB: swap B bytes at (HL) and (DE)
+SWAPXY: ld hl,CX0
+        ld de,CY0
+.l:     ld b,2
+        call SWAPB
+        inc hl
+        inc hl
+        inc de
+        inc de
+        ld a,l
+        cp (OY1+2)&255
+        jr nz,.l
+        ret
+SWAPB:  ld a,(de)
+        ld c,(hl)
+        ld (hl),a
+        ld a,c
+        ld (de),a
+        inc hl
+        inc de
+        djnz SWAPB
+        ret
+
+; OUTC: HL = x, DE = y -> A = C = outcode
+;       bit 0 x<0, bit 1 x>255, bit 2 y<0, bit 3 y>=VIEWH
+OUTC:   ld c,0
+        bit 7,h
+        jr nz,.xl
+        inc h
+        dec h
+        jr z,.y
+        set 1,c
+        jr .y
+.xl:    set 0,c
+.y:     bit 7,d
+        jr nz,.yt
+        inc d
+        dec d
+        jr nz,.yb
+        ld a,e
+        cp VIEWH
+        jr c,.r
+.yb:    set 3,c
+        jr .r
+.yt:    set 2,c
+.r:     ld a,c
+        ret
+
+;---- HSPAN ------------------------------------------------------------------
+HSPAN:  ld a,d
+        cp b
+        jr nc,.o
+        ld d,b                  ; order so B <= D
+        ld b,a
+.o:     call ADDR               ; HL = byte of x0
+        ld a,l
+        and 31
+        ld e,a
+        ld a,d
+        rrca
+        rrca
+        rrca
+        and 31
+        sub e
+        ld c,a                  ; C = bytes from first to last
+        ld a,d
+        and 7
+        add a,(LMASK+1)&255
+        ld e,a
+        ld d,LMASK>>8
+        ld a,(de)
+        cpl
+        ld e,a                  ; right mask
+        ld a,b
+        and 7
+        add a,LMASK&255
+        ld b,e
+        ld e,a
+        ld a,(de)               ; A = left mask, B = right mask
+        inc c
+        dec c
+        jr nz,.m
+        and b                   ; one byte
+        xor (hl)
+        ld (hl),a
+        ret
+.m:     xor (hl)
+        ld (hl),a
+        inc l
+        dec c
+        jr z,.last
+.mid:   ld a,(hl)
+        cpl
+        ld (hl),a
+        inc l
+        dec c
+        jr nz,.mid
+.last:  ld a,b
+        xor (hl)
+        ld (hl),a
+        ret
+
+;---- CLRLINES ---------------------------------------------------------------
+CLRLINES:
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        push hl                 ; lines*32
+        ld b,0
+        call ADDR
+        pop bc
+        dec bc
+        ld d,h
+        ld e,l
+        inc de
+        ld (hl),BG
+        ldir
+        ret
+
+;---- text -------------------------------------------------------------------
+PSTR:   ld a,(de)
+        cp $FF
+        ret z
+        push de
+        call PCHAR
+        pop de
+        inc de
+        jr PSTR
+
+PCHAR:  ld c,0
+        add a,a                 ; bit 7 (inverse) -> carry
+        jr nc,.n
+        dec c                   ; C = $FF: invert glyph
+.n:     push hl
+        add a,$80               ; DE = $1E00 + code*8 = ($0780 + 2*code) * 4
+        ld l,a
+        ld h,$07
+        add hl,hl
+        add hl,hl
+        ex de,hl
+        pop hl
+        push hl
+        ld b,8
+.r:     ld a,(de)
+        xor c
+        xor (hl)
+        ld (hl),a
+        inc de
+        ld a,l
+        add a,32
+        ld l,a
+        jr nc,.s
+        inc h
+.s:     djnz .r
+        pop hl
+        inc hl
+        ret
+
+;---- data -------------------------------------------------------------------
+DRAWBUF equ ADDRHI+1            ; see header
+PIXTAB  db $80,$40,$20,$10,$08,$04,$02,$01
+LMASK   db $FF,$7F,$3F,$1F,$0F,$07,$03,$01,$00
+        ASSERT (PIXTAB>>8) == ((LMASK+8)>>8)
+        ASSERT ROM_FONT == $1E00
+CX0     dw 0                    ; CLIP input / work
+CY0     dw 0
+CX1     dw 0
+CY1     dw 0
+OX0     dw 0                    ; CLIP: the original line
+OY0     dw 0
+OX1     dw 0
+OY1     dw 0
+        ASSERT (CX0>>8) == ((OY1+2)>>8)
+
+GFX_END:

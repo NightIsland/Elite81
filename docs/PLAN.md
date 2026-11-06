@@ -28,7 +28,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 |---|---|---|---|---|---|---|
 | F0 | Toolchain, .P skeleton, harness, size check | — | 40 | done (6 Nov) | 3 | autoruns in emulator ✓ |
 | F1 | WRX display + keyboard | F0 | 150 | done (6 Nov) | 138 | test card correct in emulator ✓; FREE T = 22,909 |
-| F2 | Pixels, EOR lines, clipping, text | F1 | 650 | done (6 Nov) | 649 | all harness tests pass; 100-px line 7.1–10.6K T; clip within 0.5 px |
+| F2 | Pixels, EOR lines, clipping, text | F1 | 650 | done (6 Nov) | 649 | all harness tests pass; draws via `DRAWBUF`; 100-px line 7.1–10.6K T; clip within 0.5 px |
 | F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | done (6 Nov) | 304 (+256 static, 512 runtime) | all harness tests pass; `MULS` now full-range |
 | F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | not started | | **M1** + memory gate; port prototype pipeline |
 | F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2** |
@@ -58,6 +58,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 
 ### F2 (6 Nov)
 - `src/gfx.asm` (649 bytes incl. 17 table + 16 work bytes). Entry points and clobbers are in its header: `ADDR` (B,C → HL), `PLOT`, `LINE` (8-bit ends, both drawn), `CLIP` (16-bit `CX0,CY0,CX1,CY1` → B,C,D,E or Carry = not visible), `LINE16` (= CLIP + LINE), `HSPAN`, `CLRLINES`, `PCHAR`/`PSTR` (ROM font, EOR, +128 = inverse). **Everything is EOR**, so one code path serves both INVERT builds. IX, IY, AF' untouched.
+- **`DRAWBUF`** (32K requirement): one byte, high byte of the buffer being drawn, initially `SCREEN>>8`. Every drawing routine goes through `ADDR`, and `DRAWBUF` is `ADDR`'s own `ADD A,n` operand (SMC), so a swap is `ld a,hi / ld (DRAWBUF),a` and costs no bytes or T-states. Harness redraws lines, a span and the card with `DRAWBUF` = $80 and checks they land at $8000 with `SCREEN` untouched. Buffers must be page-aligned. F2 does not touch `SCRPTR`/`SHOWBUF` (F1/F4).
 - `LINE` is the prototype's Bresenham with XOR, the SMC step kept, end-swap so x0 ≤ x1 (same pixels whichever end comes first, as `gen.py`), loops reordered so the common case falls through.
 - `CLIP`: Cohen–Sutherland; each crossing is computed from the **original** line (exact, rounded once) with its own 16×16 multiply and 32/16 divide (≈ 60 bytes; F3's routines were not yet there). Clipping one end against the already-clipped other end, or bisecting with integer midpoints, was measured at 3–16 px off on long or shallow lines, so neither is used. Inputs −16384..16383. A line grazing a corner within half a pixel draws that corner pixel. New constant `VIEWH` = 128 in `config.asm` (clip window y 0..VIEWH−1; F6 may change it).
 - `tools/test_gfx.py` (≈ 30 s for -n 2000): LINE pixel-exact against the Bresenham model on all octants and 2,000 random lines, each redrawn reversed (screen must return to blank); PLOT, HSPAN, CLRLINES, PCHAR exact; CLIP on 7,000+ cases (random at 3 scales + corner grazers) against exact Liang–Barsky: worst distance between drawn and true visible segment **0.50 px**; LINE16 drawn twice = blank; CARD drawn twice = blank; every call checked for writes outside the screen. Both INVERT builds pass. `--png` writes the test card (`build/gfxcard.png`).

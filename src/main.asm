@@ -64,7 +64,8 @@ MAIN_END:
 
         INCLUDE "display.asm"
         INCLUDE "maths.asm"
-        INCLUDE "test.asm"      ; F1 test card - replaced by the game later
+        INCLUDE "gfx.asm"
+        INCLUDE "test.asm"      ; test card - replaced by the game later
 
         db $76                  ; end of REM line
 L1END:
