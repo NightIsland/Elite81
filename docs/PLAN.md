@@ -9,6 +9,10 @@ Read `docs/ARCHITECTURE.md` first. Last revised: 2026-11-06 (v3.1 — F0/F1 pass
 - **Feature threads**: build one feature to its spec, update only their own Status row and Results notes, commit their own work. Anything that changes an interface, the memory map, a budget or another module goes to the architect first.
 - **User / team**: runs team checks (emulator, later hardware), relays reports between threads, makes the choices the architect escalates.
 
+## Parallel threads in one folder
+
+Two feature threads may work at the same time only on disjoint modules. Shared files (`src/main.asm` include list, `src/config.asm`, `src/test.asm`, `tools/sizes.py`, `README.md`, this file) take small additive edits only. Commit **only your own hunks**, and check that the committed tree builds and passes on its own (e.g. `git stash -u --keep-index`, build + tests, `git stash pop`), as F3 did. Never commit, revert or "fix" another thread's uncommitted work: report it to the architect.
+
 ## How a feature thread works
 
 1. Start a new chat in the "ZX81 Elite" Project, linked to the Mac, with: **"Feature Fn — <name>. Read docs/ARCHITECTURE.md and docs/PLAN.md in ~/Desktop/Projects/Elite81 and build it."**
@@ -99,6 +103,8 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 ### F4 — 3D ship pipeline (M1 + gate)
 - Ship data block (≤ 36 bytes: 24-bit position, 3 × 2.14 orientation vectors, speed, flags), blueprint format (vertices, edges, faces, visibility distance), projection with perspective divide by real Z, back-face culling, clipping via F2, per-ship line heap for EOR erase.
 - Reuse the prototype's Cobra data (`gen.py` → `model.inc`) and use `gen.py`'s renderer as the test oracle.
+- Perspective: one reciprocal per ship (`DIV16` or a 256-byte reciprocal table in the reserved `MTAB` space, F4's choice), then multiply per vertex. No divide per vertex.
+- Matrix × vertex may use the inline unchecked quarter-square multiply where operands are provably in range (ARCHITECTURE §6). Ask the architect if you need any of the 128 workspace bytes at $6D00.
 - Accept: harness PNG sequence of a correctly culled rotating Cobra; frame time measured; **memory gate report** (actual vs budget for F0–F4, projected total).
 
 ### F5 — Universe & flight model

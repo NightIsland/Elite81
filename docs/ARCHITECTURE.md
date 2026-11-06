@@ -51,7 +51,7 @@ What it does not: full ship roster, missiles/ECM/equipment shop, missions, Tharg
 | Display file 256 × 144, single buffer | 4,608 |
 | Stack | 128 |
 | Code (all features) | 7,500 |
-| Static tables (sine 256, perspective/recip ≤ 256) | 512 |
+| Static tables (sine 256 = `SINTAB`, F3; reciprocal 256, reserved for F4) | 512 |
 | Runtime tables (quarter squares 512, built at start) | 512 |
 | Ship blueprints | 800 |
 | Text tokens + strings | 800 |
@@ -94,7 +94,9 @@ $4009-$407C  system variables (in the .P)
 $407D-$4081  "1 REM" header
 $4082-....   code, static tables, blueprints, text
 ....         workspaces (slots, line heaps, dust, vertex arrays)
-....         quarter-square tables, 2 pages, page-aligned (built at start)
+....         free RAM (FREE_LO..FREE_HI, sizes.py reports it)
+$6B00-$6CFF  quarter-square tables SQLO/SQHI (built by MKSQ at start; game INIT must call it)
+$6D00-$6D7F  workspace, 128 bytes, unassigned: allocated by the architect on request
 $6D80-$6DFF  stack
 $6E00-$7FFF  WRX display file, 144 × 32
 (after REM)  line 2 RAND USR 16514, collapsed D_FILE, VARS, E_LINE — small, sits after the code line
@@ -104,7 +106,9 @@ $6E00-$7FFF  WRX display file, 144 × 32
 
 - **Reserved registers while WRX runs (ROM NMI chain):** IX = display vector, IY = $4000, AF' = NMI line counter; interrupts stay disabled. Game code never touches IX, IY or AF'. Ship code addresses the current ship block through HL or a pointer variable, not IX.
 - **Numbers:** two's complement. Positions 24-bit signed. Orientation vectors 16-bit 2.14 (1.0 = $4000) for flight; the prototype's 8-bit s.6 matrix is fine for drawing one view but not for accumulated rotation.
-- **Multiply:** quarter squares (prototype `MKSQ`/`MULS`, signed 8×8 in ≈ 60 T), table built at start into RAM.
+- **Multiply:** quarter squares (`src/maths.asm`, F3). `MULS` signed 8×8 is exact over the full range: 103 T when |B±C| ≤ 127, ≈ 146 T mean, 215 T max. Budget ≈ 100 T per multiply in hot loops, 150 T elsewhere. A hot loop whose operands are provably in range (|B±C| ≤ 127, e.g. s.6 matrix × vertex coords ≤ 63) may inline the prototype's unchecked form (96 T), with an `ASSERT`/comment stating why it is in range.
+- **Divide:** ≈ 830 T (`DIV16`). Never per vertex: one reciprocal per object, then multiplies.
+- **Sine:** `SIN`/`COS` give 127·sin (s.7). A product with a 2.14 value needs no rescale beyond the usual shift; treat 127 as 1.0 (0.8% low, acceptable).
 - **Drawing:** space view uses EOR; each object keeps its line list to erase. Dashboard uses OR/AND.
 - **Style:** minimalist and efficiency-focused; don't split one-use blocks into routines unless it removes real duplication or simplifies the caller. Speed beats elegance on hot paths. SMC allowed, marked `; SMC` (the prototype patches matrix immediates into `XVERT`).
 - **Files:** `src/main.asm` includes `src/<module>.asm`; header comment per module (purpose, entry points, registers in/out/clobbered). Constants in `src/config.asm`.
