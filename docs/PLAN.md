@@ -31,8 +31,9 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F2 | Pixels, EOR lines, clipping, text | F1 | 650 | done (6 Nov) | 649 | all harness tests pass; draws via `DRAWBUF`; 100-px line 7.1–10.6K T; clip within 0.5 px |
 | F2b | Ink/paper/EOR modes, CLRBOX, faster lines | F2 | +250 (F2 total 900) | done (6 Nov) | 871 (F2 total) | all tests pass, 3 modes × 2 builds; horizontal line 1.7× faster, 45° 1.2× slower; CLRBOX 64×48 = 6,796 T |
 | F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | done (6 Nov) | 304 (+256 static, 512 runtime) | all harness tests pass; `MULS` now full-range |
-| F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | done, team check pending (6 Nov) | 1,368 (+308 static blueprints) | all harness tests pass, both builds; Cobra update ≈ 165K T (7.2 frames), vertices ≈ 70% of it; **emulator check of `card.p` and `elite81.p` at $8000 needed** |
-| F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2** |
+| F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | done, team check pending (6 Nov); accepted by architect | 1,368 (+308 static blueprints) | all harness tests pass, both builds; Cobra update ≈ 165K T (7.2 frames), vertices ≈ 70% of it; **emulator check of `card.p` and `elite81.p` at $8000 needed** |
+| F4b | Ship drawing speed | F4 | +400 (F4 total 1,800) | not started | | targets in ARCHITECTURE §6a; parallel with F5 |
+| F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2**; parallel with F4b |
 | F6 | Dashboard & scanner | F5 | 650 | not started | | |
 | F7 | Planet, sun, station, safe zone | F5 | 650 | not started | | |
 | F8 | Combat | F6, F7 | 900 | not started | | **M3** |
@@ -174,7 +175,14 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Matrix × vertex may use the inline unchecked quarter-square multiply where operands are provably in range (ARCHITECTURE §6). Ask the architect if you need any of the 128 workspace bytes at $6D00.
 - Accept: harness PNG sequence of a correctly culled rotating Cobra; frame time measured; **memory gate report** (actual vs budget for F0–F4, projected total).
 
+### F4b — Ship drawing speed (6 Nov)
+- Goal: meet ARCHITECTURE §6a for one ship: mean over the F4 demo's distances ≤ 40K T per update, far ships ≤ 15K T, worst (screen-filling) ≤ 80K T. Report what each change bought.
+- Suggested order (F4's own list): (1) level of detail: per-vertex or per-edge visibility distances in the blueprint format (`mkblue.py`), so detail such as the Cobra's engines and guns drops out with distance; (2) per-ship pre-normalisation: shift the ship's centre once so each vertex is a small offset and skips most normalising shifts; (3) a cheaper projection when the ship is small relative to its distance (e.g. first-order perspective about the centre, or the prototype's 8-bit path), with the exact path kept for close ships; switch on a measured error bound (≤ 1.5 px).
+- Constraints: same `DRAWSHIP` interface and box output; F5 is working at the same time in its own module; blueprint format changes go through `mkblue.py` and stay within `BLUE` 1,500. `test_ship.py` stays the oracle (update the model with the code, bit-exact).
+- Accept: timing table before/after per change; all tests pass in both builds; emulator team check that the demo looks the same at every distance.
+
 ### F5 — Universe & flight model
+- **Notes from F4 (6 Nov):** orientation vectors must stay ≤ $4080 per component (s.6 rounding to 65; `XVERT`'s unchecked multiply) — orthonormalising keeps them ≤ $4000; ship positions must fit 16 bits for drawing (24-bit store); use the 6 spare bytes in the 36-byte block, ask before growing it; boxes are one per slot per buffer, all clears before all draws. Workspace: slots and dust go in $A800+ (ask the architect for the allocation). Work to the frame targets in ARCHITECTURE §6a: update distant ships less often if needed.
 - 5 slots, roll/pitch/speed from keys, rotating the universe, ships move along their noses, orthonormalise every N frames, ≈ 12 stardust particles, spawn/despawn at range.
 - Accept: flying feels right (team check); orientation vectors stay unit length within tolerance over 10,000 frames (harness).
 
@@ -186,6 +194,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Circle planet (optional meridian), filled sun, Coriolis blueprint with rotation, safe-zone flag.
 
 ### F8 — Combat
+- **Note from F4:** ships nearer than max(2r, 64) are not drawn (projection bound); treat that range as a collision.
 - Laser hit test, enemy energy, dot-cloud explosions, our shields/energy/death, simple tactics, pirate spawning, 2 more ship types. AY sound effects only when ZXpand+ is present.
 - Accept: playable dogfight (team check); harness test of the hit test.
 

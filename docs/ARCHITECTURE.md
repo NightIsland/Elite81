@@ -114,7 +114,8 @@ $8000-$91FF  screen A        } WRX buffers, 144 x 32 each
 $9200-$A3FF  screen B        }
 $A400-$A5FF  quarter squares (MKSQ at start; game INIT must call it)
 $A600-$A6FF  reciprocal table (F4)
-$A700-$BFFF  workspaces: allocated by the architect; ask before using
+$A700-$A7FF  SHIPWS: ship-drawing scratch (F4, confirmed 6 Nov)
+$A800-$BFFF  workspaces (6,144): allocated by the architect; ask before using
 ```
 
 ## 5a. 32K memory rules (6 Nov)
@@ -128,7 +129,7 @@ $A700-$BFFF  workspaces: allocated by the architect; ask before using
 
 ## 6. Conventions
 
-- **Reserved registers while WRX runs (ROM NMI chain):** IX = display vector, IY = $4000, AF' = NMI line counter; interrupts stay disabled. Game code never touches IX, IY or AF'. Ship code addresses the current ship block through HL or a pointer variable, not IX.
+- **Reserved registers while WRX runs (ROM NMI chain):** IX = display vector, IY = $4000, AF' = NMI line counter; interrupts stay disabled. Game code never touches IX, IY or AF'. The alternate set BC', DE', HL' (via `EXX`) is free for game code: the display path does not use it (F4's projection does). Ship code addresses the current ship block through HL or a pointer variable, not IX.
 - **Numbers:** two's complement. Positions 24-bit signed. Orientation vectors 16-bit 2.14 (1.0 = $4000) for flight; the prototype's 8-bit s.6 matrix is fine for drawing one view but not for accumulated rotation.
 - **Multiply:** quarter squares (`src/maths.asm`, F3). `MULS` signed 8×8 is exact over the full range: 103 T when |B±C| ≤ 127, ≈ 146 T mean, 215 T max. Budget ≈ 100 T per multiply in hot loops, 150 T elsewhere. A hot loop whose operands are provably in range (|B±C| ≤ 127, e.g. s.6 matrix × vertex coords ≤ 63) may inline the prototype's unchecked form (96 T), with an `ASSERT`/comment stating why it is in range.
 - **Divide:** ≈ 830 T (`DIV16`). Never per vertex: one reciprocal per object, then multiplies.
@@ -138,7 +139,16 @@ $A700-$BFFF  workspaces: allocated by the architect; ask before using
 - **Files:** `src/main.asm` includes `src/<module>.asm`; header comment per module (purpose, entry points, registers in/out/clobbered). Constants in `src/config.asm`.
 - **Sizes:** each module brackets itself with `<MODULE>_START`/`<MODULE>_END`; `tools/sizes.py` reads the `.sym` file and fails the build if a budget in PLAN.md is exceeded.
 
-## 7. Where things live
+## 6a. Performance targets (6 Nov, after F4)
+
+Measured: one Cobra update (orient + clear + draw) ≈ 165K T = 7.2 frames ≈ 7 updates/s; ≈ 70% of it is per-vertex work (≈ 4K T per vertex), lines ≈ 21%. On ≈ 22,900 T per frame this would give 2–3 updates/s with three ships, which is too slow.
+
+Targets for the flight loop (the bar F4b and F5 work to):
+- **≥ 8 updates/s with 2 ships in view plus stardust and dashboard** (≤ 6 frames ≈ 137K T per update), **≥ 5 updates/s with 4 ships**.
+- So a ship costs on average **≤ 40K T** at typical combat range, **≤ 15K T** far away, and up to ≈ 80K T when it fills the screen (lines dominate there).
+- Means, in order: per-edge/per-vertex visibility distances (Elite's level of detail), per-ship pre-normalisation so vertices are cheap offsets from the ship's centre, a cheaper projection for ships that are small relative to their distance, and spreading work across frames (Elite updates distant ships less often).
+
+
 
 - **Source of truth: `~/Desktop/Projects/Elite81`** on the user's Mac: `docs/`, `src/`, `tools/`, `build/`. `Resources/` holds reference material (the TestRenderer prototype) and is not changed.
 - Feature threads link to that computer and work in the folder. The Project knowledge keeps a copy of `ARCHITECTURE.md` and `PLAN.md` for reference.
