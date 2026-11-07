@@ -9,7 +9,9 @@ the s.6-rotated vertex, whole-pipeline error against the 2.14 axes, and
 back-face decisions against exact geometry.  Also: RECIP table, writes outside
 the allowed areas, T-states, and a PNG sequence of the spinning Cobra.
 Usage: test_ship.py [--p build/elite81.p] [--sym build/elite81.sym]
-                    [--png build/ship_seq.png] [-n 1500]"""
+                    [--png build/ship_seq.png] [-n 1500] [--type 1]
+--type picks the blueprint for the pose and cache tests (1 = Coriolis);
+the demo STEP and edge-mix sections always use the Cobra."""
 import argparse, math, random, re, sys
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
@@ -19,6 +21,7 @@ ap.add_argument('--p', default='build/elite81.p')
 ap.add_argument('--sym', default='build/elite81.sym')
 ap.add_argument('--png')
 ap.add_argument('-n', type=int, default=1500, help='random cases')
+ap.add_argument('--type', type=int, default=0, help='blueprint (S_TYPE) for the pose tests')
 a = ap.parse_args()
 
 sym = {}
@@ -271,7 +274,7 @@ def rand_axes():
          [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
     return [tuple(round(R[rr][c] * 16384) for rr in range(3)) for c in range(3)]
 
-V, E, F, RAD, VD, NEH, DET = blueprint(0)
+V, E, F, RAD, VD, NEH, DET = blueprint(a.type)
 stats = {'proj': 0.0, 'pipe': 0.0, 'cull_bad': 0, 'cull_n': 0, 'clipped': 0, 'dots': 0,
          'none': 0, 'drawn': 0}
 times = []
@@ -297,8 +300,8 @@ def check_cache(got, box, want, pos, tag):
     cstat['t'].append((pos[2], t, nl))
 
 def compare(pos, axes, tag):
-    t, got, box = run_ship(pos, axes)
-    want = model(pos, axes)
+    t, got, box = run_ship(pos, axes, a.type)
+    want = model(pos, axes, a.type)
     check_cache(got, box, want, pos, tag)
     check('pixels', got == to_screen(want['pix']), f"{tag} pos={pos}")
     check('box', box == want['box'], f"{tag} pos={pos} got {box} want {want['box']}")
