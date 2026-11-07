@@ -91,7 +91,7 @@ Source studied: Mark Moxon's fully commented BBC Micro cassette Elite (elite.bbc
 EOR stays available as a third mode for anything that wants it (e.g. a cursor), at no inner-loop cost.
 Fallback (single screen at $6E00 if a real pack can't show WRX above $8000): back to EOR with line heaps.
 
-**Line count: 144** (space view 128 + dashboard 16, or 112 + 32; F6 decides the split, not the total). CPU per frame (144 measured in the emulator, others estimated):
+**Line count: 144**: space view 112 (`VIEWH`) + dashboard 32 (F6, 7 Nov). CPU per frame (144 measured in the emulator, others estimated):
 
 | Lines | Display RAM | CPU free (≈) |
 |---|---|---|
@@ -118,7 +118,7 @@ $A700-$A7FF  SHIPWS: ship-drawing scratch (F4, confirmed 6 Nov)
 $A800-$A8FF  F5: ship slots $A800 (5 x 36), boxes $A8B4 (2 x 5 x 4), flight variables $A8DC-$A8FC
 $A900-$A9FF  F5: stardust $A900 (12 x 10), spawn template $A980
 $AA00-$ABFF  F4c: per-slot projection caches (5 x <= 102)
-$AC00-$ACFF  F6: dashboard per-buffer state
+$AC00-$ACFF  F6: dashboard ($AC00 DENRG, $AC01 DSHLD, $AC02 DCPTR, per-buffer state to $AC7F)
 $AD00-$ADFF  F7: planet, sun, station state
 $AE00-$AFFF  F4d: LOGLO (log table low bytes, 1..511)
 $B000-$B1FF  F4d: LOGHI (= LOGLO + 512)
