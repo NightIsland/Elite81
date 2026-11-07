@@ -53,7 +53,8 @@
 ;   CBUPD    combat update after STEPF (DRAWBUF still the new picture);
 ;            ends with DASH; on death shows GAME OVER and restarts FLY
 ;   CBSPN    set the spawn template UT's type and state (F5's spawner)
-;   LASOFF   erase our laser from DRAWBUF if it is there (STEPF, paper mode)
+;   LASOFF   erase our laser from DRAWBUF if it is there (STEPF, before the
+;            box clears; leaves GMODE paper if it did)
 ;   EXPDRAW  HL = S_TYPE of an exploding ship, DE = its box, BC = its F4c
 ;            cache: invalidate the cache, draw the cloud, write the box
 ;=============================================================================
@@ -632,6 +633,8 @@ LASOFF: ld a,(DRAWBUF)
         or a
         ret z
         ld (hl),0
+        ld a,GM_PAPER           ; whatever mode STEPF's dust left
+        call GMODE
         ld hl,LLAS
         ld b,2
 LINES:  push bc
