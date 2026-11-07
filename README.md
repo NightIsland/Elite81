@@ -5,8 +5,9 @@ Reference prototype (do not edit): `Resources/TestRenderer`.
 
 ## Build
     tools/setup.sh          # once: builds sjasmplus (USE_LUA=0) if not on PATH, pip installs z80 + pillow
-    tools/build.sh          # -> build/elite81.p (M1 demo), prints module sizes, fails on
-                            #    budget overrun; then build/card.p (F2 test card)
+    tools/build.sh          # -> build/elite81.p (M2 flight), prints module sizes, fails on
+                            #    budget overrun; then build/card.p (F2 test card) and
+                            #    build/demo.p (M1 demo)
     tools/mkblue.py         # regenerate src/blueprints.asm (ship blueprints)
     tools/build.sh -DINVERT=0   # black-on-white build
 
@@ -14,7 +15,9 @@ Reference prototype (do not edit): `Resources/TestRenderer`.
 Load `build/elite81.p` in an emulator set to **32K RAM with WRX hi-res enabled**
 (real hardware: WRX-capable 32K RAM such as ZXpand+). It autoruns.
 
-`build/elite81.p` is the M1 demo: a Cobra Mk III spins and drifts between
+`build/elite81.p` is M2 flight: O/P roll, Q/A dive/climb, SPACE/Z faster/
+slower; up to three Cobras drift about, stardust streams past.
+`build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between
 z = 146 and 654, double buffered (screens at $8000/$9200).
 `build/card.p` is the F2 test card, now at $8000: view frame, a 32-spoke
 star, clipped lines, a span-filled disc, a dotted row, text, one spoke
@@ -26,3 +29,4 @@ spinning (EOR).
     python3 tools/test_maths.py     # F3 maths vs Python, prints T-state table
     python3 tools/test_gfx.py --png build/gfxcard.png   # F2 graphics (add --rom zx81.rom for real glyphs)
     python3 tools/test_ship.py --png build/ship_seq.png # F4 ship pipeline vs Python (~10 min; -n 200 is quicker)
+    python3 tools/test_flight.py --png build/flight.png # F5 flight model, dust, schedule (~1 min)

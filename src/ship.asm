@@ -70,12 +70,9 @@ RVZ     equ RVX+4
 WW      equ SHIPWS+$F3          ; camera->ship in ship axes, 3 words
 DSCACHE equ SHIPWS+$F9          ; cache DRAWSHIP fills (see header)
 
-; Projection cache (CACHESZ bytes, one per slot from CACHE0, stride <= 102):
+; Projection cache (CACHESZ bytes, one per slot from CACHE0; config.asm):
 ;   +0 box (4), +4 NL lines ($FF = more than CMAXL: not cached),
 ;   +5 NL x (x0,y0,x1,y1) bytes: every line drawn, after clipping
-CACHE0  equ $AA00
-CMAXL   equ 24
-CACHESZ equ 5+4*CMAXL           ; 101
         ASSERT (SHIPWS & $FF) == 0
 
         MACRO QMI               ; HL = B*C, quarter squares, exact while

@@ -33,6 +33,15 @@ SHIPWS   equ $A700                      ; F4 workspace page (vertices, flags)
 CENX     equ 128                        ; projection centre
 CENY     equ VIEWH/2
 
+; ---- projection caches (F4c) ------------------------------------------------
+CACHE0   equ $AA00                      ; one per slot, CACHESZ apart
+CMAXL    equ 24                         ; lines a cache holds
+CACHESZ  equ 5+4*CMAXL                  ; 101: box, count, lines
+
+; ---- universe (F5) ----------------------------------------------------------
+FLYWS    equ $A800                      ; ship slots, boxes, flight variables
+DUSTWS   equ $A900                      ; stardust, spawn template
+
 ; ---- ROM and system variables ----------------------------------------------
 SV_MARGIN equ $4028
 SV_FRAMES equ $4034                     ; counts DOWN once per TV frame

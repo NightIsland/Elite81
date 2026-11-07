@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""F5 tests: universe, flight model and stardust in the Z80 emulator.
+
+Bit-exact Python models of SHEAR, ROT2, ROTPL, DOT and TIDY against the Z80;
+conventions (roll right turns +x toward +y, climb moves things ahead down,
+speed moves things back); ship motion along the nose; 10,000+ frames of hard
+manoeuvring: axes stay unit and orthogonal, components within the XVERT bound
+(also measured with the clamp disabled); spawn ranges and despawn; stardust
+range, perspective and exact pixels in both buffers; writes outside the F5,
+F4 and screen areas; T-states; a PNG of a few updates.
+Usage: test_flight.py [--p build/elite81.p] [--sym build/elite81.sym]
+                      [--png build/flight.png] [--frames 10000]"""
+import argparse, math, random, re
+import z80
+
+ap = argparse.ArgumentParser()
+ap.add_argument('--p', default='build/elite81.p')
+ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--png')
+ap.add_argument('--frames', type=int, default=10000)
+a = ap.parse_args()
+
+sym = {}
+for line in open(a.sym):
+    mm = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
+    if mm:
+        sym[mm.group(1)] = int(mm.group(2), 16)
+S = sym
+s8 = lambda x: (x & 255) - 256 if x & 0x80 else x & 255
+s16 = lambda x: (x & 0xFFFF) - 65536 if x & 0x8000 else x & 0xFFFF
+s24 = lambda x: (x & 0xFFFFFF) - (1 << 24) if x & 0x800000 else x & 0xFFFFFF
+SSIZE, VH, CENY = S['NLINES'] * 32, S['VIEWH'], S['CENY']
+SL, DU, SZ, NSLOT, NDUST, DSZ = S['SLOTS'], S['DUST'], S['SHIPSZ'], S['NSLOT'], S['NDUST'], S['DSZ']
+O_SIDE, O_ROOF, O_NOSE = S['S_SIDE'], S['S_ROOF'], S['S_NOSE']
+
+m = z80.Z80Machine()
+image = open(a.p, 'rb').read()
+m.set_memory_block(0x4009, image)
+TRAP = 0x3FF0
+m.memory[TRAP] = 0x76
+m.set_breakpoint(TRAP)
+rnd = random.Random(5)
+keys = {}
+def port_in(port):
+    if port & 1:
+        return 0xFF
+    v = 0
+    for row, bits in keys.items():
+        if (port >> 8) == row:
+            v |= bits
+    return 0xFF & ~v
+m.set_input_callback(port_in)
+
+def mem(lo, hi): return bytes(m.memory[i] for i in range(lo, hi))
+def rd16(ad): return m.memory[ad] | m.memory[ad + 1] << 8
+def wr16(ad, v): m.memory[ad], m.memory[ad + 1] = v & 255, (v >> 8) & 255
+
+ALLOWED = set()
+def allow(lo, hi): ALLOWED.update(range(lo, hi))
+allow(S['STACKTOP'] - 96, S['STACKTOP'])
+for mod in ('FLIGHT', 'SHIP', 'GFX'):
+    allow(S[mod + '_START'], S[mod + '_END'])           # SMC and work bytes
+allow(S['M32'], S['M32'] + 3)
+allow(S['KEYS'], S['KEYS'] + 8)
+allow(S['SHIPWS'], S['SHIPWS'] + 256)
+allow(S['FLYWS'], S['FLYWS'] + 256)
+allow(S['DUSTWS'], S['DUSTWS'] + 256)
+CSZ, C0 = S['CACHESZ'], S['CACHE0']
+allow(C0, C0 + NSLOT * CSZ)
+LOW = (0x4009, 0xC000)
+
+def call(label, guard=True, **regs):
+    scr = S['SCREEN'] if m.memory[S['DRAWBUF']] == S['SCREEN'] >> 8 else S['SCREEN_B']
+    before = mem(*LOW) if guard else None
+    for r, v in regs.items():
+        setattr(m, r, v)
+    m.iy, m.ix = 0x4000, 0x1234
+    m.sp = S['STACKTOP'] - 2
+    m.memory[m.sp], m.memory[m.sp + 1] = TRAP & 0xFF, TRAP >> 8
+    m.pc = S[label] if isinstance(label, str) else label
+    t = 0
+    while m.pc != TRAP and t < 50_000_000:
+        m.ticks_to_stop = 200_000
+        m.run()
+        t += 200_000 - m.ticks_to_stop
+    assert m.pc == TRAP and m.ix == 0x1234 and m.iy == 0x4000, label
+    if guard:
+        after = mem(*LOW)
+        bad = [LOW[0] + i for i in range(len(after)) if after[i] != before[i]
+               and LOW[0] + i not in ALLOWED and not scr <= LOW[0] + i < scr + SSIZE]
+        assert not bad, f"{label} wrote outside its areas at {[hex(x) for x in bad[:5]]}"
+    return t - 10
+
+fails = 0
+def check(name, ok, info=''):
+    global fails
+    if not ok:
+        fails += 1
+        if fails <= 30:
+            print(f"FAIL {name} {info}")
+
+call('MKSQ', guard=False)
+call('MKRECIP', guard=False)
+call('FLINIT')
+
+# ---- Python models ------------------------------------------------------------
+def rhi(w): return s8(((w & 0xFFFF) + 0x80) >> 8)
+def shear(dest, src, b, ush):
+    if ush & 0x80:
+        p = s16(src) * b
+        v = (p >> 8) + ((p >> 7) & 1)
+    else:
+        v = b * rhi(src)
+        if ush:
+            v = (v >> ush) + ((v >> (ush - 1)) & 1)
+    return s16(dest + v)
+def rot2(u, v, nt, s, ush):
+    u = shear(u, v, nt, ush); v = shear(v, u, s, ush); u = shear(u, v, nt, ush)
+    return u, v
+def dot(a, b):
+    acc = 0
+    for x, y in zip(a, b):
+        acc += s16(x) * rhi(y) + s8(y) * rhi(x)
+    return s24(acc)
+def clamp8(h):
+    h = s16(h)
+    return h if -128 <= h <= 127 else (127 if h > 0 else -127)
+def tidy(ax):                                   # ax: dict side/roof/nose -> [3]
+    for v, w in (('n', 'n'), ('r', 'n'), ('r', 'r'), ('s', 'n'), ('s', 'r'), ('s', 's')):
+        h = s16(dot(ax[v], ax[w]) >> 8)
+        if v == w:
+            h = s16(h - 0x1000) >> 1
+        c = clamp8(s16(-h))
+        ax[v] = [shear(ax[v][i], ax[w][i], c, 4) for i in range(3)]
+    return ax
+
+def slot(i): return SL + i * SZ
+def get_ship(i):
+    b = slot(i)
+    pos = [s24(m.memory[b + 3 * k] | m.memory[b + 3 * k + 1] << 8 | m.memory[b + 3 * k + 2] << 16) for k in range(3)]
+    ax = {n: [s16(rd16(b + o + 2 * k)) for k in range(3)] for n, o in (('s', O_SIDE), ('r', O_ROOF), ('n', O_NOSE))}
+    return pos, ax, m.memory[b + S['S_TYPE']], m.memory[b + S['S_SPEED']]
+def put_ship(i, pos, ax, typ=0, speed=0):
+    b = slot(i)
+    for k, p in enumerate(pos):
+        for j in range(3):
+            m.memory[b + 3 * k + j] = (p >> (8 * j)) & 255
+    for n, o in (('s', O_SIDE), ('r', O_ROOF), ('n', O_NOSE)):
+        for k in range(3):
+            wr16(b + o + 2 * k, ax[n][k])
+    m.memory[b + S['S_SPEED']], m.memory[b + S['S_TYPE']] = speed, typ
+    m.memory[C0 + i * CSZ + 4] = 0xFF                    # cache invalid
+def rand_axes(r, jitter=0.0):
+    a, b, c = (r.uniform(-math.pi, math.pi) for _ in range(3))
+    def rx(t): return [[1, 0, 0], [0, math.cos(t), -math.sin(t)], [0, math.sin(t), math.cos(t)]]
+    def rz(t): return [[math.cos(t), -math.sin(t), 0], [math.sin(t), math.cos(t), 0], [0, 0, 1]]
+    def mul(p, q): return [[sum(p[i][k] * q[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    R = mul(rz(a), mul(rx(b), rz(c)))
+    f = lambda x: int(round(16384 * (x + r.uniform(-jitter, jitter))))
+    return {'s': [f(R[i][0]) for i in range(3)], 'r': [f(R[i][1]) for i in range(3)],
+            'n': [f(R[i][2]) for i in range(3)]}
+def fl(v): return [x / 16384 for x in v]
+def ortho_err(ax):
+    s, r, n = fl(ax['s']), fl(ax['r']), fl(ax['n'])
+    d = lambda p, q: sum(x * y for x, y in zip(p, q))
+    return max(abs(math.sqrt(d(v, v)) - 1) for v in (s, r, n)), max(abs(d(s, r)), abs(d(s, n)), abs(d(r, n)))
+
+# ---- SHEAR / ROT2 bit-exact ----------------------------------------------------
+W = S['UACC'] + 8                                  # scratch words inside FLYWS? use dust template area
+W = S['UT']
+for ush in (0, 4, 6, 0x80):
+    for _ in range(3000):
+        d, sr, b = rnd.randrange(-20000, 20000), rnd.randrange(-32768, 32768), rnd.randrange(-128, 128)
+        if ush != 0x80:
+            sr = rnd.randrange(-0x4100, 0x4100)
+        wr16(W, d); wr16(W + 2, sr); m.memory[S['USH']] = ush
+        call('SHEAR', hl=W, de=W + 2, bc=(b & 255) << 8)
+        check(f'SHEAR {ush:02X}', s16(rd16(W)) == shear(d, sr, b, ush), (d, sr, b))
+m.memory[S['USH']] = 0
+for ush in (0, 0x80):
+    for _ in range(2000):
+        u, v = (rnd.randrange(-16384, 16384) for _ in range(2))
+        t = rnd.randrange(-28, 29)
+        wr16(W, u); wr16(W + 3, v); m.memory[S['USH']] = ush
+        m.memory[S['UPNT']], m.memory[S['UPNT'] + 1] = (-t) & 255, (2 * t) & 255
+        call('ROT2', hl=W, de=W + 3)
+        check('ROT2', (s16(rd16(W)), s16(rd16(W + 3))) == rot2(u, v, -t, 2 * t, ush))
+m.memory[S['USH']] = 0
+
+# ---- DOT, TIDY bit-exact and accuracy -------------------------------------------
+for _ in range(2000):
+    va, vb = ([rnd.randrange(-0x4100, 0x4100) for _ in range(3)] for _ in range(2))
+    for k in range(3):
+        wr16(W + 2 * k, va[k]); wr16(W + 6 + 2 * k, vb[k])
+    call('DOT', hl=W, de=W + 6)
+    acc = m.memory[S['UACC']] | m.memory[S['UACC'] + 1] << 8 | m.memory[S['UACC'] + 2] << 16
+    check('DOT', s24(acc) == dot(va, vb))
+    exact = sum(x * y for x, y in zip(va, vb)) / 2 ** 28
+    check('DOT precision', abs(s24(acc) / 2 ** 20 - exact) < 3 * 2 ** -14)
+worst = [0, 0]
+for i in range(600):
+    ax = rand_axes(rnd, 0.005)
+    put_ship(0, [0, 0, 1000], ax)
+    tt = call('TIDY', hl=slot(0))
+    _, got, _, _ = get_ship(0)
+    check('TIDY', got == tidy({k: list(v) for k, v in ax.items()}), i)
+    le, oe = ortho_err(got)
+    worst = [max(worst[0], le), max(worst[1], oe)]
+print(f"TIDY from 0.5% perturbed axes: |len-1| <= {worst[0]:.5f}, |dot| <= {worst[1]:.5f}; ~{tt} T")
+check('TIDY accuracy', worst[0] < 0.002 and worst[1] < 0.003, worst)
+
+# ---- ROTPL bit-exact -----------------------------------------------------------
+for i in range(500):
+    pos = [rnd.randrange(-16000, 16000) for _ in range(3)]
+    ax = rand_axes(rnd, 0.005)
+    put_ship(1, pos, ax)
+    t = rnd.randrange(-28, 29) or 1
+    c = rnd.choice((0, 2))
+    m.memory[S['UAX'] + 2], m.memory[S['UAX'] + 3] = (-t) & 255, (2 * t) & 255
+    m.memory[S['UBIT']], m.memory[S['UDIRTY']] = 2, 0
+    call('ROTPL', hl=slot(1), de=S['UAX'] + 2, bc=c)
+    p2, a2, _, _ = get_ship(1)
+    pu = c // 2 * 1                      # 0: (x,y), 1: (y,z)
+    ep = list(pos)
+    ep[pu], ep[pu + 1] = rot2(pos[pu], pos[pu + 1], -t, 2 * t, 0x80)
+    ea = {}
+    for n in 'srn':
+        v = list(ax[n]); v[pu], v[pu + 1] = rot2(v[pu], v[pu + 1], -t, 2 * t, 0)
+        ea[n] = v
+    check('ROTPL', [s16(p) for p in p2] == [s16(p) for p in ep] and a2 == ea and m.memory[S['UDIRTY']] == 2, i)
+
+# ---- STEPF helpers --------------------------------------------------------------
+KEY = {'O': (0xDF, 2), 'P': (0xDF, 1), 'Q': (0xFB, 1), 'A': (0xFD, 1), 'SP': (0x7F, 1), 'Z': (0xFE, 2)}
+def press(*names):
+    keys.clear()
+    for n in names:
+        r, b = KEY[n]
+        keys[r] = keys.get(r, 0) | b
+# no spawning: patch "cp MAXSH" (ld a,(UNACT); cp MAXSH) to cp 0
+pat = bytes([0x3A, S['UNACT'] & 255, S['UNACT'] >> 8, 0xFE, S['MAXSH']])
+img = mem(S['FLIGHT_START'], S['FLIGHT_END'])
+SPAWNCP = S['FLIGHT_START'] + img.index(pat) + 4
+def spawning(on): m.memory[SPAWNCP] = S['MAXSH'] if on else 0
+DS = S['DRAWSHIP']
+DS0 = m.memory[DS]
+def drawing(on): m.memory[DS] = DS0 if on else 0xC9
+def step(fr, guard=True):
+    m.memory[S['UFR']] = fr
+    t = call('STEPF', guard)
+    m.memory[S['DRAWBUF']] ^= (S['SCREEN'] ^ S['SCREEN_B']) >> 8      # FLIP
+    return t
+def reset():
+    call('FLINIT')
+    for b in (S['SCREEN'], S['SCREEN_B']):
+        m.set_memory_block(b, bytes([S['BG']]) * SSIZE)
+    m.memory[S['DRAWBUF']] = S['SCREEN'] >> 8
+    m.memory[S['USH']] = 0
+def ident(): return {'s': [16384, 0, 0], 'r': [0, 16384, 0], 'n': [0, 0, 16384]}
+
+# ---- conventions ------------------------------------------------------------------
+reset(); spawning(False); drawing(False)
+put_ship(0, [1000, 0, 3000], ident())
+put_ship(1, [0, 0, 3000], ident())
+press('P')
+for _ in range(10):
+    step(4)
+(x0, y0, _), _, _, _ = get_ship(0)
+rate = m.memory[S['UAX']]
+check('roll right: +x goes to +y', y0 > 0 and s8(rate) > 0, (x0, y0, rate))
+reset(); spawning(False); drawing(False)
+put_ship(1, [0, 0, 3000], ident())
+press('A')
+for _ in range(10):
+    step(4)
+(_, y1, z1), ax1, _, _ = get_ship(1)
+check('climb: ahead goes down', y1 < 0, y1)
+check('climb: nose tilts down', ax1['n'][1] < 0, ax1['n'])
+# turn exactness: rate held at max; total angle vs sum of rate*frames/2048
+reset(); spawning(False); drawing(False)
+put_ship(0, [8000, 0, 100], ident())
+press('P')
+tot = 0
+for i in range(60):
+    step(3)
+    tot += s8(m.memory[S['UAX']]) * 3
+(x, y, _), _, _, _ = get_ship(0)
+ang = math.atan2(y, x)
+want = tot / 2048
+dw = (ang - want + math.pi) % (2 * math.pi) - math.pi
+check('roll angle', abs(dw) < 0.02, (ang, want))
+print(f"roll for 180 frames: {want + dw:.4f} rad (rates x frames say {want:.4f}); radius {math.hypot(x, y):.0f} (8000)")
+# speed: things move back by speed*frames/4
+reset(); spawning(False); drawing(False)
+put_ship(0, [0, 0, 12000], ident())
+press('SP')
+fr = 0
+for _ in range(30):
+    step(5); fr += 5
+sp = m.memory[S['USPEED']]
+press()
+step(4)
+z0 = get_ship(0)[0][2]
+for _ in range(20):
+    step(4)
+z1 = get_ship(0)[0][2]
+check('speed', sp == S['SPMAX'] and z0 - z1 == sp * 80 // 4, (sp, z0 - z1))
+# a ship's own motion along its nose
+reset(); spawning(False); drawing(False)
+ax = rand_axes(rnd)
+put_ship(2, [0, 0, 5000], ax, speed=12)
+for _ in range(25):
+    step(4)
+p, _, _, _ = get_ship(2)
+d = [p[0], p[1], p[2] - 5000]
+want = [12 * 4 * 25 / 4 * c / 16384 for c in ax['n']]
+check('own motion', max(abs(x - y) for x, y in zip(d, want)) < 30, (d, want))
+# despawn when out of range, and clears its box next update
+reset(); spawning(False); drawing(False)
+put_ship(3, [0, 0, 16300], ident(), speed=40)
+for _ in range(4):
+    step(4)
+check('despawn', get_ship(3)[2] == 0xFF)
+
+# ---- long run: axes over many frames of hard manoeuvring -------------------------
+def long_run(frames, clamp=True, label=''):
+    reset(); spawning(True); drawing(False)
+    clp = S['STEPF.cl'] + 6                         # "jr c,.c2" after cp $82
+    assert m.memory[clp] == 0x38
+    m.memory[clp] = 0x38 if clamp else 0x18
+    total, n = 0, 0
+    wl = wo = 0.0
+    big = 0
+    seq = [(), ('P',), ('O',), ('A',), ('Q',), ('P', 'A'), ('O', 'Q'), ('P', 'Q'), ('O', 'A'), ('SP',)]
+    while total < frames:
+        if n % 6 == 0:
+            press(*rnd.choice(seq))
+        fr = rnd.randint(1, 7)
+        step(fr, guard=(n % 50 == 0)); total += fr; n += 1
+        for i in range(NSLOT):
+            pos, ax, typ, _ = get_ship(i)
+            if typ == 0xFF:
+                continue
+            for v in ax.values():
+                for c in v:
+                    big = max(big, c if c >= 0 else -c - 1)
+            le, oe = ortho_err(ax)
+            wl, wo = max(wl, le), max(wo, oe)
+    m.memory[clp] = 0x38
+    print(f"{label}{total} frames, {n} updates: |len-1| <= {wl:.4f}, |dot| <= {wo:.4f}, max |component| ${big:04X}")
+    return wl, wo, big
+wl, wo, big = long_run(a.frames)
+check('long run', wl < 0.015 and wo < 0.01 and big <= 0x40FF, (wl, wo, hex(big)))
+wl, wo, big = long_run(a.frames, clamp=False, label='without the clamp: ')
+check('long run, no clamp', big < 0x4100, hex(big))
+
+# ---- spawn ranges ------------------------------------------------------------------
+reset(); spawning(True); drawing(False)
+press()
+seen = 0
+for _ in range(400):
+    before = [get_ship(i)[2] for i in range(NSLOT)]
+    step(7)
+    for i in range(NSLOT):
+        pos, ax, typ, sp = get_ship(i)
+        if before[i] == 0xFF and typ == 0:
+            seen += 1
+            le, oe = ortho_err(ax)
+            check('spawn', -2100 <= pos[0] <= 2100 and -1100 <= pos[1] <= 1100 and 3900 <= pos[2] <= 8300
+                  and sp <= 15 and le < 0.015 and oe < 0.005, (pos, sp, le, oe))
+    check('max ships', sum(get_ship(i)[2] == 0 for i in range(NSLOT)) <= S['MAXSH'])
+    for i in range(NSLOT):               # remove ships now and then to see more spawns
+        if rnd.random() < 0.05:
+            m.memory[slot(i) + S['S_TYPE']] = 0xFF
+check('spawns seen', seen > 40, seen)
+
+# ---- stardust ------------------------------------------------------------------------
+def dust():
+    out = []
+    for i in range(NDUST):
+        b = DU + i * DSZ
+        out.append((s16(rd16(b)), s16(rd16(b + 2)), rd16(b + 4)))
+    return out
+reset(); spawning(False); drawing(True)
+m.memory[S['USPEED']] = 20
+press()
+err = 0
+for n in range(300):
+    d0 = dust()
+    dz = None
+    step(rnd.randint(1, 7))
+    dz = m.memory[S['UDZ']]
+    d1 = dust()
+    for (x0, y0, w0), (x1, y1, w1) in zip(d0, d1):
+        check('dust range', -0x4000 <= x1 < 0x4000 and -YL <= y1 < YL if (YL := S['YLIM'] * 256) else 0)
+        q = (dz * (w0 >> 8)) >> 4                              # model of the zoom
+        if dz and 16 <= q < 64 and (x1, y1, w1) == (shear(x0, x0, q, 0), shear(y0, y0, q, 0), shear(w0, w0, q, 0)) \
+           and abs(x0) > 2000:                                 # moved, not re-scattered
+            xe = x0 / (1 - dz * w0 / 256 / 4096)               # exact perspective
+            err = max(err, abs(x1 - xe) / abs(xe - x0) if xe != x0 else 0)
+    # pixels: this buffer has exactly the dust just drawn (no ships)
+    buf = S['SCREEN_B'] if m.memory[S['DRAWBUF']] == S['SCREEN'] >> 8 else S['SCREEN']
+    scr = mem(buf, buf + SSIZE)
+    want = bytearray([S['BG']] * SSIZE)
+    for x, y, w in d1:
+        px, py = ((x * 2) >> 8) + 128, CENY - 1 - ((y * 2) >> 8)
+        if S['BG']:
+            want[py * 32 + px // 8] &= ~(0x80 >> (px & 7))
+        else:
+            want[py * 32 + px // 8] |= 0x80 >> (px & 7)
+    check('dust pixels', scr == bytes(want), n)
+print(f"dust: radial step within {100 * err:.1f}% of exact perspective (first order, 1/16 <= q < 1/4)")
+check('dust perspective', err < 0.35, err)
+
+# ---- re-projection schedule ------------------------------------------------------
+def schedule(turn):
+    reset(); spawning(False); drawing(True)
+    for i, z in enumerate((300, 1000, 3000, 6000)):
+        put_ship(i, [0, 0, z], rand_axes(rnd))
+    press(*(('P',) if turn else ()))
+    for _ in range(3):
+        step(1)
+    cnt = [0] * 4
+    for _ in range(16):
+        for i in range(4):
+            m.set_memory_block(C0 + i * CSZ, b'\xAA' * 4)
+        pz = [get_ship(i)[0][2] for i in range(4)]
+        step(1)
+        cnt = [c + (mem(C0 + i * CSZ, C0 + i * CSZ + 4) != b'\xAA' * 4) for i, c in enumerate(cnt)]
+    return cnt
+c0, c1 = schedule(False), schedule(True)
+print(f"re-projections in 16 updates, z 300/1000/3000/6000: straight {c0}, rolling {c1}")
+check('schedule', c0 == [16, 8, 4, 4] and c1 == [16, 8, 8, 8], (c0, c1))
+
+# ---- timings -------------------------------------------------------------------------
+def timing(nships, turn, fr=4, dz=20):
+    reset(); spawning(False); drawing(True)
+    tl = []
+    for rep in range(12):
+        call('FLINIT', guard=False)
+        m.memory[S['USH']] = 0
+        r2 = random.Random(rep)
+        for i in range(nships):
+            z = r2.randrange(400, 1500)
+            put_ship(i, [r2.randrange(-z // 4, z // 4), r2.randrange(-z // 8, z // 8), z], rand_axes(r2), speed=8)
+        m.memory[S['USPEED']] = dz
+        press(*(('P', 'A') if turn else ()))
+        step(fr, guard=False); step(fr, guard=False)
+        m.memory[S['UCNT']] = 0                        # mean of 4 updates: one tidy, every
+        tl.append(sum(step(fr, guard=False) for _ in range(4)) / 4)   # slot re-projected
+    return int(sum(tl) / len(tl))
+print("STEPF T-states, mean of 4 updates x 12 poses (ships at z 400-1500, speed 20, 4 frames):")
+for ns in (0, 1, 2, 3):
+    print(f"  {ns} ships: straight {timing(ns, False):7}   rolling+climbing {timing(ns, True):7}")
+reset(); spawning(False); drawing(False)
+for i in range(5):
+    put_ship(i, [0, 0, 1000 + 500 * i], rand_axes(rnd))
+m.memory[S['USPEED']] = 20
+press()
+step(4); step(4)
+m.memory[S['UCNT']] = 0
+t_s = step(4)
+press('P', 'A'); step(4); step(4)
+m.memory[S['UCNT']] = 0
+t_t = step(4)
+t_d = step(4)
+press()
+call('FLINIT', guard=False)
+m.memory[S['USPEED']] = 20
+step(4); step(4)
+m.memory[S['UCNT']] = 0
+t_0 = step(4)
+print(f"  flight model only, 5 ships, no drawing: straight {t_s}, turning {t_t}; dust and draw loops alone {t_0}")
+
+# ---- PNG ------------------------------------------------------------------------------
+if a.png:
+    from PIL import Image
+    reset(); spawning(False); drawing(True)
+    r2 = random.Random(9)
+    for i in range(3):
+        put_ship(i, [r2.randrange(-300, 300), r2.randrange(-150, 150), 700 + 500 * i], rand_axes(r2), speed=6)
+    m.memory[S['USPEED']] = 16
+    frames = []
+    for k in range(8):
+        press(*(('P',) if k < 4 else ('A',)))
+        step(4)
+        buf = S['SCREEN_B'] if m.memory[S['DRAWBUF']] == S['SCREEN'] >> 8 else S['SCREEN']
+        frames.append(mem(buf, buf + SSIZE))
+    img = Image.new('1', (256 * 4 + 12, S['NLINES'] * 2 + 4), 1)
+    for k, fb in enumerate(frames):
+        im = Image.new('1', (256, S['NLINES']))
+        px = im.load()
+        for y in range(S['NLINES']):
+            for xb in range(32):
+                bb = fb[y * 32 + xb] ^ S['BG']
+                for bit in range(8):
+                    px[xb * 8 + bit, y] = 0 if bb & (0x80 >> bit) else 1
+        img.paste(im, ((k % 4) * 260, (k // 4) * (S['NLINES'] + 4)))
+    img.save(a.png)
+    print(f"wrote {a.png}")
+
+print("PASS" if not fails else f"{fails} FAILURES")
+raise SystemExit(1 if fails else 0)
