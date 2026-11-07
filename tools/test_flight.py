@@ -365,12 +365,12 @@ for _ in range(400):
     step(7)
     for i in range(NSLOT):
         pos, ax, typ, sp = get_ship(i)
-        if before[i] == 0xFF and typ == 0:
+        if before[i] == 0xFF and typ not in (0xFF, 1):     # F8: Cobra, Sidewinder, Viper
             seen += 1
             le, oe = ortho_err(ax)
             check('spawn', -2100 <= pos[0] <= 2100 and -1100 <= pos[1] <= 1100 and 3900 <= pos[2] <= 8300
                   and sp <= 15 and le < 0.015 and oe < 0.005, (pos, sp, le, oe))
-    check('max ships', sum(get_ship(i)[2] == 0 for i in range(NSLOT)) <= S['MAXSH'])
+    check('max ships', sum(get_ship(i)[2] != 0xFF for i in range(NSLOT)) <= S['MAXSH'])
     for i in range(NSLOT):               # remove ships now and then to see more spawns
         if rnd.random() < 0.05:
             m.memory[slot(i) + S['S_TYPE']] = 0xFF

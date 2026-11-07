@@ -103,7 +103,7 @@ FLY:    di
         call CLRLINES
         call FLINIT
         call DINIT              ; F6 dashboard
-        call PLINIT             ; F7: planet, sun, station
+        call CBINIT             ; F8 (then F7's PLINIT: planet, sun, station)
         ld a,r
         ld (USEED),a
         call DISPON
@@ -120,7 +120,7 @@ FLY:    di
         ld a,7
 .f:     ld (UFR),a
         call STEPF
-        call DASH               ; F6
+        call CBUPD              ; F8 combat, then F6's DASH
         call FLIP
         jr .lp
 
@@ -285,6 +285,7 @@ STEPF:  call KEYSCAN
         ld (UT+S_NOSE+4),hl
         ld a,$40
         ld (UT+S_ROOF+3),a
+        call CBSPN              ; F8: type and state
         ld hl,SLOTS+S_TYPE      ; first empty slot (there is one)
         ld de,SHIPSZ
 .fe:    ld a,(hl)
@@ -533,6 +534,7 @@ STEPF:  call KEYSCAN
         ld l,a
         pop bc
         djnz .du
+        call LASOFF             ; F8: our laser, in paper
 
         ld hl,(UBOX)            ; ---- draw: clear every box, then ships
         ld b,NSLOT
@@ -572,6 +574,11 @@ STEPF:  call KEYSCAN
         ld a,(hl)
         inc a
         jr z,.dm
+        inc l                   ; F8: exploding (S_EXPL 1..$80)?
+        ld a,(hl)
+        dec l
+        dec a
+        jp p,.dx
         ld a,l
         sub S_TYPE-S_Z-1
         ld l,a
@@ -612,6 +619,10 @@ STEPF:  call KEYSCAN
 .rp:    ld (DSCACHE),bc
 .rs:    call DRAWSHIP
         jr .dn
+.dx:    pop de                  ; F8: explosion cloud instead
+        push de
+        call EXPDRAW
+        jr .dn
 .dm:    ld a,$FF                ; empty: no box, cache invalid
         inc bc
         inc bc
@@ -637,7 +648,7 @@ STEPF:  call KEYSCAN
         add a,SHIPSZ
         ld l,a
         cp (SLOTS+NSLOT*SHIPSZ)&255
-        jr nz,.ds
+        jp nz,.ds
         ld hl,DUST              ; dust
         ld b,NDUST
 .dp:    push bc

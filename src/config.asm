@@ -46,6 +46,9 @@ DUSTWS   equ $A900                      ; stardust, spawn template
 ; ---- planet, sun, station (F7) ----------------------------------------------
 PLWS     equ $AD00                      ; bodies, station block, boxes, work
 
+; ---- combat (F8) -----------------------------------------------------------
+CBWS     equ $B700                      ; lasers, tactics, explosion work
+
 ; ---- dashboard (F6) ----------------------------------------------------------
 DASHWS   equ $AC00                      ; inputs, per-buffer last-drawn state
 

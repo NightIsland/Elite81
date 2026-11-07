@@ -5,7 +5,9 @@
 BLUE_START:
 T_COBRA  equ 0                  ; S_TYPE values
 T_CORIOLIS equ 1
-BLUETAB dw COBRA,CORIOLIS       ; S_TYPE -> blueprint
+T_SIDEW  equ 2
+T_VIPER  equ 3
+BLUETAB dw COBRA,CORIOLIS,SIDEWINDER,VIPER ; S_TYPE -> blueprint
 COBRA:
         db 28,38,13,57,28,23,24   ; NV, NE, NF, radius, visdist*256, NEH, detail*16
         db 14,0,32
@@ -176,4 +178,94 @@ CORIOLIS:
         db 0,0,-60
         dw 3720
         db 6                ; NPAIR
+SIDEWINDER:
+        db 10,15,7,30,15,11,16   ; NV, NE, NF, radius, visdist*256, NEH, detail*16
+        db -14,0,15
+        db 14,0,15
+        db 27,0,-12
+        db -27,0,-12
+        db -5,3,-12
+        db 5,3,-12
+        db 5,-3,-12
+        db -5,-3,-12
+        db 0,7,-12
+        db 0,-7,-12
+        db 0,1,2,3
+        db 0,3,0,1
+        db 0,8,1,3
+        db 0,9,0,2
+        db 1,2,4,5
+        db 1,8,3,5
+        db 1,9,2,4
+        db 2,8,5,6
+        db 2,9,4,6
+        db 3,8,1,6
+        db 3,9,0,6
+        db 4,5,6,6
+        db 5,6,6,6
+        db 6,7,6,6
+        db 7,4,6,6
+        db -14,-58,7
+        dw 306
+        db -14,58,7
+        dw 306
+        db 0,-58,15
+        dw 225
+        db 0,58,15
+        dw 225
+        db 14,-58,7
+        dw 306
+        db 14,58,7
+        dw 306
+        db 0,0,-60
+        dw 720
+        db 4                ; NPAIR
+VIPER:
+        db 13,18,7,30,16,14,16   ; NV, NE, NF, radius, visdist*256, NEH, detail*16
+        db 20,0,-10
+        db -20,0,-10
+        db 10,-7,-10
+        db -10,-7,-10
+        db 10,7,-10
+        db -10,7,-10
+        db 3,3,-10
+        db -3,3,-10
+        db -3,-3,-10
+        db 3,-3,-10
+        db 0,0,30
+        db 0,7,10
+        db 0,-7,10
+        db 10,11,1,3
+        db 10,12,0,2
+        db 10,0,2,3
+        db 10,1,0,1
+        db 11,4,3,5
+        db 11,5,1,5
+        db 12,2,2,4
+        db 12,3,0,4
+        db 0,2,2,6
+        db 0,4,3,6
+        db 1,3,0,6
+        db 1,5,1,6
+        db 2,3,4,6
+        db 4,5,5,6
+        db 6,7,6,6
+        db 7,8,6,6
+        db 8,9,6,6
+        db 9,6,6,6
+        db -32,-48,16
+        dw 488
+        db -32,48,16
+        dw 488
+        db 32,-48,16
+        dw 488
+        db 32,48,16
+        dw 488
+        db 0,-60,0
+        dw 420
+        db 0,60,0
+        dw 420
+        db 0,0,-60
+        dw 600
+        db 5                ; NPAIR
 BLUE_END:
