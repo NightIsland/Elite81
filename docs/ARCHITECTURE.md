@@ -118,7 +118,7 @@ $A700-$A7FF  SHIPWS: ship-drawing scratch (F4, confirmed 6 Nov)
 $A800-$A8FF  F5: ship slots $A800 (5 x 36), boxes $A8B4 (2 x 5 x 4), flight variables $A8DC-$A8FC
 $A900-$A9FF  F5: stardust $A900 (12 x 10), spawn template $A980
 $AA00-$ABFF  F4c: per-slot projection caches (5 x <= 102)
-$AC00-$BFFF  workspaces (5,120): allocated by the architect; ask before using
+$AC00-$BFFF  speed tables and workspaces (5,120): allocated by the architect on request (§6b)
 ```
 
 ## 5a. 32K memory rules (6 Nov)
@@ -151,6 +151,13 @@ Measured: one Cobra update (orient + clear + draw) ≈ 165K T = 7.2 frames ≈ 7
 - **Targets:** **≥ 6 updates/s with 2 ships at combat range** plus stardust and dashboard (≤ ≈ 8 frames ≈ 180K T per update); **≥ 4 updates/s with 4 ships**; a **far ship ≤ 25K T per update on average**.
 - **Method: update distant ships less often, without jitter.** Each slot keeps its last projection (2D points + visible-edge list) in a cache (F4c). Near ships are re-projected every update, mid-range every 2nd, far every 4th; in between the cached lines are redrawn into the back buffer (lines only: ≈ 10K far). Both buffers then show the same image, so a held ship doesn't flicker between two poses. Thresholds are F5's to tune.
 - **Held in reserve** (F14, from a whole-frame profile): affine projection for far ships (≈ −20K far, +150 bytes), cheaper exact projection (≈ −0.5K per vertex at ≈ 2 px), cached face visibility for slowly turning ships (≈ −5K), faster lines (20–35% of an update, more when close), 128 instead of 144 display lines (≈ +14% CPU, smaller view).
+
+## 6b. Memory for speed (user principle, 7 Nov)
+
+**Spend memory to save time wherever it pays** (the "Doom" principle). In our map that means:
+- **Tables go in upper RAM ($8000–$BFFF), built at start**: they cost no `.P` size, no load time and no code space below $8000. Pool: $AC00–$BFFF (5,120 bytes), allocated by the architect on request.
+- **Unrolling and specialised copies of hot loops are welcome** but cost code space below $8000, which is the scarce resource (≈ 14K for code + static data together). Budgets in PLAN.md are raised for proven speed gains; report T saved per byte spent.
+- Candidates already known: 9-bit-index quarter squares (1K, removes `MULS`'s overflow correction: every multiply at the fast path), screen row-address table (288 bytes, replaces the y×32 shifts in `ADDR`), log/antilog tables for perspective (512, X2), per-ship product tables (X2), unrolled line and clear loops (X1, F14).
 
 ## 7. Where things live
 

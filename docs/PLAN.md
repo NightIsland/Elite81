@@ -36,7 +36,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F4c | Projection cache per slot | F4b | +100 (F4 total 1,900) | done (7 Nov), accepted; team check pending | 1,832 (F4 total) | all tests pass, both builds; cache 101 bytes (≤ 24 lines), redraw bit-identical; DRAWCACHE ≈ 6K T far, 12K mid, 24K near |
 | X1 | Experiment: line algorithms | F2b, F4 | none (not in the game build) | not started | | off the main path; feeds the F14 decision |
 | X2 | Experiment: vertex pipeline | F4c | none (not in the game build) | not started | | shared products, symmetry, log-table projection |
-| F5 | Universe & flight model, stardust | F4 | 1,500 (raised 7 Nov) | done (7 Nov), accepted and merged; team check pending | 1,456 | all tests pass, both builds; 10,000 frames of hard turning: axes \|len−1\| ≤ 1.2%, \|dot\| ≤ 0.9%; re-projection every 1st/2nd/4th update by z via F4c; 2 ships at z 400–1,500: 182K T straight, 227K turning |
+| F5 | Universe & flight model, stardust | F4 | 1,500 (raised 7 Nov) | done (7 Nov): **M2 reached**; emulator: flies correctly, jerky (accepted while optimising) | 1,456 | all tests pass, both builds; 10,000 frames of hard turning: axes \|len−1\| ≤ 1.2%, \|dot\| ≤ 0.9%; re-projection every 1st/2nd/4th update by z via F4c; 2 ships at z 400–1,500: 182K T straight, 227K turning |
 | F6 | Dashboard & scanner | F5 | 650 | not started | | |
 | F7 | Planet, sun, station, safe zone | F5 | 650 | not started | | |
 | F8 | Combat | F6, F7 | 900 | not started | | **M3** |
@@ -272,6 +272,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
   - **E. Per-ship pre-shift** removing most per-vertex normalising shifts (F4b's estimate ≈ −0.6K per vertex).
   - Also worth a measurement if time allows: fewer face tests (cached visibility while the ship turns slowly).
 - Data: the 64 F4 demo poses plus random poses at z 146–8,000; Cobra blueprint.
+- Memory may be traded for speed freely (ARCHITECTURE §6b): tables in upper RAM are cheap; report bytes of code and of table separately.
 - Rules: work only in `exp/x2/` with its own build and harness; **do not change `src/` or the game build**; X1 is also using `exp/`, keep to your subfolder.
 - Report: per variant and combination — bytes, T per vertex, T per ship (mean/max by distance band), pixel error (max / 99th percentile vs exact 2.14 pose), back-face decisions vs exact. One-paragraph recommendation for which to adopt (feeds an F4d build task).
 
