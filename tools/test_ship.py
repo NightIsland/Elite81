@@ -11,6 +11,7 @@ the allowed areas, T-states, and a PNG sequence of the spinning Cobra.
 Usage: test_ship.py [--p build/elite81.p] [--sym build/elite81.sym]
                     [--png build/ship_seq.png] [-n 1500]"""
 import argparse, math, random, re, sys
+import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()

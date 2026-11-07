@@ -4,7 +4,11 @@
 # Usage: tools/build.sh [-DINVERT=0] [extra sjasmplus options]
 set -e
 cd "$(dirname "$0")/.."
-SJ="${SJASMPLUS:-$(command -v sjasmplus || echo "$HOME/sjasmplus/sjasmplus")}"
+# sjasmplus: $SJASMPLUS, else the prebuilt static Linux binary in tools/vendor,
+# else one on PATH, else ~/sjasmplus (tools/setup.sh builds it there).
+V="tools/vendor/linux-$(uname -m)/sjasmplus"
+[ "$(uname -s)" = Linux ] && [ -x "$V" ] || V=""
+SJ="${SJASMPLUS:-${V:-$(command -v sjasmplus || echo "$HOME/sjasmplus/sjasmplus")}}"
 mkdir -p build
 "$SJ" --nologo --msg=war -Isrc --sym=build/elite81.sym --lst=build/elite81.lst "$@" src/main.asm
 python3 tools/sizes.py build/elite81.sym docs/PLAN.md

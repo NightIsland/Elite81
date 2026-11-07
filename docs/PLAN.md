@@ -16,7 +16,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 ## How a feature thread works
 
 1. Start a new chat in the "ZX81 Elite" Project, linked to the Mac, with: **"Feature Fn — <name>. Read docs/ARCHITECTURE.md and docs/PLAN.md in ~/Desktop/Projects/Elite81 and build it."**
-2. Work in `~/Desktop/Projects/Elite81`. Git needs file deletion allowed in that folder (for its lock files): ask the user for it once at the start. Build sjasmplus in the session workspace with `tools/setup.sh` (after F0).
+2. Work in `~/Desktop/Projects/Elite81`. **Do not build or install the toolchain**: `tools/vendor/` holds a static sjasmplus for Linux x86_64 and aarch64 and the `z80` Python package for x86_64/Python 3.13 (cloud workspace) and aarch64/Python 3.10 (the Mac's Linux VM); `tools/build.sh` and every `tools/*.py` use them automatically (Pillow is already installed in both). Only on another platform or Python version run `tools/setup.sh`, and ask the architect to add a prebuilt copy. Git needs file deletion allowed in that folder (for its lock files): ask the user for it once at the start.
 3. Build only what the spec says. Stay inside the byte budget; if you can't, stop and report rather than squeeze other modules.
 4. Meet every acceptance check. Headless tests run in the harness; anything needing a real display is a **team check** (EightyOne with WRX on, or the ZX81 + ZXpand+).
 5. Update your Status row (state, bytes used, notes) and finish with a short report: what was built, sizes, measured speeds, open issues.

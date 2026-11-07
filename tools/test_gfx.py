@@ -9,6 +9,7 @@ against random 'font' bytes and the PNG uses a stand-in font.
 Usage: test_gfx.py [--p build/elite81.p] [--sym build/elite81.sym]
                    [--rom zx81.rom] [--png build/gfxcard.png] [-n 2000]"""
 import argparse, math, random, re, sys
+import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()

@@ -11,6 +11,7 @@ F4 and screen areas; T-states; a PNG of a few updates.
 Usage: test_flight.py [--p build/elite81.p] [--sym build/elite81.sym]
                       [--png build/flight.png] [--frames 10000]"""
 import argparse, math, random, re
+import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()

@@ -4,7 +4,9 @@ Design and plan: `docs/ARCHITECTURE.md`, `docs/PLAN.md` (status table there).
 Reference prototype (do not edit): `Resources/TestRenderer`.
 
 ## Build
-    tools/setup.sh          # once: builds sjasmplus (USE_LUA=0) if not on PATH, pip installs z80 + pillow
+    # Linux (x86_64 or aarch64): nothing to install - tools/vendor has a static
+    # sjasmplus and the z80 Python package; build.sh and the tests use them.
+    tools/setup.sh          # other platforms only (e.g. macOS): builds sjasmplus, pip installs z80
     tools/build.sh          # -> build/elite81.p (M2 flight), prints module sizes, fails on
                             #    budget overrun; then build/card.p (F2 test card) and
                             #    build/demo.p (M1 demo)

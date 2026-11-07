@@ -13,6 +13,7 @@ Usage:
 Prints the T-states taken and the registers on return.
 """
 import argparse, re, sys
+import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()

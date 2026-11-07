@@ -4,6 +4,7 @@ Exhaustive where the input space is 16 bits, random (fixed seed) beyond that.
 Prints a T-state table (min / mean / max per call, excluding CALL).
 Usage: test_maths.py [--p build/elite81.p] [--sym build/elite81.sym] [-n 20000]"""
 import argparse, math, random, re, sys
+import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()
