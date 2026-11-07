@@ -33,7 +33,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | done (6 Nov) | 304 (+256 static, 512 runtime) | all harness tests pass; `MULS` now full-range |
 | F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | done (7 Nov): emulator check passed (`card.p` at $8000, `elite81.p` Cobra double-buffered) | 1,368 (+308 static blueprints) | all harness tests pass, both builds; Cobra update ≈ 165K T (7.2 frames), vertices ≈ 70% of it; **emulator check of `card.p` and `elite81.p` at $8000 needed** |
 | F4b | Ship drawing speed | F4 | +400 (F4 total 1,800) | done (7 Nov), accepted; targets revised (ARCH §6a); team check pending | 1,708 (F4 total; +2 blueprint) | all tests pass, both builds; demo 175K → 130K T, far 136K → 74K, near 159K → 139K; floor analysis and options in Results |
-| F4c | Projection cache per slot | F4b | +100 (F4 total 1,900) | not started | | small; F4 thread; F5 needs it for redraw scheduling |
+| F4c | Projection cache per slot | F4b | +100 (F4 total 1,900) | done (7 Nov); team check pending | 1,832 (F4 total) | all tests pass, both builds; cache 101 bytes (≤ 24 lines), redraw bit-identical; DRAWCACHE ≈ 6K T far, 12K mid, 24K near |
 | F5 | Universe & flight model, stardust | F4 | 900 | in progress | | **M2**; schedules re-projection by distance using F4c |
 | F6 | Dashboard & scanner | F5 | 650 | not started | | |
 | F7 | Planet, sun, station, safe zone | F5 | 650 | not started | | |
@@ -167,6 +167,14 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
   4. **Faster lines** (F14 list): lines are 20–35% of an update at the demo's distances and dominate near.
   5. **Fewer faces tested:** 13 faces cost ≈ 10K per ship whatever the distance; caching visibility for a frame when the ship turns slowly would halve that.
 - **Team check:** the demo should look the same as F4's apart from the detail switching at z = 384.
+
+### F4c (7 Nov)
+- **Cache = the lines themselves.** Every line `DRAWSHIP` draws, after clipping, goes through `XLINE`, which appends its 4 end bytes (x0,y0,x1,y1) to the slot's cache before calling `LINE`; the beyond-visdist dot is a one-pixel line. Layout (`CACHESZ` = 101 bytes): +0 box (4), +4 NL (count, $FF = more than `CMAXL` = 24 lines, not cached), +5 the lines. `DRAWCACHE` (HL = cache, DE = box) just replays them through `LINE` in the current mode and copies the box; Carry = not cached, use `DRAWSHIP`. No CLIP or vertex lookups on redraw.
+- A point-table + edge-bitmask form (2 bytes per vertex, clipped lines separate) was also built: it fits more near poses but cost ≈ 300 bytes of code (over the 1,900 budget), against ≈ 125 for this.
+- **Interface: unchanged for existing callers.** The cache pointer is the variable `DSCACHE` (SHIPWS+$F9), set by `MKRECIP` to `CACHE0` ($AA00, slot 0); **F5 sets `DSCACHE` to the slot's cache before each `DRAWSHIP`** (`ld hl,CACHE0+n*102 / ld (DSCACHE),hl`). `CACHE0`, `CACHESZ`, `CMAXL` are in `ship.asm`; move them to `config.asm` when convenient (F5 has it open now).
+- **When a cache overflows:** only a near ship showing its detail (Cobra z < 384, i.e. ≥ 25 lines): 55 of 1,579 poses in the test set, **none at z ≥ 384**. Those ships are re-projected every update under the §6a scheduling anyway, so F5 only needs to treat Carry as "re-project".
+- **Tests** (`test_ship.py`, both INVERT builds, 1,500 random + 64 demo poses + edge cases incl. clipped, off-screen, dot, not-drawn): after every `DRAWSHIP` call, `DRAWCACHE` into a cleared buffer must give the identical buffer and box (1,524 cached poses, all identical), and the full flag must be set exactly when the model draws > 24 lines; EOR round trip (`DRAWSHIP` then `DRAWCACHE` in EOR mode leaves the buffer blank, 40 poses); no writes outside the cache, screen, SHIPWS, SMC, stack.
+- **T-states:** `DRAWCACHE` (lines only, + ≈ 150 T per line of overhead): z ≥ 1,000: **6,412 mean** (25,883 max, 7.5 lines); z 384–1,000: 11,659 mean (41,101 max); z < 384: 24,007 mean (72,355 max). `DRAWSHIP` costs ≈ 3K more than F4b for the bookkeeping (demo 130K → 134K, far 74K → 76K, near 139K → 143K). So a far ship held for 4 updates averages ≈ (76K + 3 × 6K) / 4 ≈ **24K per update**, inside §6a's 25K.
 
 ## Feature specs
 

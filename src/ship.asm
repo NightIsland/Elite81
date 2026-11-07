@@ -1,5 +1,5 @@
 ;=============================================================================
-; ship.asm - F4: 3D ship pipeline, buffer flip, reciprocal table
+; ship.asm - F4: 3D ship pipeline, projection cache, buffer flip, reciprocals
 ;
 ; Ship data block (SHIPSZ = 36 bytes; F5 owns the slots):
 ;   S_X, S_Y, S_Z  24-bit two's complement position, camera space, lo first
@@ -19,17 +19,26 @@
 ; mark their vertices; each marked vertex is rotated (inline quarter squares,
 ; exact in range: |m| <= 65, |v| <= 62) and projected by real Z: M = Zc +
 ; rz >> (s+4), one shift into 128..255, then 16*q/M via RECIP[M] and PMUL
-; (16x8 + 8x8, no divide).  Lines on screen go to LINE, others to LINE16
-; (clipped).  Beyond visdist the ship is a single PLOT.
+; (16x8 + 8x8, no divide).  Lines on screen go to LINE, others to CLIP
+; first.  Beyond visdist the ship is a single pixel.  Every line drawn
+; (after clipping) is also kept in the slot's cache for DRAWCACHE (F4c).
 ; Accuracy: projected vertices within 1.25 px of exact for this matrix.
 ;
 ; Entry points (none touch IX, IY or AF'; MKRECIP uses the alternate set)
-;   MKRECIP   build RECIP (call once at start).        Clobbers all
+;   MKRECIP   build RECIP; DSCACHE = CACHE0 (call once at start).
+;             Clobbers all
 ;   DRAWSHIP  HL = ship block, DE = 4-byte box: draw the ship into DRAWBUF in
 ;             the current GMODE and write the area drawn to (DE) as
 ;             minx,maxx,miny,maxy (miny = $FF: nothing drawn).
 ;             Not drawn when |position| >= 32768 in any axis, behind, outside
 ;             the view, or nearer than max(2 * radius, 64).   Clobbers all
+;             Also fills the cache at (DSCACHE) with the lines it drew.
+;             DSCACHE = CACHE0 after MKRECIP; set it per slot before calling.
+;   DRAWCACHE HL = cache, DE = box: redraw exactly what the DRAWSHIP call that
+;             filled the cache drew (current GMODE), copy its box to (DE).
+;             Carry = that drawing had more than CMAXL lines: use DRAWSHIP
+;             (only a near ship with its detail, z < 384 for the Cobra).
+;             Clobbers all
 ;   FLIP      show DRAWBUF from the next frame, wait for it, then draw into
 ;             the other buffer.                   Clobbers A, BC, HL
 ;=============================================================================
@@ -59,6 +68,14 @@ RVX     equ SHIPWS+$ED          ; rotated vertex (1/64 units); first P >> k
 RVY     equ RVX+2
 RVZ     equ RVX+4
 WW      equ SHIPWS+$F3          ; camera->ship in ship axes, 3 words
+DSCACHE equ SHIPWS+$F9          ; cache DRAWSHIP fills (see header)
+
+; Projection cache (CACHESZ bytes, one per slot from CACHE0, stride <= 102):
+;   +0 box (4), +4 NL lines ($FF = more than CMAXL: not cached),
+;   +5 NL x (x0,y0,x1,y1) bytes: every line drawn, after clipping
+CACHE0  equ $AA00
+CMAXL   equ 24
+CACHESZ equ 5+4*CMAXL           ; 101
         ASSERT (SHIPWS & $FF) == 0
 
         MACRO QMI               ; HL = B*C, quarter squares, exact while
@@ -112,6 +129,10 @@ SHIP_START:
 DRAWSHIP:
         ld (DSBOX+1),de         ; SMC
         ld (DSHIP+1),hl         ; SMC
+        ld a,4                  ; cache: no lines yet
+        call CPTR
+        ld (hl),0
+        ld hl,(DSHIP+1)
         ld de,$00FF
         ld (SBOX),de
         ld (SBOX+2),de
@@ -538,7 +559,7 @@ DSE2:   ld de,0                 ; SMC edges
         inc l
         inc l
         ld e,(hl)
-        call LINE
+        call XLINE
         jr .en
 .cl:    ld a,e
         add a,a
@@ -555,12 +576,17 @@ DSE2:   ld de,0                 ; SMC edges
         ld de,CX1
         ld c,4
         ldir
-        call LINE16
+        call CLIP
+        call nc,XLINE
 .en:    pop hl
         jr DSDRAW
 DSOUT:  ld hl,SBOX
 DSBOX:  ld de,0                 ; SMC box
         ld bc,4
+        ldir
+        ld hl,SBOX
+        ld de,(DSCACHE)
+        ld c,4
         ldir
         ret
 DSNONE0:
@@ -579,9 +605,81 @@ DSDOT:  ld hl,0                 ; centre only
         call BOXPT
         or a
         jr nz,DSNONE
-        ld b,e
-        call PLOT
+        ld b,e                  ; a one-pixel line, so the cache holds it
+        ld d,e
+        ld e,c
+        call XLINE
         jr DSOUT
+
+; XLINE: draw line B,C-D,E and append it to the cache (or mark the cache
+; full).  Clobbers all
+XLINE:  push bc
+        ld a,4
+        call CPTR
+        ld a,(hl)
+        cp CMAXL                ; also stops at $FF
+        jr nc,.ov
+        inc (hl)
+        add a,a
+        add a,a
+        add a,5
+        call CPTR
+        pop bc
+        ld (hl),b
+        inc hl
+        ld (hl),c
+        inc hl
+        ld (hl),d
+        inc hl
+        ld (hl),e
+        jp LINE
+.ov:    ld (hl),$FF
+        pop bc
+        jp LINE
+
+; CPTR: HL = (DSCACHE) + A.  Clobbers A
+CPTR:   ld hl,(DSCACHE)
+        add a,l
+        ld l,a
+        ret nc
+        inc h
+        ret
+
+;---- DRAWCACHE ----------------------------------------------------------------
+DRAWCACHE:
+        ld (DSCACHE),hl
+        push de
+        ld a,4
+        call CPTR
+        ld a,(hl)
+        inc a
+        jr nz,.ok
+        pop de
+        scf
+        ret
+.ok:    ld b,a                  ; NL+1
+        inc hl
+        jr .n
+.l:     push bc
+        ld b,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        push hl
+        call LINE
+        pop hl
+        pop bc
+.n:     djnz .l
+        ld hl,(DSCACHE)         ; box
+        pop de
+        ld bc,4
+        ldir
+        or a
+        ret
 
 ; FRUST: HL = |HL| - DE - BC (flags S, Z of the result).  Clobbers A
 FRUST:  bit 7,h
@@ -907,6 +1005,8 @@ PMUL:   push bc
 
 ;---- MKRECIP: RECIP[2(M-128)] = round(2^22 / (M+1/2)) = (2^23+M) div (2M+1)
 MKRECIP:
+        ld hl,CACHE0
+        ld (DSCACHE),hl
         ld de,RECIP
         ld a,128
 .m:     ld l,a

@@ -52,6 +52,7 @@ allow(sym['GFX_START'], sym['GFX_END'])              # gfx SMC and work
 allow(sym['M32'], sym['M32'] + 3)
 allow(sym['SHIPWS'], sym['SHIPWS'] + 256)
 allow(sym['SHIP'], sym['CB'] + 1)                     # demo variables
+allow(sym['CACHE0'], sym['CACHE0'] + sym['CACHESZ'])  # slot 0 projection cache
 LOW = (0x4009, 0xC000)
 
 def call(label, guard=True, **regs):
@@ -165,7 +166,8 @@ def ship_bytes(pos, axes, typ=0):
 def model(pos, axes, typ=0):
     """-> dict(none / dot / verts {i: (x, y, oc)}, vis, box, pixels bytearray)"""
     V, E, F, r, vd, neh, det = blueprint(typ)
-    out = {'box': (255, 0, 255, 0), 'pix': bytearray(SSIZE), 'verts': {}, 'vis': None}
+    out = {'box': (255, 0, 255, 0), 'pix': bytearray(SSIZE), 'verts': {}, 'vis': None,
+           'nlines': 0}
     if any(not -32768 <= p <= 32767 for p in pos):
         return out
     px, py, pz = pos
@@ -204,7 +206,7 @@ def model(pos, axes, typ=0):
         if oc:
             return out
         out['pix'][sy * 32 + (sx >> 3)] |= 0x80 >> (sx & 7)
-        out['box'] = tuple(box)
+        out['box'], out['nlines'] = tuple(box), 1
         out['dot'] = (sx, sy)
         return out
     if pz < max(2 * r, 64):
@@ -233,10 +235,12 @@ def model(pos, axes, typ=0):
             A, B = out['verts'][v1], out['verts'][v2]
             if not A[2] | B[2]:
                 bres(out['pix'], A[0], A[1], B[0], B[1])
+                out['nlines'] += 1
             else:
                 c = clip(A[0], A[1], B[0], B[1])
                 if c:
                     bres(out['pix'], *c)
+                    out['nlines'] += 1
     out['vis'], out['box'], out['M'], out['E'] = vis, tuple(box), M, E
     return out
 
@@ -271,9 +275,30 @@ stats = {'proj': 0.0, 'pipe': 0.0, 'cull_bad': 0, 'cull_n': 0, 'clipped': 0, 'do
          'none': 0, 'drawn': 0}
 times = []
 
+cstat = {'cached': 0, 'full': 0, 'full_far': 0, 't': []}
+def check_cache(got, box, want, pos, tag):
+    """DRAWCACHE must redraw exactly what DRAWSHIP drew, or report full."""
+    nl = m.memory[sym['CACHE0'] + 4]
+    full = want['nlines'] > sym['CMAXL']
+    check('cache full flag', (nl == 0xFF) == full, f"{tag} nl={nl} lines={want['nlines']}")
+    if full:
+        cstat['full'] += 1
+        cstat['full_far'] += pos[2] >= 384
+        return
+    cstat['cached'] += 1
+    S = drawbuf()
+    m.set_memory_block(S, bytes([BG]) * SSIZE)
+    m.set_memory_block(sym['BOXB'], bytes(4))
+    t = call('DRAWCACHE', hl=sym['CACHE0'], de=sym['BOXB'])
+    check('DRAWCACHE no carry', not m.f & 1, tag)
+    check('DRAWCACHE pixels', mem(S, S + SSIZE) == got, f"{tag} pos={pos}")
+    check('DRAWCACHE box', tuple(m.memory[sym['BOXB'] + i] for i in range(4)) == box, tag)
+    cstat['t'].append((pos[2], t, nl))
+
 def compare(pos, axes, tag):
     t, got, box = run_ship(pos, axes)
     want = model(pos, axes)
+    check_cache(got, box, want, pos, tag)
     check('pixels', got == to_screen(want['pix']), f"{tag} pos={pos}")
     check('box', box == want['box'], f"{tag} pos={pos} got {box} want {want['box']}")
     if want['vis'] is not None:
@@ -318,6 +343,22 @@ for pos in [(0, 0, 113), (0, 0, 114), (0, 0, 7167), (0, 0, 7168), (0, 0, 32767),
             (0, 0, 0), (40000, 0, 500), (0, -40000, 500), (5000, 0, 500), (0, 0, 70000),
             (-32768, 0, 30000), (300, 0, 400), (0, 150, 400), (-250, -100, 300)]:
     compare(pos, axes_from(20, 40), f"edge{pos}")
+
+# ---- EOR: DRAWSHIP then DRAWCACHE in EOR mode leaves the buffer blank ---------
+m.memory[sym['DRAWBUF']] = sym['SCREEN'] >> 8
+eor_ok = 0
+for i in range(40):
+    z = 400 + 150 * i
+    S = drawbuf()
+    m.set_memory_block(S, bytes([BG]) * SSIZE)
+    m.set_memory_block(sym['SHIP'], bytes(ship_bytes((rnd.randint(-z // 3, z // 3), 0, z), rand_axes())))
+    call('GMODE', a=sym['GM_EOR'])
+    call('DRAWSHIP', hl=sym['SHIP'], de=sym['BOXA'])
+    drew = mem(S, S + SSIZE) != bytes([BG]) * SSIZE
+    call('DRAWCACHE', hl=sym['CACHE0'], de=sym['BOXB'])
+    check('EOR redraw erases', mem(S, S + SSIZE) == bytes([BG]) * SSIZE, f"eor{i}")
+    eor_ok += drew
+call('GMODE', a=sym['GM_INK'])
 
 # ---- demo STEP: double buffer, box clear --------------------------------------
 m.memory[sym['DRAWBUF']] = sym['SCREEN'] >> 8
@@ -365,6 +406,13 @@ print(f"cases: {stats['drawn']} drawn, {stats['dots']} dots, {stats['none']} not
       f"{stats['clipped']} off-screen vertices")
 print(f"projection error (vs exact for the s.6 matrix): max {stats['proj']:.3f} px")
 print(f"whole pipeline error (vs exact 2.14 axes):      max {stats['pipe']:.3f} px")
+print(f"cache: {cstat['cached']} redrawn bit-identical, {cstat['full']} over {sym['CMAXL']} lines "
+      f"({cstat['full_far']} of them at z >= 384); EOR redraw erased {eor_ok} drawings")
+for lo, hi in ((114, 384), (384, 1000), (1000, 7168)):
+    c = [(t, n) for z, t, n in cstat['t'] if lo <= z < hi]
+    if c:
+        print(f"  DRAWCACHE z {lo:5}-{hi:5}: {sum(t for t, n in c) // len(c):6} T mean, "
+              f"{max(t for t, n in c):6} max, {sum(n for t, n in c) / len(c):4.1f} lines")
 print(f"back faces: {stats['cull_bad']} of {stats['cull_n']} decisions wrong beyond 3% edge-on")
 dist = sorted(times)
 def band(lo, hi):
