@@ -1,0 +1,70 @@
+A    baseline (F4c)           SHIP  1832 B  demo 125364 T (vertex stage  57718)  per vertex   4269 T  err max 1.83 p99 0.98 (s.6: 1.39)  off-screen max 1.37 p99 1.25 rel 1.68%
+       z 114-384    n 175  ship 168564 mean 294647 max  vertex stage  75117 (17.8 vertices,  4209 T each)
+         phases: tests, pre-norm 2275, matrix + W 5897, faces 9994, edge pass 9050, vertices 75117, lines 66227; pairs both/one needed 7.3/1.5
+       z 384-1000   n 186  ship  98131 mean 144027 max  vertex stage  42837 (10.1 vertices,  4256 T each)
+         phases: tests, pre-norm 2333, matrix + W 6049, faces 10254, edge pass 5651, vertices 42837, lines 31007; pairs both/one needed 4.3/1.5
+       z 1000-3000  n 150  ship  89859 mean 110425 max  vertex stage  44137 (10.2 vertices,  4310 T each)
+         phases: tests, pre-norm 2368, matrix + W 6172, faces 10576, edge pass 5672, vertices 44137, lines 20931; pairs both/one needed 4.5/1.3
+       z 3000-7168  n 142  ship  87929 mean 104956 max  vertex stage  44558 (10.2 vertices,  4370 T each)
+         phases: tests, pre-norm 2458, matrix + W 6347, faces 10880, edge pass 5676, vertices 44558, lines 18008; pairs both/one needed 4.4/1.3
+       back faces: 1 of 8489 decisions wrong beyond 3% edge-on (same code in every variant)
+B    shared products          SHIP  2205 B  demo 128544 T (vertex stage  60869)  per vertex   4586 T  err max 1.83 p99 0.98 (s.6: 1.39)  off-screen max 1.37 p99 1.25 rel 1.68%  mismatches vs A: 0
+       z 114-384    n 175  ship 169851 mean 291452 max  vertex stage  76375 (17.8 vertices,  4280 T each)
+       z 384-1000   n 186  ship 103030 mean 148215 max  vertex stage  47706 (10.1 vertices,  4740 T each)
+       z 1000-3000  n 150  ship  94650 mean 114613 max  vertex stage  48900 (10.2 vertices,  4775 T each)
+       z 3000-7168  n 142  ship  92795 mean 109144 max  vertex stage  49394 (10.2 vertices,  4844 T each)
+C    symmetric pairs          SHIP  2318 B  demo 120800 T (vertex stage  53153)  per vertex   3943 T  err max 1.83 p99 0.98 (s.6: 1.39)  off-screen max 1.37 p99 1.25 rel 1.68%  mismatches vs A: 0
+       z 114-384    n 175  ship 162661 mean 284383 max  vertex stage  69213 (17.8 vertices,  3878 T each)
+       z 384-1000   n 186  ship  94905 mean 139924 max  vertex stage  39609 (10.1 vertices,  3936 T each)
+       z 1000-3000  n 150  ship  86458 mean 106322 max  vertex stage  40736 (10.2 vertices,  3978 T each)
+       z 3000-7168  n 142  ship  84745 mean 100855 max  vertex stage  41372 (10.2 vertices,  4057 T each)
+D    log projection           SHIP  1976 B  demo 113477 T (vertex stage  45755)  per vertex   3449 T  err max 2.05 p99 1.35 (s.6: 2.12)  off-screen max 2.08 p99 1.82 rel 2.07%
+       z 114-384    n 175  ship 154271 mean 274395 max  vertex stage  60396 (17.8 vertices,  3384 T each)
+       z 384-1000   n 186  ship  90017 mean 135982 max  vertex stage  34646 (10.1 vertices,  3442 T each)
+       z 1000-3000  n 150  ship  81437 mean 100038 max  vertex stage  35696 (10.2 vertices,  3486 T each)
+       z 3000-7168  n 142  ship  79625 mean  95208 max  vertex stage  36297 (10.2 vertices,  3560 T each)
+D9   log, 9-bit tables        SHIP  1965 B  demo 112692 T (vertex stage  44991)  per vertex   3349 T  err max 1.94 p99 1.32 (s.6: 1.82)  off-screen max 1.87 p99 1.61 rel 1.75%
+       z 114-384    n 175  ship 152423 mean 271780 max  vertex stage  58665 (17.8 vertices,  3287 T each)
+       z 384-1000   n 186  ship  89055 mean 134421 max  vertex stage  33689 (10.1 vertices,  3347 T each)
+       z 1000-3000  n 150  ship  80317 mean  99118 max  vertex stage  34605 (10.2 vertices,  3379 T each)
+       z 3000-7168  n 142  ship  78523 mean  93628 max  vertex stage  35185 (10.2 vertices,  3450 T each)
+D10  D9, M 1 bit finer        SHIP  2037 B  demo 113999 T (vertex stage  46217)  per vertex   3479 T  err max 1.74 p99 0.93 (s.6: 1.38)  off-screen max 1.37 p99 1.33 rel 1.75%
+       z 114-384    n 175  ship 154408 mean 275133 max  vertex stage  60665 (17.8 vertices,  3399 T each)
+       z 384-1000   n 186  ship  90839 mean 136429 max  vertex stage  35426 (10.1 vertices,  3520 T each)
+       z 1000-3000  n 150  ship  81792 mean  99906 max  vertex stage  35876 (10.2 vertices,  3504 T each)
+       z 3000-7168  n 142  ship  79974 mean  95517 max  vertex stage  36442 (10.2 vertices,  3574 T each)
+BE   B + E pre-shift          SHIP  2471 B  demo 140056 T (vertex stage  72413)  per vertex   5550 T  err max 1.88 p99 1.03 (s.6: 1.73)  off-screen max 2.53 p99 2.07 rel 2.01%
+       z 114-384    n 175  ship 181790 mean 304744 max  vertex stage  88432 (17.8 vertices,  4955 T each)
+       z 384-1000   n 186  ship 114265 mean 160816 max  vertex stage  59029 (10.1 vertices,  5865 T each)
+       z 1000-3000  n 150  ship 106300 mean 126181 max  vertex stage  60552 (10.2 vertices,  5913 T each)
+       z 3000-7168  n 142  ship 104938 mean 121275 max  vertex stage  61602 (10.2 vertices,  6041 T each)
+BD   B + D                    SHIP  2349 B  demo 116657 T (vertex stage  48907)  per vertex   3766 T  err max 2.05 p99 1.35 (s.6: 2.12)  off-screen max 2.08 p99 1.82 rel 2.07%
+       z 114-384    n 175  ship 155558 mean 271205 max  vertex stage  61655 (17.8 vertices,  3455 T each)
+       z 384-1000   n 186  ship  94916 mean 140170 max  vertex stage  39516 (10.1 vertices,  3926 T each)
+       z 1000-3000  n 150  ship  86229 mean 104226 max  vertex stage  40459 (10.2 vertices,  3951 T each)
+       z 3000-7168  n 142  ship  84491 mean  99396 max  vertex stage  41134 (10.2 vertices,  4034 T each)
+CD   C + D                    SHIP  2462 B  demo 108914 T (vertex stage  41191)  per vertex   3124 T  err max 2.05 p99 1.35 (s.6: 2.12)  off-screen max 2.08 p99 1.82 rel 2.07%
+       z 114-384    n 175  ship 148369 mean 264144 max  vertex stage  54493 (17.8 vertices,  3054 T each)
+       z 384-1000   n 186  ship  86791 mean 131880 max  vertex stage  31419 (10.1 vertices,  3122 T each)
+       z 1000-3000  n 150  ship  78038 mean  95936 max  vertex stage  32296 (10.2 vertices,  3154 T each)
+       z 3000-7168  n 142  ship  76442 mean  91106 max  vertex stage  33113 (10.2 vertices,  3247 T each)
+CD9  C + D9                   SHIP  2451 B  demo 108129 T (vertex stage  40427)  per vertex   3023 T  err max 1.94 p99 1.32 (s.6: 1.82)  off-screen max 1.87 p99 1.61 rel 1.75%
+       z 114-384    n 175  ship 146521 mean 261521 max  vertex stage  52762 (17.8 vertices,  2957 T each)
+       z 384-1000   n 186  ship  85829 mean 130319 max  vertex stage  30462 (10.1 vertices,  3027 T each)
+       z 1000-3000  n 150  ship  76918 mean  95016 max  vertex stage  31204 (10.2 vertices,  3047 T each)
+       z 3000-7168  n 142  ship  75340 mean  89526 max  vertex stage  32001 (10.2 vertices,  3138 T each)
+CD10 C + D10                  SHIP  2523 B  demo 109435 T (vertex stage  41653)  per vertex   3154 T  err max 1.74 p99 0.93 (s.6: 1.38)  off-screen max 1.37 p99 1.33 rel 1.75%
+       z 114-384    n 175  ship 148505 mean 264873 max  vertex stage  54762 (17.8 vertices,  3069 T each)
+       z 384-1000   n 186  ship  87612 mean 132326 max  vertex stage  32199 (10.1 vertices,  3199 T each)
+       z 1000-3000  n 150  ship  78392 mean  95803 max  vertex stage  32475 (10.2 vertices,  3171 T each)
+       z 3000-7168  n 142  ship  76790 mean  91414 max  vertex stage  33258 (10.2 vertices,  3262 T each)
+BED  B + E + D                SHIP  2601 B  demo 128195 T (vertex stage  60468)  per vertex   4731 T  err max 2.04 p99 1.14 (s.6: 2.12)  off-screen max 1.89 p99 1.66 rel 2.00%
+       z 114-384    n 175  ship 167238 mean 281086 max  vertex stage  73708 (17.8 vertices,  4130 T each)
+       z 384-1000   n 186  ship 106202 mean 152357 max  vertex stage  50844 (10.1 vertices,  5052 T each)
+       z 1000-3000  n 150  ship  97875 mean 116323 max  vertex stage  52115 (10.2 vertices,  5089 T each)
+       z 3000-7168  n 142  ship  96684 mean 111348 max  vertex stage  53349 (10.2 vertices,  5232 T each)
+BED9 B + E + D9               SHIP  2579 B  demo 127432 T (vertex stage  59710)  per vertex   4630 T  err max 2.04 p99 1.09 (s.6: 2.12)  off-screen max 1.87 p99 1.53 rel 1.75%
+       z 114-384    n 175  ship 165590 mean 278399 max  vertex stage  71987 (17.8 vertices,  4034 T each)
+       z 384-1000   n 186  ship 105149 mean 151145 max  vertex stage  49876 (10.1 vertices,  4956 T each)
+       z 1000-3000  n 150  ship  96755 mean 115130 max  vertex stage  51018 (10.2 vertices,  4982 T each)
+       z 3000-7168  n 142  ship  95572 mean 110129 max  vertex stage  52239 (10.2 vertices,  5123 T each)
