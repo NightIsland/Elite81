@@ -306,12 +306,22 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Accept: flying feels right (team check); orientation vectors stay unit length within tolerance over 10,000 frames (harness).
 
 ### F6 — Dashboard & scanner
-- Decide space/dashboard split; elliptical scanner with sticks, speed/energy/shield bars, roll/pitch indicators, compass.
-- Accept: harness PNGs with ships at known positions.
+- **Split:** decide the space view / dashboard split within the 144 lines (now 128 + 16; Elite-like scanner probably wants ≈ 104–112 + 32–40). Change only `VIEWH` in `config.asm`; everything else must follow from it (`CENY`, clip window, dust bounds). Re-run every test (`test_gfx`, `test_ship`, `test_flight`) after the change and report the cost/benefit (a smaller view also makes lines and dust cheaper).
+- **Contents:** 3D elliptical scanner with sticks for each slot, speed / energy / shield bars, roll and pitch indicators, compass (to the planet once F7 exists: take a position from F7's interface, or stub it).
+- **Double buffering:** the dashboard lives in both buffers. Draw the frame once into both at start; per update redraw only what changed **in that buffer** (keep last-drawn values per buffer). Scanner blips: un-draw the old blip/stick for that buffer, draw the new.
+- **Cost target:** ≤ 10K T per update with 3 ships, ≤ 4K with none moving.
+- **Workspace:** $AC00–$ACFF (per-buffer last-drawn state). Code: new module `src/dash.asm`; the only edit to `flight.asm` is the call(s) in the update loop (additive; F7 is editing the same file).
+- Accept: harness PNGs with ships at known positions (scanner placement checked numerically against a Python model), bars at min/mid/max, both buffers; emulator team check.
 
 ### F7 — Planet, sun, station
-- **Note from F5 (7 Nov):** F5 keeps ships within ±16,383; planet, sun and station need a 24-bit position path in `ROTPL` (≈ +40 bytes, raise with the architect).
-- Circle planet (optional meridian), filled sun, Coriolis blueprint with rotation, safe-zone flag.
+- **24-bit positions (note from F5):** F5 keeps ships within ±16,383; planet, sun and station need a 24-bit position path in `ROTPL` (≈ +40 bytes, in F7's budget). Edits to `flight.asm` are limited to that path and the update-loop calls (F6 is editing the same file: small additive changes only).
+- **Planet:** projected circle (radius from distance via the reciprocal path), clipped to the view; one meridian/equator ellipse if it fits the budget; drawn every update but cheap (circle by symmetric octants, memory-for-speed tables allowed).
+- **Sun:** filled disc by `HSPAN`; F7 may take the faster HSPAN middle store (≈ +15 bytes, ARCHITECTURE F14 note) into `gfx.asm` — coordinate that edit with no other thread touching `gfx.asm` (none is now).
+- **Station:** Coriolis blueprint via `mkblue.py` (within `BLUE` 1,500), spinning, occupying a ship slot type so F5's drawing, caching and scheduling apply; placed near the planet; safe-zone flag when within range of it.
+- **Scale:** choose world units so the planet and station are far apart in game terms (Elite's planet radius ≈ 24,576 and station 65,536 units from the planet's centre, in a 24-bit space); state the scale in the report.
+- **Workspace:** $AD00–$ADFF (planet/sun/station state). Erase per buffer by bounding box, as ships.
+- **Cost target:** planet ≤ 8K T per update, sun ≤ 15K when large.
+- Accept: harness PNGs (planet scales with distance and stays round; sun filled and clipped; station spins); emulator team check flying toward the planet and station.
 
 ### F8 — Combat
 - **Note from F4:** ships nearer than max(2r, 64) are not drawn (projection bound); treat that range as a collision.

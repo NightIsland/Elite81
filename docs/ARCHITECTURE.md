@@ -118,7 +118,9 @@ $A700-$A7FF  SHIPWS: ship-drawing scratch (F4, confirmed 6 Nov)
 $A800-$A8FF  F5: ship slots $A800 (5 x 36), boxes $A8B4 (2 x 5 x 4), flight variables $A8DC-$A8FC
 $A900-$A9FF  F5: stardust $A900 (12 x 10), spawn template $A980
 $AA00-$ABFF  F4c: per-slot projection caches (5 x <= 102)
-$AC00-$BFFF  speed tables and workspaces (5,120): allocated by the architect on request (§6b)
+$AC00-$ACFF  F6: dashboard per-buffer state
+$AD00-$ADFF  F7: planet, sun, station state
+$AE00-$BFFF  speed tables and workspaces (4,608): allocated by the architect on request (§6b)
 ```
 
 ## 5a. 32K memory rules (6 Nov)
@@ -155,7 +157,7 @@ Measured: one Cobra update (orient + clear + draw) ≈ 165K T = 7.2 frames ≈ 7
 ## 6b. Memory for speed (user principle, 7 Nov)
 
 **Spend memory to save time wherever it pays** (the "Doom" principle). In our map that means:
-- **Tables go in upper RAM ($8000–$BFFF), built at start**: they cost no `.P` size, no load time and no code space below $8000. Pool: $AC00–$BFFF (5,120 bytes), allocated by the architect on request.
+- **Tables go in upper RAM ($8000–$BFFF), built at start**: they cost no `.P` size, no load time and no code space below $8000. Pool: $AE00–$BFFF (4,608 bytes), allocated by the architect on request.
 - **Unrolling and specialised copies of hot loops are welcome** but cost code space below $8000, which is the scarce resource (≈ 14K for code + static data together). Budgets in PLAN.md are raised for proven speed gains; report T saved per byte spent.
 - Candidates already known: 9-bit-index quarter squares (1K, removes `MULS`'s overflow correction: every multiply at the fast path), screen row-address table (288 bytes, replaces the y×32 shifts in `ADDR`), log/antilog tables for perspective (512, X2), per-ship product tables (X2), unrolled line and clear loops (X1, F14).
 
