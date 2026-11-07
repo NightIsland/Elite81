@@ -36,18 +36,19 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F4c | Projection cache per slot | F4b | +100 (F4 total 1,900) | done (7 Nov), accepted; team check pending | 1,832 (F4 total) | all tests pass, both builds; cache 101 bytes (≤ 24 lines), redraw bit-identical; DRAWCACHE ≈ 6K T far, 12K mid, 24K near |
 | X1 | Experiment: line algorithms | F2b, F4 | none (not in the game build) | done (7 Nov) | — (`exp/` only) | A stays fastest on ship lines (B 0.76×, C 0.95×, D 0.81× per pose); A's time is per-line setup (25%) and x-major y-steps (20%): F14 should target those |
 | X2 | Experiment: vertex pipeline | F4c | none (not in the game build) | done (7 Nov) | — (`exp/x2/` only) | baseline is ≈ 4.3K T/vertex (projection 2.4K), not 3.1K; **D10 log projection: −0.8K/vertex, −7 to −14K per ship, accuracy ≥ F4c** (+205 code, 1,280 tables); C mirror pairs −0.3K more, exact; B and E slower: rejected |
-| F4d | Vertex & face speed (X2: log projection, mirror pairs, exact face reuse) | X2 | +860 (F4 total 2,760, raised 7 Nov) | done (7 Nov): steps 1–2 accepted; inline `LOGM`, C mirror pairs, 7z/32 frustum built; team check pending | 2,684 (F4 total) | all tests bit-exact, both builds, Cobra + Coriolis; accuracy = X2 D10 (1.74 / 0.93 px); 2-ship update 182K → 162K straight, 227K → 205K turning |
+| F4d | Vertex & face speed (X2: log projection, mirror pairs, exact face reuse) | X2 | +860 (F4 total 2,760, raised 7 Nov) | done (7 Nov), accepted: −11% straight, −10% turning on the 2-ship update; team check pending | 2,684 (F4 total) | all tests bit-exact, both builds, Cobra + Coriolis; accuracy = X2 D10 (1.74 / 0.93 px); 2-ship update 182K → 162K straight, 227K → 205K turning |
 | F5 | Universe & flight model, stardust | F4 | 1,500 (raised 7 Nov) | done (7 Nov): **M2 reached**; emulator: flies correctly, jerky (accepted while optimising) | 1,456 | all tests pass, both builds; 10,000 frames of hard turning: axes \|len−1\| ≤ 1.2%, \|dot\| ≤ 0.9%; re-projection every 1st/2nd/4th update by z via F4c; 2 ships at z 400–1,500: 182K T straight, 227K turning |
 | F6 | Dashboard & scanner | F5 | 1,050 (raised 7 Nov) | done (7 Nov): emulator check passed | 1,003 (+6 in F5) | all tests pass, both builds; view 112 + dashboard 32; 3 ships moving 7.3K T, 3 still 6.2K (target 4K), none 3.5K; budget request and cuts in Results |
 | F7 | Planet, sun, station, safe zone | F5 | 1,150 (raised 7 Nov) | done (7 Nov), accepted and merged; emulator check passed | 1,139 (+13 in F5, +19 in F2) | all tests pass, both builds (view 112, with F4d and F6); Coriolis blueprint on `main` (`9d1fc4a`); compass → planet; **speed targets missed**: start view (planet r 88) ≈ 127K T, sun r 16 ≈ 43K, r 32 ≈ 87K; options in Results |
-| F8 | Combat | F6, F7 | 900 | not started | | **M3** |
+| F7b | Planet & sun speed: hold unchanged bodies, sun span heap, on-screen polygon path | F7 | +180 (F7 total 1,330) | not started | | F7 thread; parallel with F8 |
+| F8 | Combat | F6, F7 | 1,300 (set 7 Nov: every feature so far needed ≈ 1.5× its first budget) | not started | | **M3** |
 | F9 | Galaxy generation & token text | F2 | 600 | not started | | can start after F2 |
 | F10 | Market & cargo | F9 | 400 | not started | | |
 | F11 | Hyperspace & fuel | F8, F9 | 250 | not started | | |
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
 | F14 | Performance & polish | M4 | headroom | not started | | |
-| | **Total code** | | **≈ 10,500** | | | 32K budget 11,000: ≈ 500 spare (code + static share ≈ 14.4K below $8000; static uses ≈ 600 of 3,500 so far, so code can borrow from it). Built so far ≈ 5,600 |
+| | **Total code** | | **≈ 11,580** | | | ceiling 11,800 (ARCHITECTURE §3, raised 7 Nov; static 2,700). Built F0–F7 ≈ 7,600 |
 
 Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 16-bit orientation, inside the 16K map) · **M2** fly among drifting ships · **M3** a playable dogfight · **M4** trade, jump, fight, dock.
 
@@ -468,10 +469,21 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - **Cost target:** planet ≤ 8K T per update, sun ≤ 15K when large.
 - Accept: harness PNGs (planet scales with distance and stays round; sun filled and clipped; station spins); emulator team check flying toward the planet and station.
 
+### F7b — Planet & sun speed (7 Nov, F7's own options 1–3)
+- **Hold unchanged bodies:** when a body's (sx, sy, r) in this buffer is unchanged, skip its clear and redraw. **Must redraw** if, this update, anything else cleared or un-plotted pixels inside the body's box in that buffer (a ship's or explosion's `CLRBOX`, a dust dot erased): test those against the body box (cheap rectangle / point tests), so no holes are left.
+- **Sun span heap** (Elite's SUN): per buffer, each row's span; ink/paper only the difference. Allocated **$B500–$B6FF**. Same repair rule.
+- **On-screen polygon fast path:** 8-bit points straight to `LINE`, no `CLIP`, when the whole polygon is on screen.
+- Budget F7 total 1,330. Accept: bit-exact models updated; the hold/repair rule tested against ships and dust crossing the planet and sun in both buffers; start view and flying-straight timings before/after; emulator team check (no holes, no leftovers).
+
 ### F8 — Combat
-- **Note from F4:** ships nearer than max(2r, 64) are not drawn (projection bound); treat that range as a collision.
-- Laser hit test, enemy energy, dot-cloud explosions, our shields/energy/death, simple tactics, pirate spawning, 2 more ship types. AY sound effects only when ZXpand+ is present.
-- Accept: playable dogfight (team check); harness test of the hit test.
+- **Context (7 Nov):** view 112 + dashboard 32 (`VIEWH`); F6's `DENRG`/`DSHLD` ($AC00/$AC01, 0–255) are the dashboard inputs: F8 owns the values. F5's spawning is a placeholder (`MAXSH` 3, Cobras only): F8 owns spawning and must allow for the station occupying a slot near the planet (F7, `PLSAFE` = 1 then: no pirates attack inside the safe zone, Elite-style). Ship blueprints come from `mkblue.py` (mirror pairs automatic; faces ≤ 14); add **2 ship types** (e.g. Sidewinder, Mamba or Viper; small vertex counts help speed), static blueprints within ARCHITECTURE §3. Workspace: **$B700–$B7FF** plus the 6 spare bytes in each 36-byte ship block.
+- **Laser:** fire key, crosshair at the view centre; hit test against each drawn ship's projected bounding box / near its centre (Elite's "in the crosshairs"); laser drawn as two lines from the bottom corners for one update (ink, cleared by box like everything else).
+- **Damage and death:** ship energy per type; on 0, an explosion: an expanding dot cloud drawn and erased per buffer by box, then the slot freed. Our shields/energy drop when hit; recharge slowly; at 0 we die (game-over screen and restart; F12 handles a proper commander later).
+- **Tactics (simplified Elite TACTICS):** turn toward us (roll/pitch toward the direction vector), fire when aligned and in range, flee when energy low; some ships are traders that ignore us unless hit.
+- **Collision:** ships nearer than max(2r, 64) (not drawable, F4) count as a collision: damage both.
+- **AY sound** only when ZXpand+ is present (detect; otherwise silent).
+- **Speed:** a 2-ship dogfight should stay at ≥ 5 updates/s (ARCHITECTURE §6a); report `STEPF` + combat T for 0–3 attackers.
+- Accept: playable dogfight (team check); harness tests of the hit test, damage, tactics steering (converges on a target), explosion box cleanup in both buffers, spawn rules incl. the safe zone.
 
 ### F9 — Galaxy & text
 - Galaxy 1 seeds and twisting, system data, names from 2-letter tokens, recursive token printer, short-range chart, system data screen.
@@ -484,6 +496,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Target selection on the chart, range check, fuel, jump effect, arrival.
 
 ### F12 — Docking, launch, docked menu
+- **Note from F7 (7 Nov):** `DRAWSHIP` does not draw the station within 2r = 176 units; docking must handle that range (approach checks before it, then the docking sequence).
 - Approach checks, docked loop with menu (market, chart, data, launch), launch tunnel. Accept: M4 loop end to end (team check).
 
 ### F13 — Save/load (optional)
