@@ -35,7 +35,8 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F4b | Ship drawing speed | F4 | +400 (F4 total 1,800) | done (7 Nov), accepted; targets revised (ARCH §6a); team check pending | 1,708 (F4 total; +2 blueprint) | all tests pass, both builds; demo 175K → 130K T, far 136K → 74K, near 159K → 139K; floor analysis and options in Results |
 | F4c | Projection cache per slot | F4b | +100 (F4 total 1,900) | done (7 Nov), accepted; team check pending | 1,832 (F4 total) | all tests pass, both builds; cache 101 bytes (≤ 24 lines), redraw bit-identical; DRAWCACHE ≈ 6K T far, 12K mid, 24K near |
 | X1 | Experiment: line algorithms | F2b, F4 | none (not in the game build) | not started | | off the main path; feeds the F14 decision |
-| F5 | Universe & flight model, stardust | F4 | 900 | **built, over budget: architect decision needed** (7 Nov); code on branch `f5`; team check pending | 1,456 | all tests pass, both builds; 10,000 frames of hard turning: axes \|len−1\| ≤ 1.2%, \|dot\| ≤ 0.9%; re-projection every 1st/2nd/4th update by z via F4c; 2 ships at z 400–1,500: 182K T straight, 227K turning |
+| X2 | Experiment: vertex pipeline | F4c | none (not in the game build) | not started | | shared products, symmetry, log-table projection |
+| F5 | Universe & flight model, stardust | F4 | 1,500 (raised 7 Nov) | done (7 Nov), accepted and merged; team check pending | 1,456 | all tests pass, both builds; 10,000 frames of hard turning: axes \|len−1\| ≤ 1.2%, \|dot\| ≤ 0.9%; re-projection every 1st/2nd/4th update by z via F4c; 2 ships at z 400–1,500: 182K T straight, 227K turning |
 | F6 | Dashboard & scanner | F5 | 650 | not started | | |
 | F7 | Planet, sun, station, safe zone | F5 | 650 | not started | | |
 | F8 | Combat | F6, F7 | 900 | not started | | **M3** |
@@ -45,7 +46,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
 | F14 | Performance & polish | M4 | headroom | not started | | |
-| | **Total code** | | **≈ 8,140** | | | 32K budget 11,000: ≈ 2,860 spare for phase 2 (after M4) |
+| | **Total code** | | **≈ 9,240** | | | 32K budget 11,000: ≈ 1,760 spare. Built so far F0–F5 ≈ 4,600 |
 
 Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 16-bit orientation, inside the 16K map) · **M2** fly among drifting ships · **M3** a playable dogfight · **M4** trade, jump, fight, dock.
 
@@ -262,6 +263,18 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Rules: work only in `exp/` (e.g. `exp/lines.asm` assembled by its own script, and a harness in `exp/`); **do not change `src/` or the game build**. Ink mode only; one INVERT build is enough.
 - Report: per variant — bytes, T per pose (mean/max over the 64), T per pixel by class (shallow / ≈45° / steep / very shallow < 1/8), and pixel exactness. Add the result under Results and a one-line recommendation for F14.
 
+### X2 — Experiment: vertex pipeline (7 Nov)
+- Purpose: measure ways to cut F4b's ≈ 3.1K T per vertex (rotation ≈ 0.85K, perspective ≈ 1.0K, normalising ≈ 0.6K, bookkeeping ≈ 0.6K) and the ≈ 21K fixed cost per ship.
+  - **A. Current** `DRAWSHIP` vertex path (F4c), as the baseline.
+  - **B. Shared products:** per ship, multiply each *distinct* coordinate value by its matrix column once (the Cobra has ≈ 22 distinct values; 18 of 28 vertices share z = −40); each vertex is then 3 three-word additions. Needs an indexed vertex format from `mkblue.py`.
+  - **C. Symmetry only:** a ±x vertex pair shares its y and z products (cheaper format change than B; most Elite ships are left–right symmetric).
+  - **D. Log-table perspective** (as in the later Elites; bbcelite.com "Multiplication and division using logarithms"): log|X| − log Z, one antilog lookup per coordinate; tables built at run time in upper RAM (ask the architect for space). Report the pixel error distribution against exact projection.
+  - **E. Per-ship pre-shift** removing most per-vertex normalising shifts (F4b's estimate ≈ −0.6K per vertex).
+  - Also worth a measurement if time allows: fewer face tests (cached visibility while the ship turns slowly).
+- Data: the 64 F4 demo poses plus random poses at z 146–8,000; Cobra blueprint.
+- Rules: work only in `exp/x2/` with its own build and harness; **do not change `src/` or the game build**; X1 is also using `exp/`, keep to your subfolder.
+- Report: per variant and combination — bytes, T per vertex, T per ship (mean/max by distance band), pixel error (max / 99th percentile vs exact 2.14 pose), back-face decisions vs exact. One-paragraph recommendation for which to adopt (feeds an F4d build task).
+
 ### F5 — Universe & flight model
 - **From F4c (7 Nov):** set `DSCACHE` to the slot's cache (`CACHE0 + n*CACHESZ`) before each `DRAWSHIP`; `DRAWCACHE` Carry = not cached (> 24 lines, only close ships) → re-project. Move `CACHE0`/`CACHESZ`/`CMAXL` from `ship.asm` to `config.asm` while you have it open.
 - **Notes from F4 (6 Nov):** orientation vectors must stay ≤ $4080 per component (s.6 rounding to 65; `XVERT`'s unchecked multiply) — orthonormalising keeps them ≤ $4000; ship positions must fit 16 bits for drawing (24-bit store); use the 6 spare bytes in the 36-byte block, ask before growing it; boxes are one per slot per buffer, all clears before all draws. Workspace allocated: slots + boxes $A800–$A8FF, stardust $A900–$A9FF (ARCHITECTURE §5). Work to the revised frame targets in ARCHITECTURE §6a: re-project near ships every update, mid every 2nd, far every 4th (tune the thresholds), and redraw held ships from F4c's cache with `DRAWCACHE`. Until F4c lands, call `DRAWSHIP` every update.
@@ -273,6 +286,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Accept: harness PNGs with ships at known positions.
 
 ### F7 — Planet, sun, station
+- **Note from F5 (7 Nov):** F5 keeps ships within ±16,383; planet, sun and station need a 24-bit position path in `ROTPL` (≈ +40 bytes, raise with the architect).
 - Circle planet (optional meridian), filled sun, Coriolis blueprint with rotation, safe-zone flag.
 
 ### F8 — Combat
@@ -297,7 +311,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Commander block via ZXpand+ file save or tape.
 
 ### F14 — Performance & polish
-- **Candidates recorded so far (architect, 6 Nov):** F2b's RET-patch on the last x-major byte (≈ +45 bytes, removes 9 of 31 T per pixel); restoring the per-pixel loop for steep x-major lines (≈ +45 bytes) if F4's measurements show 45°-ish edges dominate; mode-specific HSPAN middle store (≈ +15 bytes, F7 may take it for the sun); unrolled `DIV16` (≈ +130 bytes, −200 T). PUSH clearing (ARCHITECTURE §6): (a) `CLRLINES` for full-width clears — 256×128 view ≈ 23,400 T vs 51,554 now, ≈ +40 bytes; (b) `CLRBOX` switching to a full-width PUSH band when a box is ≥ 12 bytes (96 px) wide, the break-even point, which speeds the worst frames (a close ship) by up to 2.2×. Also from F4b (7 Nov): affine projection for far ships (≈ −20K far, +150 bytes); 8-bit-mantissa reciprocal (≈ −0.5K/vertex, ≈ 2 px); cached face visibility (≈ −5K); 128 display lines (+14% CPU). Decide from a whole-frame profile, not in isolation.
+- **Candidates recorded so far (architect, 6 Nov):** F2b's RET-patch on the last x-major byte (≈ +45 bytes, removes 9 of 31 T per pixel); restoring the per-pixel loop for steep x-major lines (≈ +45 bytes) if F4's measurements show 45°-ish edges dominate; mode-specific HSPAN middle store (≈ +15 bytes, F7 may take it for the sun); unrolled `DIV16` (≈ +130 bytes, −200 T). PUSH clearing (ARCHITECTURE §6): (a) `CLRLINES` for full-width clears — 256×128 view ≈ 23,400 T vs 51,554 now, ≈ +40 bytes; (b) `CLRBOX` switching to a full-width PUSH band when a box is ≥ 12 bytes (96 px) wide, the break-even point, which speeds the worst frames (a close ship) by up to 2.2×. From F5 (7 Nov): dust is ≈ 35K T per update straight / 50K turning — inline zoom (≈ +20 bytes, −7K) or `NDUST` 8 (−12K); specialised high-byte rotate for turning (≈ +40 bytes, −3K per ship); run TIDY in `FLIP`'s busy-wait (≈ ½ frame per update otherwise idle); ZXpand+ joystick. Also from F4b (7 Nov): affine projection for far ships (≈ −20K far, +150 bytes); 8-bit-mantissa reciprocal (≈ −0.5K/vertex, ≈ 2 px); cached face visibility (≈ −5K); 128 display lines (+14% CPU). Decide from a whole-frame profile, not in isolation.
 - Profile the frame, spread work across frames, tune spawning, reduce flicker, spend leftover bytes.
 
 ## Decisions
