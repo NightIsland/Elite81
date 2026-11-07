@@ -16,7 +16,11 @@
         IFDEF BUILD_CARD
         OUTPUT  "build/card.p"          ; tools/build.sh: F2 test card build
         ELSE
-        OUTPUT  "build/elite81.p"
+        IFDEF BUILD_DEMO
+        OUTPUT  "build/demo.p"          ; tools/build.sh: M1 demo build
+        ELSE
+        OUTPUT  "build/elite81.p"       ; M2 flight
+        ENDIF
         ENDIF
 
 ;---- system variables from $4009 (saved in the .P) --------------------------
@@ -67,7 +71,11 @@ START:
         IFDEF BUILD_CARD
         jp INIT                 ; F2 test card (test.asm)
         ELSE
+        IFDEF BUILD_DEMO
         jp DEMO                 ; M1: spinning Cobra (demo.asm)
+        ELSE
+        jp FLY                  ; M2: flight (flight.asm)
+        ENDIF
         ENDIF
 MAIN_END:
 
@@ -75,6 +83,7 @@ MAIN_END:
         INCLUDE "maths.asm"
         INCLUDE "gfx.asm"
         INCLUDE "ship.asm"
+        INCLUDE "flight.asm"
         INCLUDE "test.asm"      ; test card - replaced by the game later
         INCLUDE "demo.asm"      ; M1 demo - replaced by the game later
         INCLUDE "blueprints.asm"
@@ -100,3 +109,4 @@ FREE_HI  equ STACKTOP-STACKSIZE ; $7F80
         ASSERT (SCREEN & $FF) == 0 && (SCREEN_B & $FF) == 0
         ASSERT SCREEN_B+NLINES*32 <= SQLO
         ASSERT SQHI+$100 <= RECIP && RECIP+$100 <= SHIPWS && SHIPWS+$100 <= $C000
+        ASSERT SHIPWS+$100 <= FLYWS && FLYWS+$100 <= DUSTWS && DUSTWS+$100 <= $C000
