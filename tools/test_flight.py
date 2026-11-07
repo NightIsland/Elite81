@@ -66,6 +66,8 @@ allow(S['KEYS'], S['KEYS'] + 8)
 allow(S['SHIPWS'], S['SHIPWS'] + 256)
 allow(S['FLYWS'], S['FLYWS'] + 256)
 allow(S['DUSTWS'], S['DUSTWS'] + 256)
+if 'FCACHE0' in S:                                      # F4d face caches
+    allow(S['FCACHE0'], S['FCACHE0'] + 5 * S['CACHESZ'])
 CSZ, C0 = S['CACHESZ'], S['CACHE0']
 allow(C0, C0 + NSLOT * CSZ)
 LOW = (0x4009, 0xC000)

@@ -57,6 +57,7 @@ allow(sym['M32'], sym['M32'] + 3)
 allow(sym['SHIPWS'], sym['SHIPWS'] + 256)
 allow(sym['SHIP'], sym['CB'] + 1)                     # demo variables
 allow(sym['CACHE0'], sym['CACHE0'] + sym['CACHESZ'])  # slot 0 projection cache
+allow(sym['FCACHE0'], sym['FCACHE0'] + sym['FCSZ'])   # slot 0 face cache
 LOW = (0x4009, 0xC000)
 
 def call(label, guard=True, **regs):
@@ -94,6 +95,11 @@ def check(name, ok, info=''):
 # ---- RECIP ------------------------------------------------------------------
 RT = [rd16(sym['RECIP'] + 2 * i) for i in range(128)]
 check('RECIP', RT == [round(2 ** 22 / (M + 0.5)) for M in range(128, 256)])
+_L = [0] + [round(256 * math.log2(i)) for i in range(1, 512)]
+check('LOG tables', all(m.memory[sym['LOGLO'] + i] == _L[i] & 255 and
+                        m.memory[sym['LOGHI'] + i] == _L[i] >> 8 for i in range(1, 512)))
+check('ALOG table', [m.memory[sym['ALOG'] + f] for f in range(256)] ==
+      [int(256 * 2 ** (f / 256)) - 256 for f in range(256)])
 
 # ---- blueprint from memory ----------------------------------------------------
 def blueprint(t):
@@ -109,6 +115,42 @@ def blueprint(t):
     return V, E, F, r, vd, neh, det
 
 SIN = [s8(m.memory[sym['SINTAB'] + i]) for i in range(256)]
+
+# ---- log projection (F4d, X2 D10) ------------------------------------------------
+LOG = [0] + [round(256 * math.log2(i)) for i in range(1, 512)]
+ALOGT = [int(256 * 2 ** (f / 256)) - 256 for f in range(256)]
+def logm(v):
+    """LOGM: 256 log2 v, v shifted below 512 (rounded on the last bit out)."""
+    c = 0
+    if v >= 512:
+        while v >= 512:
+            c += 1; bit = v & 1; v >>= 1
+        if bit:
+            v += 1
+            if v >= 512:
+                v >>= 1; c += 1
+    return LOG[v] + 256 * c
+def logc(q, M, lz):
+    """LOGC: round(16 q / M); offsets >= 256 px by RECIP + PMUL on |q|."""
+    if q < 0:
+        return s16(-logc(s16(-q), M, lz))
+    if q == 0:
+        return 0
+    L = (logm(q) - lz) & 0xFFFF
+    h, f = s8(L >> 8), L & 255
+    if h < 0:
+        return 1 if h == -1 else 0
+    if h > 7:
+        a = q
+        while M >= 256:
+            M, a = M >> 1, a >> 1
+        while M < 128:
+            M, a = 2 * M, (2 * a) & 0xFFFF
+        rh, rl = RT[M - 128] >> 8, RT[M - 128] & 255
+        a = s16(a)
+        return s16((a * rh + 2 * ((a >> 8) * (rl >> 1)) + 0x240) >> 10)
+    v, n = 256 + ALOGT[f], 7 - h
+    return (v >> (n + 1)) + ((v >> n) & 1)
 
 # ---- Python model of DRAWSHIP --------------------------------------------------
 def outc(x, y):
@@ -182,23 +224,20 @@ def model(pos, axes, typ=0):
     if s16(abs(px) if px != -32768 else px) - (pz >> 1) - r98 > 0 or \
        s16(abs(py) if py != -32768 else py) - (pz >> 2) - r98 > 0:
         return out
-    if pz < 128:                                        # pre-normalisation
-        sh, zc = 1, 2 * pz
+    if pz < 128:                                        # pre-normalisation (D10:
+        sh = 1                                          # Zc = 4z >> s' in 256..511)
     else:
         sh, zc = 2, pz
         while zc >= 256:
             zc >>= 1; sh += 1
+    sh -= 1
+    zc = (4 * pz) >> sh
     xc, yc = (px * 64) >> sh, (py * 64) >> sh
     box = [255, 0, 255, 0]
     def proj(rv):
         qx, qy, M = s16(xc + (rv[0] >> sh)), s16(yc + (rv[1] >> sh)), zc + (rv[2] >> (sh + 4))
-        if M >= 256:
-            M, qx, qy = M >> 1, qx >> 1, qy >> 1
-        elif M < 128:
-            M, qx, qy = 2 * M, s16(2 * qx), s16(2 * qy)
-        rh, rl = RT[M - 128] >> 8, RT[M - 128] & 255
-        pm = lambda q: (q * rh + 2 * ((q >> 8) * (rl >> 1)) + 0x240) >> 10   # PMUL
-        ox, oy = pm(qx), pm(qy)
+        lz = logm(M) - 1024
+        ox, oy = logc(qx, M, lz), logc(qy, M, lz)
         sx, sy = s16(CENX + ox), s16(CENY - oy)
         cx = sx if 0 <= sx <= 255 else (0 if sx < 0 else 255)
         cy = sy if 0 <= sy < VH else (0 if sy < 0 else VH - 1)
@@ -278,6 +317,7 @@ V, E, F, RAD, VD, NEH, DET = blueprint(a.type)
 stats = {'proj': 0.0, 'pipe': 0.0, 'cull_bad': 0, 'cull_n': 0, 'clipped': 0, 'dots': 0,
          'none': 0, 'drawn': 0}
 times = []
+pipes = []
 
 cstat = {'cached': 0, 'full': 0, 'full_far': 0, 't': []}
 def check_cache(got, box, want, pos, tag):
@@ -319,8 +359,9 @@ def compare(pos, axes, tag):
                 stats['proj'] = max(stats['proj'], abs(ex - sx), abs(ey - sy))
                 tx, ty, tz = (pos[c] + sum(axes[k][c] / 16384 * V[i][k] for k in range(3))
                               for c in range(3))
-                stats['pipe'] = max(stats['pipe'], abs(CENX + 256 * tx / tz - sx),
-                                    abs(CENY - 256 * ty / tz - sy))
+                pe = max(abs(CENX + 256 * tx / tz - sx), abs(CENY - 256 * ty / tz - sy))
+                stats['pipe'] = max(stats['pipe'], pe)
+                pipes.append(pe)
             else:
                 stats['clipped'] += 1
         for f, (n, d) in enumerate(F):                    # exact back-face test
@@ -347,6 +388,59 @@ for pos in [(0, 0, 113), (0, 0, 114), (0, 0, 7167), (0, 0, 7168), (0, 0, 32767),
             (0, 0, 0), (40000, 0, 500), (0, -40000, 500), (5000, 0, 500), (0, 0, 70000),
             (-32768, 0, 30000), (300, 0, 400), (0, 150, 400), (-250, -100, 300)]:
     compare(pos, axes_from(20, 40), f"edge{pos}")
+
+# ---- exact face reuse (F4d): flight sequences under F5's re-projection schedule
+# Updates of 5 frames: we fly at 25 units/update, the ship along its nose at
+# 12; rolling = 0.117 rad/update (F5's full roll), hard turn = roll + 0.059
+# pitch.  Re-projected every 1 / 2 / 4 updates at z < 512 / 1,536 / beyond
+# (2 while turning).  Each re-projection: DRAWSHIP with the slot's face cache
+# (must be bit-exact) and, for the saving, the same call with the cache
+# invalidated.
+def rotm(axis, a):
+    c, s_ = math.cos(a), math.sin(a)
+    if axis == 'z':
+        return [[c, -s_, 0], [s_, c, 0], [0, 0, 1]]
+    return [[1, 0, 0], [0, c, -s_], [0, s_, c]]
+def mv(R, v):
+    return [sum(R[i][k] * v[k] for k in range(3)) for i in range(3)]
+FC = sym['FCACHE0']
+freuse = {}
+for scen, roll, pitch in (('straight', 0, 0), ('rolling', 0.117, 0), ('hard turn', 0.117, 0.059)):
+    hits = n = 0; saved = 0; tsum = 0; tfsum = 0
+    for start in range(12):
+        z0 = math.exp(rnd.uniform(math.log(400), math.log(3000)))
+        P = [rnd.uniform(-0.3, 0.3) * z0, rnd.uniform(-0.15, 0.15) * z0, z0]
+        A = [[c / 16384 for c in ax] for ax in rand_axes()]       # side, roof, nose
+        m.set_memory_block(FC, bytes(sym['FCSZ']))                # new slot
+        for upd in range(16):
+            P = [P[i] + 12 * A[2][i] for i in range(3)]
+            P[2] -= 25
+            for axis, ang in (('z', roll), ('x', pitch)):
+                if ang:
+                    R = rotm(axis, ang)
+                    P, A = mv(R, P), [mv(R, a) for a in A]
+            if P[2] < 200:
+                break
+            every = 1 if P[2] < 512 else 2 if P[2] < 1536 else (2 if roll or pitch else 4)
+            if upd % every:
+                continue
+            pos = tuple(int(round(c)) for c in P)
+            axes = [tuple(int(round(c * 16384)) for c in a) for a in A]
+            saved_fc = mem(FC, FC + sym['FCSZ'])
+            t, got, box = run_ship(pos, axes)
+            want = model(pos, axes)
+            check('reuse pixels', got == to_screen(want['pix']), f"{scen} {start}/{upd}")
+            check('reuse box', box == want['box'], f"{scen} {start}/{upd}")
+            after = mem(FC, FC + sym['FCSZ'])
+            m.set_memory_block(FC, saved_fc[:0] + bytes([0, 0]) + saved_fc[2:])
+            tf, got2, _ = run_ship(pos, axes)
+            check('full pixels', got2 == got, f"{scen} {start}/{upd}")
+            m.set_memory_block(FC, after)
+            if want['vis'] is not None:
+                n += 1; tsum += t; tfsum += tf
+                if after == saved_fc and tf - t > 5000:
+                    hits += 1; saved += tf - t
+    freuse[scen] = (hits, n, saved, tsum, tfsum)
 
 # ---- EOR: DRAWSHIP then DRAWCACHE in EOR mode leaves the buffer blank ---------
 m.memory[sym['DRAWBUF']] = sym['SCREEN'] >> 8
@@ -409,7 +503,9 @@ for i in range(64):
 print(f"cases: {stats['drawn']} drawn, {stats['dots']} dots, {stats['none']} not drawn; "
       f"{stats['clipped']} off-screen vertices")
 print(f"projection error (vs exact for the s.6 matrix): max {stats['proj']:.3f} px")
-print(f"whole pipeline error (vs exact 2.14 axes):      max {stats['pipe']:.3f} px")
+pipes.sort()
+print(f"whole pipeline error (vs exact 2.14 axes):      max {stats['pipe']:.3f} px, "
+      f"p99 {pipes[int(0.99 * len(pipes))]:.3f} ({len(pipes)} on-screen vertices)")
 print(f"cache: {cstat['cached']} redrawn bit-identical, {cstat['full']} over {sym['CMAXL']} lines "
       f"({cstat['full_far']} of them at z >= 384); EOR redraw erased {eor_ok} drawings")
 for lo, hi in ((114, 384), (384, 1000), (1000, 7168)):
@@ -417,6 +513,10 @@ for lo, hi in ((114, 384), (384, 1000), (1000, 7168)):
     if c:
         print(f"  DRAWCACHE z {lo:5}-{hi:5}: {sum(t for t, n in c) // len(c):6} T mean, "
               f"{max(t for t, n in c):6} max, {sum(n for t, n in c) / len(c):4.1f} lines")
+for scen, (hits, n, saved, tsum, tfsum) in freuse.items():
+    print(f"face reuse, {scen:9}: {hits} of {n} re-projections ({100 * hits / max(n, 1):.0f}%), "
+          f"{saved // max(hits, 1)} T saved per hit; mean DRAWSHIP {tsum // max(n, 1)} T "
+          f"(every face tested: {tfsum // max(n, 1)} T)")
 print(f"back faces: {stats['cull_bad']} of {stats['cull_n']} decisions wrong beyond 3% edge-on")
 dist = sorted(times)
 def band(lo, hi):

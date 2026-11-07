@@ -19,7 +19,7 @@ import gen
 def blueprint(name, verts, edges, faces, visdist, detail_verts, detail):
     r = math.ceil(max(math.sqrt(sum(c * c for c in v)) for v in verts))
     assert all(abs(c) <= 62 for v in verts for c in v), name
-    assert len(verts) <= 32 and len(faces) <= 16 and len(edges) <= 47 and r <= 127
+    assert len(verts) <= 32 and len(faces) <= 14 and len(edges) <= 47 and r <= 127
     hull = [e for e in edges if not {e[0], e[1]} & detail_verts]
     edges = hull + [e for e in edges if {e[0], e[1]} & detail_verts]
     out = [f"{name}:", f"        db {len(verts)},{len(edges)},{len(faces)},{r},{visdist},"

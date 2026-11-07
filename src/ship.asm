@@ -25,7 +25,8 @@
 ; Accuracy: projected vertices within 1.25 px of exact for this matrix.
 ;
 ; Entry points (none touch IX, IY or AF'; MKRECIP uses the alternate set)
-;   MKRECIP   build RECIP; DSCACHE = CACHE0 (call once at start).
+;   MKRECIP   build RECIP and the log tables (MKLOG); DSCACHE = CACHE0
+;             (call once at start, ~0.6 s).
 ;             Clobbers all
 ;   DRAWSHIP  HL = ship block, DE = 4-byte box: draw the ship into DRAWBUF in
 ;             the current GMODE and write the area drawn to (DE) as
@@ -69,12 +70,68 @@ RVY     equ RVX+2
 RVZ     equ RVX+4
 WW      equ SHIPWS+$F3          ; camera->ship in ship axes, 3 words
 DSCACHE equ SHIPWS+$F9          ; cache DRAWSHIP fills (see header)
+LQV     equ SHIPWS+$FB          ; PROJ: |q| and M for the exact path
+LMV     equ SHIPWS+$FD
+FCHG    equ LMV                 ; faces: a re-tested face changed side
+FE      equ SHIPWS+$FF          ; faces: e
+
+; Face cache (exact face reuse, F4d), one per slot at DSCACHE + FOFF, so F5's
+; slot stride (CACHESZ) carries over: +0 blueprint (2), +2 NE (1), +3 e (1),
+; +4 W xor $80 (3), +7 per face (14): side (bit 7) and slack |n.W + d>>e|
+; in 64ths (capped 127), +21 NEED and EDL (80).  If blueprint, NE and e match,
+; a face whose slack exceeds 60 (|dWx|+|dWy|+|dWz|) keeps its side (exact);
+; the rest are re-tested.  If none changes side, NEED and the edge list are
+; reused; otherwise the cache is marked stale and the next
+; re-projection tests every face and refreshes it.
+FCACHE0 equ $B300               ; provisional (pool, ARCHITECTURE §6b)
+FOFF    equ FCACHE0-CACHE0
+FCSZ    equ 7+14+32+48
+        ASSERT FCSZ <= CACHESZ && EDL == NEED+32 && FCACHE0+5*CACHESZ <= $B500
+
+; log projection tables (built by MKRECIP; ARCHITECTURE §5): 256 log2(i)
+; for i = 1..511 as fraction / octave bytes, and floor(256 2^(f/256)) - 256
+LOGN    equ 2                   ; log table pages (i < LOGN*256)
+LOGLO   equ $AE00
+LOGHI   equ LOGLO+LOGN*256      ; $B000
+ALOG    equ $B200
 
 ; Projection cache (CACHESZ bytes, one per slot from CACHE0; config.asm):
 ;   +0 box (4), +4 NL lines ($FF = more than CMAXL: not cached),
 ;   +5 NL x (x0,y0,x1,y1) bytes: every line drawn, after clipping
         ASSERT (SHIPWS & $FF) == 0
 
+        MACRO LOGM              ; HL = 256 log2 HL (HL > 0).  Clobbers A, BC, DE
+        ld bc,0                 ; C = shifts, B collects the bit shifted out
+        ld a,h
+        cp LOGN
+        jr c,.lk
+.s:     inc c                   ; shift q below LOGN*256, rounded
+        srl h
+        rr l
+        rl b
+        ld a,h
+        cp LOGN
+        jr nc,.s
+        rr b
+        jr nc,.lk
+        inc hl
+        ld a,h
+        cp LOGN
+        jr c,.lk
+        srl h                   ; rounded up to LOGN*256: one more shift
+        rr l
+        inc c
+.lk:    ld a,h                  ; DE = 256 log2 |q| (table LOGLO/LOGHI)
+        add a,LOGLO>>8
+        ld h,a
+        ld e,(hl)
+        add a,LOGN
+        ld h,a
+        ld a,(hl)
+        add a,c
+        ld d,a
+        ex de,hl
+        ENDM
         MACRO QMI               ; HL = B*C, quarter squares, exact while
                                 ; |B +- C| <= 127.  Clobbers A, C, DE
         ld a,b
@@ -94,30 +151,6 @@ DSCACHE equ SHIPWS+$F9          ; cache DRAWSHIP fills (see header)
         sbc a,(hl)
         ld h,a
         ld l,c
-        ENDM
-        MACRO WCOL col           ; WW[c] = sum_r M[r][col] * Ps[r] (MULS: full range)
-        ld a,(XVERT+1+col*MQS)
-        ld b,a
-        ld a,(RVX)
-        ld c,a
-        call MULS
-        push hl
-        ld a,(XVERT+1+RS+col*MQS)
-        ld b,a
-        ld a,(RVY)
-        ld c,a
-        call MULS
-        push hl
-        ld a,(XVERT+1+2*RS+col*MQS)
-        ld b,a
-        ld a,(RVZ)
-        ld c,a
-        call MULS
-        pop de
-        add hl,de
-        pop de
-        add hl,de
-        ld (WW+2*col),hl
         ENDM
 
 SHIP_START:
@@ -189,7 +222,7 @@ DRAWSHIP:
         add hl,de
         add hl,de
         add hl,de
-        ld (DSF+1),hl           ; faces
+        ld (DSF.fp+1),hl        ; faces
         ld a,c
         ld (DSNF+1),a
         ld hl,(BP)              ; tests: B = r, C = r + r/8
@@ -243,8 +276,25 @@ DRAWSHIP:
         rr l
         inc c
         jr .r1
-.zc:    ld (PROJ.zc+1),hl       ; SMC Zc
-        ld a,c                  ; SMC shift entries: >> s for x, y; s+4 for z
+.zc:    ld hl,(PW+4)            ; log projection: M one bit finer,
+        dec c                   ; Zc = (z*4) >> s' in 256..511, s' = s - 1
+        jr nz,.z1
+        add hl,hl               ; s' = 0: 4z
+        add hl,hl
+        jr .z3
+.z1:    ld a,c
+        dec a
+        jr nz,.z2
+        add hl,hl               ; s' = 1: 2z
+        jr .z3
+.z2:    cp 1                    ; s' >= 2: z >> (s' - 2)
+        jr z,.z3
+        srl h
+        rr l
+        dec a
+        jr .z2
+.z3:    ld (PROJ.zc+1),hl       ; SMC Zc
+        ld a,c                  ; SMC shift entries: >> s' for x, y; s'+4 for z
         add a,a
         add a,a
         ld e,a
@@ -338,9 +388,49 @@ DSHIP:  ld hl,0                 ; SMC ship -> matrix M[r][c] = axis_c[r]
         ld a,127
         call FIT
         push bc
-        WCOL 0
-        WCOL 1
-        WCOL 2
+        ld hl,XVERT+1           ; W[c] = sum_r M[r][c] Ps[r] (MULS)
+        ld de,WW
+.wc:    push de
+        exx
+        ld hl,0                 ; HL' = sum
+        exx
+        ld de,RVX
+.wr:    push hl
+        push de
+        ld b,(hl)
+        ld a,(de)
+        ld c,a
+        call MULS
+        push hl
+        exx
+        pop de
+        add hl,de
+        exx
+        pop de
+        pop hl
+        inc de
+        inc de
+        ld bc,RS
+        add hl,bc
+        ld a,e
+        cp (RVX+6)&255
+        jr nz,.wr
+        ld bc,MQS-3*RS
+        add hl,bc
+        exx
+        push hl
+        exx
+        pop bc
+        pop de
+        ex de,hl
+        ld (hl),c
+        inc hl
+        ld (hl),b
+        inc hl
+        ex de,hl
+        ld a,e
+        cp (WW+6)&255
+        jr nz,.wc
         ld hl,WW
         ld a,67
         call FIT
@@ -353,6 +443,7 @@ DSHIP:  ld hl,0                 ; SMC ship -> matrix M[r][c] = axis_c[r]
         cp 16
         jr c,$+4
         ld a,15
+        ld (FE),a
         ld hl,SHRF
         call SHRSET
         ld (DSNF.sh+1),hl
@@ -362,12 +453,101 @@ DSHIP:  ld hl,0                 ; SMC ship -> matrix M[r][c] = axis_c[r]
         ld (DSNF.wy+1),a
         ld a,(WW+4)
         ld (DSNF.wz+1),a
-DSF:    ld hl,0                 ; SMC faces
+        ld a,DSNF.cf-DSNF.md-2  ; faces: full test unless the cache allows
+        ld b,DSNF.fs-DSNF.m2-2
+        ld hl,(DSCACHE)         ; face reuse: same blueprint, NE and e?
+        ld de,FOFF
+        add hl,de
+        ld de,(BP)
+        ld c,a
+        ld a,(hl)
+        cp e
+        jp nz,.mode
+        inc hl
+        ld a,(hl)
+        cp d
+        jp nz,.mode
+        inc hl
+        ld a,(DSNE1+1)
+        cp (hl)
+        jp nz,.mode
+        inc hl
+        ld a,(FE)
+        cp (hl)
+        jp nz,.mode
+        ld de,0                 ; DE = sum |dW|
+        push bc
+        ld bc,WW
+.dw:    inc hl
+        ld a,(bc)
+        xor $80
+        sub (hl)
+        jr nc,$+4
+        neg
+        add a,e
+        ld e,a
+        jr nc,$+3
+        inc d
+        inc c
+        inc c
+        ld a,c
+        cp (WW+6)&255
+        jr nz,.dw
+        pop bc
+        ex de,hl                ; bound = 60 sum; B6 = bound >> 6
+        add hl,hl
+        add hl,hl
+        ld d,h
+        ld e,l
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        or a
+        sbc hl,de
+        add hl,hl
+        add hl,hl               ; H = bound >> 6
+        ld a,h
+        cp 127
+        jp nc,.mode             ; nothing could be kept
+        ld (DSNF.b6+1),a
+        xor a
+        ld (FCHG),a
+        ld c,DSNF.rf-DSNF.md-2  ; reuse mode
+        ld b,DSNF.rs-DSNF.m2-2
+.mode:  ld a,c
+        ld (DSNF.md+1),a
+        ld a,b
+        ld (DSNF.m2+1),a
+DSF:    exx                     ; HL' -> this slot's face bytes
+        ld hl,(DSCACHE)
+        ld de,FOFF+7
+        add hl,de
+        exx
+.fp:    ld hl,0                 ; SMC faces
         ld de,VIS
 DSNF:   ld b,0                  ; SMC NF
 .f:     push bc
         push de
-        ld b,(hl)
+.md:    jr .cf                  ; SMC: .cf (test) or .rf (reuse)
+.rf:    exx                     ; slack (64ths) > bound: same side as cached
+        ld a,(hl)
+        exx
+        and $7F
+.b6:    cp 0                    ; SMC bound >> 6
+        jr z,.cf
+        jr c,.cf
+        ld de,5
+        add hl,de
+        push hl
+        exx
+        ld a,(hl)
+        inc hl
+        exx
+        rlca
+        and 1
+        jp .st
+.cf:    ld b,(hl)
         inc hl
         push hl
 .wx:    ld c,0                  ; SMC W[0]
@@ -399,16 +579,84 @@ DSNF:   ld b,0                  ; SMC NF
         inc hl
 .sh:    call 0                  ; SMC: DE = d >> e
         ex (sp),hl              ; HL = sum, stack = next face
-        add hl,de
+        add hl,de               ; S
         ld a,h
         rlca
         and 1
-        pop hl
+        ld c,a                  ; C = visible (S < 0)
+        bit 7,h                 ; A = min(|S| >> 6, 127)
+        jr z,.ps
+        xor a
+        sub l
+        ld l,a
+        sbc a,a
+        sub h
+        ld h,a
+.ps:    ld a,h
+        cp 32
+        ld a,127
+        jr nc,.m2
+        ld a,l
+        rlca
+        rlca
+        and 3
+        ld l,a
+        ld a,h
+        add a,a
+        add a,a
+        or l
+.m2:    jr .fs                  ; SMC: .fs (store) or .rs (compare)
+.fs:    ld b,a                  ; full test: keep side and slack
+        ld a,c
+        rrca
+        or b
+        exx
+        ld (hl),a
+        inc hl
+        exx
+        ld a,c
+        jr .st
+.rs:    exx                     ; re-tested: did it change side?
+        ld a,(hl)
+        inc hl
+        exx
+        rlca
+        and 1
+        cp c
+        jr z,.st
+        ld (FCHG),a             ; A = 1 or 0 vs C: store nonzero below
+        ld a,1
+        ld (FCHG),a
+        ld a,c
+.st:    pop hl
         pop de
         ld (de),a
         inc de
         pop bc
-        djnz .f
+        dec b
+        jp nz,.f
+        ld a,(DSNF.md+1)
+        cp DSNF.rf-DSNF.md-2
+        jr nz,DSFULL
+        ld a,(FCHG)
+        or a
+        jr nz,.redo
+        ld hl,(DSCACHE)         ; nothing changed side: NEED, EDL back
+        ld de,FOFF+21
+        add hl,de
+        ld de,NEED
+        ld bc,80
+        ldir
+        jp DSVL
+.redo:  ld hl,(DSCACHE)         ; a face changed side: VIS is right, but
+        ld de,FOFF              ; the cache is stale (full test next time)
+        add hl,de
+        inc hl
+        xor a
+        ld (hl),a               ; blueprint hi 0: never a match
+        jr DSEP
+DSFULL: ld a,1                  ; store the face cache after the edge pass
+DSEP:   ld (DSST+1),a           ; (A = 0 from .redo: no store)
         ld hl,NEED              ; NEED: vertices of edges with a visible face
         ld b,32
 .c:     ld (hl),0
@@ -459,7 +707,39 @@ DSNE1:  ld b,0                  ; SMC NE (or NEH)
         djnz .e
         ld hl,(.l+1)
         ld (hl),$FF
-        ld de,NEED              ; rotate and project the marked vertices
+DSST:   ld a,0                  ; SMC: store?
+        or a
+        jr z,DSVL
+        ld hl,(DSCACHE)         ; face cache: key, W, slack, NEED + EDL
+        ld de,FOFF
+        add hl,de
+        ld de,(BP)
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc hl
+        ld a,(DSNE1+1)
+        ld (hl),a
+        inc hl
+        ld a,(FE)
+        ld (hl),a
+        ld de,WW
+.sw:    inc hl
+        ld a,(de)
+        xor $80
+        ld (hl),a
+        inc e
+        inc e
+        ld a,e
+        cp (WW+6)&255
+        jr nz,.sw
+        ld de,15                ; face bytes already stored: +21
+        add hl,de
+        ex de,hl
+        ld hl,NEED
+        ld bc,80
+        ldir
+DSVL:   ld de,NEED              ; rotate and project the marked vertices
 DSV:    ld hl,0                 ; SMC vertices
 .nv:    ld b,0                  ; SMC NV
 .v:     ld a,(de)
@@ -779,8 +1059,10 @@ MQS     equ (RS-8)/3            ; one MULQ
 ;---- PROJ: RVX..RVZ -> DE = screen x, HL = screen y (16-bit) -----------
 ; Pre-normalised per ship (DRAWSHIP patches Xc, Yc, Zc and the shifts):
 ;   qx = Xc + (RVX >> s), qy = Yc + (RVY >> s), M = Zc + (RVZ >> (s+4))
-; M is 64..383 (z within z_ship +- r, z_ship >= 2r); one shift brings it to
-; 128..255 with qx, qy.  Then offset = q * RECIP[M] / 2^18 = 256 * X / Z.
+; Zc is 256..511 (s' = s - 1), so M is 128..767 (z within z_ship +- r,
+; z_ship >= 2r).  offset = 16 q / M = 256 * X / Z by logarithms (LOGC):
+; antilog(log|q| - log M + 4), exactly rounded from the 8.8 logs; offsets
+; >= 256 px (off screen) take RECIP + PMUL so that clipping keeps precision.
 PROJ:   ld de,(RVY)
 .shy:   call 0                  ; SMC DE >>= s
 .yc:    ld hl,0                 ; SMC Yc
@@ -794,47 +1076,104 @@ PROJ:   ld de,(RVY)
         ld de,(RVZ)
 .shz:   call 0                  ; SMC DE >>= s+4
 .zc:    ld hl,0                 ; SMC Zc
-        add hl,de               ; M
-        pop de                  ; qx
-        pop bc                  ; qy
-        ld a,h
+        add hl,de               ; M (128..767)
+        ld (LMV),hl
+        call LOG16              ; HL = 256 log2 M
+        ld de,-1024
+        add hl,de
+        ld (LOGP.lz+1),hl       ; SMC 256 (log2 M - 4)
+        pop hl                  ; qx
+        call LOGC
+        ld de,CENX
+        add hl,de
+        ex (sp),hl              ; stack = x, HL = qy
+        call LOGC
+        ex de,hl
+        ld hl,CENY
+        or a
+        sbc hl,de
+        pop de
+        ret
+
+LOG16:  LOGM
+        ret
+
+; LOGC: HL = q (signed) -> HL = round(16 q / M), M as patched into .lz by
+; PBACK.  |q| >= 256 is shifted to 8 bits (rounded) and the shift count
+; added to the log; offset >= 256 (off screen) is shifted up as needed.
+; Clobbers A, BC, DE
+LOGC:   bit 7,h
+        jr z,LOGP
+        xor a
+        sub l
+        ld l,a
+        sbc a,a
+        sub h
+        ld h,a
+        call LOGP
+        xor a
+        sub l
+        ld l,a
+        sbc a,a
+        sub h
+        ld h,a
+        ret
+LOGP:   ld a,h
+        or l
+        ret z                   ; q = 0
+        ld (LQV),hl
+        call LOG16
+.lz:    ld de,0                 ; SMC 256 (log2 M - 4)
+        or a
+        sbc hl,de               ; H = octave, L = fraction of log2(16q/M)
+        bit 7,h
+        jr nz,.sm
+        ld a,7
+        sub h                   ; n = 7 - octave
+        jr c,.up
+        ld b,a
+        ld e,l
+        ld d,ALOG>>8
+        ld a,(de)               ; T = floor(256 * 2^(L/256)) - 256
+        scf                     ; (256 + T) >> (n+1), rounded: exact
+        rra                     ; rounding of 2^(octave + L/256)
+        inc b
+        jr .rn
+.rs:    srl a
+.rn:    djnz .rs
+        adc a,0
+        ld l,a
+        ld h,0
+        ret
+.up:                            ; offset >= 256 (off screen): exact path,
+        ld hl,(LMV)             ; as F4c, so that clipping keeps its precision:
+        ld de,(LQV)             ; M to 128..255 with |q|, |q| RECIP[M] / 2^18
+.n:     ld a,h
         or a
         jr z,.lo
-        srl h                   ; M >= 256
+        srl h
         rr l
-        sra d
+        srl d
         rr e
-        sra b
-        rr c
-        jr .m
+        jr .n
 .lo:    bit 7,l
         jr nz,.m
-        add hl,hl               ; M < 128
+        add hl,hl
         sla e
         rl d
-        sla c
-        rl b
-.m:     push bc
-        ld a,l                  ; BC = RECIP[M]
+        jr .lo
+.m:     ld a,l
         add a,a
         ld l,a
         ld h,RECIP>>8
         ld c,(hl)
         inc l
         ld b,(hl)
-        push bc
-        call PMUL
-        ld de,CENX
-        add hl,de
-        pop bc                  ; RECIP[M]
-        ex (sp),hl              ; stack = x, HL = qy
-        ex de,hl
-        call PMUL
-        ex de,hl
-        ld hl,CENY
-        or a
-        sbc hl,de
-        pop de
+        jp PMUL
+.sm:    inc h                   ; offset < 1: 1 if >= 1/2
+        ld hl,0
+        ret nz
+        inc l
         ret
 
 ; SHRCH: DE >>= n (arithmetic), n = 0..13: call SHREND - 4n
@@ -1002,6 +1341,11 @@ PMUL:   push bc
 
 ;---- MKRECIP: RECIP[2(M-128)] = round(2^22 / (M+1/2)) = (2^23+M) div (2M+1)
 MKRECIP:
+        ld hl,FCACHE0           ; face caches: blueprint 0 = never matches
+        ld de,FCACHE0+1
+        ld bc,5*CACHESZ-1
+        ld (hl),b               ; B = 1: blueprint $0101 never matches
+        ldir
         ld hl,CACHE0
         ld (DSCACHE),hl
         ld de,RECIP
@@ -1045,7 +1389,137 @@ MKRECIP:
         ex de,hl
         inc a
         jr nz,.m
+        jp MKLOG
+
+; MKLOG (MKRECIP falls into it): LOGLO/LOGHI[i] = round(256 log2 i), i =
+; 1..511, and ALOG[f] = floor(256 2^(f/256)) - 256, from e(k) = 256 2^(k/512)
+; in 9.23 fixed point: e(k+1) = e(k) + e(k) (2^(1/512) - 1), the product by
+; Horner over the 11 set bits of 2^(1/512) - 1 to 32 bits.  ALOG[g] = e(2g);
+; LOG[i] = 2048 + g for e(2g-1) <= i < e(2g+1); lower octaves LOG[2i] - 256.
+; Exact: e(k) comes no nearer an integer than 6.2e-4, the recurrence's error
+; stays below 1e-4 (tools/test_ship.py checks every entry).
+MKLOG:  ld hl,0
+        ld (EV),hl
+        ld h,$80                ; e(0) = 256 << 23
+        ld (EV+2),hl
+        ld bc,LOGLO+256         ; -> LOG[i], i = 256
+        xor a                   ; g
+.g:     push af
+        ld hl,(EV+2)            ; ALOG[g] = (e >> 23) - 256
+        add hl,hl
+        ld l,a
+        ld a,h
+        ld h,ALOG>>8
+        ld (hl),a
+        push bc
+        call ESTEP              ; e(2g+1)
+        pop bc
+        ld hl,(EV+2)            ; HL = ceil(e >> 16)
+        ld de,(EV)
+        ld a,d
+        or e
+        jr z,.i
+        inc hl
+.i:     ld a,b                  ; while i << 7 < HL (i < e): LOG[i] = 2048+g
+        sub LOGLO>>8
+        cp LOGN
+        jr nc,.n
+        ld d,a
+        ld e,c
+        ex de,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ex de,hl
+        or a
+        sbc hl,de
+        jr c,.n
+        jr z,.n
+        add hl,de
+        pop af
+        push af
+        ld (bc),a
+        inc b
+        inc b
+        ld a,8
+        ld (bc),a
+        dec b
+        dec b
+        inc bc
+        jr .i
+.n:     push bc
+        call ESTEP              ; e(2g+2)
+        pop bc
+        pop af
+        inc a
+        jr nz,.g
+        ld c,255                ; LOG[i] = LOG[2i] - 256, i = 255..1
+.d:     ld l,c
+        ld h,0
+        add hl,hl
+        ld de,LOGLO
+        add hl,de
+        ld a,(hl)
+        ld e,c
+        ld (de),a
+        inc h
+        inc h
+        ld a,(hl)
+        dec a
+        inc d
+        inc d
+        ld (de),a
+        dec c
+        jr nz,.d
         ret
+; ESTEP: e += e (2^(1/512) - 1) (33-bit intermediate sums).  Clobbers all
+ESTEP:  ld hl,0
+        ld d,h
+        ld e,l                  ; x = 0 (HL:DE)
+        exx
+        ld hl,EGAP
+        ld b,11
+.t:     ld c,(hl)
+        inc hl
+        exx
+        ex de,hl                ; x = (x + e) >> gap
+        ld bc,(EV)
+        add hl,bc
+        ex de,hl
+        ld bc,(EV+2)
+        adc hl,bc
+        rr h                    ; bit 32 back in
+        rr l
+        rr d
+        rr e
+        exx
+        dec c
+        jr z,.e
+.s:     exx
+        srl h
+        rr l
+        rr d
+        rr e
+        exx
+        dec c
+        jr nz,.s
+.e:     djnz .t
+        exx
+        ex de,hl                ; e += x
+        ld bc,(EV)
+        add hl,bc
+        ld (EV),hl
+        ex de,hl
+        ld bc,(EV+2)
+        adc hl,bc
+        ld (EV+2),hl
+        ret
+EGAP    db 2,1,2,1,5,3,1,4,1,2,10   ; Horner shifts, innermost first
+EV      equ LQV                 ; e (4 bytes; LQV, LMV are free at start)
 
 ;---- FLIP -------------------------------------------------------------------
 FLIP:   ld a,(DRAWBUF)
