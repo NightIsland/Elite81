@@ -18,7 +18,9 @@ Load `build/elite81.p` in an emulator set to **32K RAM with WRX hi-res enabled**
 (real hardware: WRX-capable 32K RAM such as ZXpand+). It autoruns.
 
 `build/elite81.p` is M2 flight: O/P roll, Q/A dive/climb, SPACE/Z faster/
-slower; up to three Cobras drift about, stardust streams past.
+slower; up to three Cobras drift about, stardust streams past.  The bottom
+32 lines are the F6 dashboard: SH/EN/SP bars, scanner with a blip per ship,
+RL/DC markers, compass (pointing at slot 0's ship until F7 adds the planet).
 `build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between
 z = 146 and 654, double buffered (screens at $8000/$9200).
 `build/card.p` is the F2 test card, now at $8000: view frame, a 32-spoke
@@ -32,3 +34,4 @@ spinning (EOR).
     python3 tools/test_gfx.py --png build/gfxcard.png   # F2 graphics (add --rom zx81.rom for real glyphs)
     python3 tools/test_ship.py --png build/ship_seq.png # F4 ship pipeline vs Python (~10 min; -n 200 is quicker)
     python3 tools/test_flight.py --png build/flight.png # F5 flight model, dust, schedule (~1 min)
+    python3 tools/test_dash.py --png build/dash.png     # F6 dashboard and scanner (~1 min)

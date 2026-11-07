@@ -5,8 +5,9 @@
 ; ---- display ----------------------------------------------------------------
 NLINES   equ 144                        ; WRX lines shown (do not change lightly:
                                         ; memory map and timing depend on it)
-VIEWH    equ 128                        ; space-view height: lines are clipped
-                                        ; to x 0-255, y 0-VIEWH-1 (F6 may change)
+VIEWH    equ 112                        ; space-view height: lines are clipped
+                                        ; to x 0-255, y 0-VIEWH-1; the dashboard
+                                        ; is lines VIEWH..NLINES-1 (F6)
 SCREEN   equ $8000                      ; WRX buffer A ($8000-$91FF)
 SCREEN_B equ SCREEN+NLINES*32           ; WRX buffer B ($9200-$A3FF)
 
@@ -41,6 +42,9 @@ CACHESZ  equ 5+4*CMAXL                  ; 101: box, count, lines
 ; ---- universe (F5) ----------------------------------------------------------
 FLYWS    equ $A800                      ; ship slots, boxes, flight variables
 DUSTWS   equ $A900                      ; stardust, spawn template
+
+; ---- dashboard (F6) ----------------------------------------------------------
+DASHWS   equ $AC00                      ; inputs, per-buffer last-drawn state
 
 ; ---- ROM and system variables ----------------------------------------------
 SV_MARGIN equ $4028

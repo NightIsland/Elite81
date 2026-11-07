@@ -49,6 +49,11 @@ MIDZ    equ 1536                ; every 2nd below this, else every 4th
                                 ; (every 2nd while turning)
 SPMAX   equ 40                  ; our top speed (10 units per frame)
 YLIM    equ CENY/2              ; dust y limit, high byte (1/128 px)
+        IF 2*YLIM >= 64           ; new dust: y high byte in a power-of-two
+YMSK    equ 63                  ; band within +-YLIM (RNDV masks): all of
+        ELSE                    ; the view at VIEWH 128, the middle
+YMSK    equ 31                  ; +-32 lines at 64 <= VIEWH < 128
+        ENDIF
 DSZ     equ 10                  ; dust: x, y, w words, then old x,y in A, B
 
 SLOTS   equ FLYWS
@@ -97,6 +102,7 @@ FLY:    di
         ld a,NLINES
         call CLRLINES
         call FLINIT
+        call DINIT              ; F6 dashboard
         ld a,r
         ld (USEED),a
         call DISPON
@@ -113,6 +119,7 @@ FLY:    di
         ld a,7
 .f:     ld (UFR),a
         call STEPF
+        call DASH               ; F6
         call FLIP
         jr .lp
 
@@ -955,7 +962,7 @@ RNDV:   ld a,(bc)
         ld l,a
         jr RNDV
 SPTAB   db $0F,-8,1, $07,-4,1, $0F,$10,1, 0     ; ship: x, y, z
-SNTAB   db $7F,-$40,0, 2*YLIM-1,-YLIM,0, $1F,4,0, 0 ; dust: x, y, w
+SNTAB   db $7F,-$40,0, YMSK,-(YMSK+1)/2,0, $1F,4,0, 0 ; dust: x, y, w
 
 ; STARNEW: scatter the dust particle at HL (keeps its old positions)
 STARNEW:
