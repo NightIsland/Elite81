@@ -93,15 +93,15 @@ check('RECIP', RT == [round(2 ** 22 / (M + 0.5)) for M in range(128, 256)])
 # ---- blueprint from memory ----------------------------------------------------
 def blueprint(t):
     bp = rd16(sym['BLUETAB'] + 2 * t)
-    nv, ne, nf, r, vd = (m.memory[bp + i] for i in range(5))
-    p = bp + 5
+    nv, ne, nf, r, vd, neh, det = (m.memory[bp + i] for i in range(7))
+    p = bp + 7
     V = [tuple(s8(m.memory[p + 3 * i + j]) for j in range(3)) for i in range(nv)]
     p += 3 * nv
     E = [tuple(m.memory[p + 4 * i + j] for j in range(4)) for i in range(ne)]
     p += 4 * ne
     F = [(tuple(s8(m.memory[p + 5 * i + j]) for j in range(3)), s16(rd16(p + 5 * i + 3)))
          for i in range(nf)]
-    return V, E, F, r, vd
+    return V, E, F, r, vd, neh, det
 
 SIN = [s8(m.memory[sym['SINTAB'] + i]) for i in range(256)]
 
@@ -164,7 +164,7 @@ def ship_bytes(pos, axes, typ=0):
 
 def model(pos, axes, typ=0):
     """-> dict(none / dot / verts {i: (x, y, oc)}, vis, box, pixels bytearray)"""
-    V, E, F, r, vd = blueprint(typ)
+    V, E, F, r, vd, neh, det = blueprint(typ)
     out = {'box': (255, 0, 255, 0), 'pix': bytearray(SSIZE), 'verts': {}, 'vis': None}
     if any(not -32768 <= p <= 32767 for p in pos):
         return out
@@ -176,18 +176,23 @@ def model(pos, axes, typ=0):
     if s16(abs(px) if px != -32768 else px) - (pz >> 1) - r98 > 0 or \
        s16(abs(py) if py != -32768 else py) - (pz >> 2) - r98 > 0:
         return out
-    SP = [p * 64 for p in pos]
+    if pz < 128:                                        # pre-normalisation
+        sh, zc = 1, 2 * pz
+    else:
+        sh, zc = 2, pz
+        while zc >= 256:
+            zc >>= 1; sh += 1
+    xc, yc = (px * 64) >> sh, (py * 64) >> sh
     box = [255, 0, 255, 0]
     def proj(rv):
-        X, Y, Z = (SP[i] + rv[i] for i in range(3))
-        Z >>= 4
-        if Z >= 65536:
-            X, Y, Z = X >> 8, Y >> 8, Z >> 8
-        while Z >= 256:
-            X, Y, Z = X >> 1, Y >> 1, Z >> 1
-        rh, rl = RT[Z - 128] >> 8, RT[Z - 128] & 255
+        qx, qy, M = s16(xc + (rv[0] >> sh)), s16(yc + (rv[1] >> sh)), zc + (rv[2] >> (sh + 4))
+        if M >= 256:
+            M, qx, qy = M >> 1, qx >> 1, qy >> 1
+        elif M < 128:
+            M, qx, qy = 2 * M, s16(2 * qx), s16(2 * qy)
+        rh, rl = RT[M - 128] >> 8, RT[M - 128] & 255
         pm = lambda q: (q * rh + 2 * ((q >> 8) * (rl >> 1)) + 0x240) >> 10   # PMUL
-        ox, oy = pm(s16(X)), pm(s16(Y))
+        ox, oy = pm(qx), pm(qy)
         sx, sy = s16(CENX + ox), s16(CENY - oy)
         cx = sx if 0 <= sx <= 255 else (0 if sx < 0 else 255)
         cy = sy if 0 <= sy < VH else (0 if sy < 0 else VH - 1)
@@ -204,14 +209,18 @@ def model(pos, axes, typ=0):
         return out
     if pz < max(2 * r, 64):
         return out
+    if pz >= det * 16:                                  # level of detail
+        E = E[:neh]
     M = [[s8(((axes[c][rr] + 128) >> 8) & 255) for c in range(3)] for rr in range(3)]
-    W = [sum(M[rr][c] * pos[rr] for rr in range(3)) for c in range(3)]
-    k = 0
-    while any(not -128 <= w <= 127 for w in W):
-        W = [w >> 1 for w in W]
-        k += 1
-    k5 = max(k - 5, 0)
-    vis = [(sum(n[i] * W[i] for i in range(3)) + ((2 * d) >> k5)) < 0 for n, d in F]
+    def fit(w, lim):
+        mx, n = max(abs(x) for x in w), 0
+        while mx >> n >= lim:
+            n += 1
+        return [x >> n for x in w], n
+    Ps, k = fit(list(pos), 127)
+    W, j = fit([sum(M[rr][c] * Ps[rr] for rr in range(3)) for c in range(3)], 67)
+    e = min(max(k + j - 6, 0), 13)
+    vis = [(sum(n[i] * W[i] for i in range(3)) + (d >> e)) < 0 for n, d in F]
     need = set()
     for v1, v2, f1, f2 in E:
         if vis[f1] or vis[f2]:
@@ -228,7 +237,7 @@ def model(pos, axes, typ=0):
                 c = clip(A[0], A[1], B[0], B[1])
                 if c:
                     bres(out['pix'], *c)
-    out['vis'], out['box'], out['M'] = vis, tuple(box), M
+    out['vis'], out['box'], out['M'], out['E'] = vis, tuple(box), M, E
     return out
 
 def to_screen(pix):
@@ -257,7 +266,7 @@ def rand_axes():
          [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
     return [tuple(round(R[rr][c] * 16384) for rr in range(3)) for c in range(3)]
 
-V, E, F, RAD, VD = blueprint(0)
+V, E, F, RAD, VD, NEH, DET = blueprint(0)
 stats = {'proj': 0.0, 'pipe': 0.0, 'cull_bad': 0, 'cull_n': 0, 'clipped': 0, 'dots': 0,
          'none': 0, 'drawn': 0}
 times = []
@@ -338,7 +347,7 @@ mix = {k: [0, 0, 0] for k in ('x-shallow', 'x-steep', 'y-major')}   # lines, px,
 segs_all = 0
 for i in range(64):
     want = model((0, 0, 146 + 8 * i), axes_from((i * 37) & 255, (i * 11) & 255))
-    for v1, v2, f1, f2 in E:
+    for v1, v2, f1, f2 in want['E']:
         if not (want['vis'][f1] or want['vis'][f2]):
             continue
         A, B = want['verts'][v1], want['verts'][v2]

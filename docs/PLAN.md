@@ -32,7 +32,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F2b | Ink/paper/EOR modes, CLRBOX, faster lines | F2 | +250 (F2 total 900) | done (6 Nov) | 871 (F2 total) | all tests pass, 3 modes × 2 builds; horizontal line 1.7× faster, 45° 1.2× slower; CLRBOX 64×48 = 6,796 T |
 | F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | done (6 Nov) | 304 (+256 static, 512 runtime) | all harness tests pass; `MULS` now full-range |
 | F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | done (7 Nov): emulator check passed (`card.p` at $8000, `elite81.p` Cobra double-buffered) | 1,368 (+308 static blueprints) | all harness tests pass, both builds; Cobra update ≈ 165K T (7.2 frames), vertices ≈ 70% of it; **emulator check of `card.p` and `elite81.p` at $8000 needed** |
-| F4b | Ship drawing speed | F4 | +400 (F4 total 1,800) | not started | | targets in ARCHITECTURE §6a; parallel with F5 |
+| F4b | Ship drawing speed | F4 | +400 (F4 total 1,800) | done, **targets not met**; team check pending (7 Nov) | 1,708 (F4 total; +2 blueprint) | all tests pass, both builds; demo 175K → 130K T, far 136K → 74K, near 159K → 139K; floor analysis and options in Results |
 | F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2**; parallel with F4b |
 | F6 | Dashboard & scanner | F5 | 650 | not started | | |
 | F7 | Planet, sun, station, safe zone | F5 | 650 | not started | | |
@@ -133,6 +133,39 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - **Edge mix** (64 demo poses, 1,431 drawn lines, LINE ≈ 34.7K T per pose): x-major shallow 35% of lines / 47% of pixels / 36% of line T (76 T/px); x-major ≈45° 24% / 18% / 25% (137 T/px); y-major 41% / 34% / 39% (114 T/px). F2b's 1.2× slowdown on 45° lines costs ≈ 1.4K T per pose, under 1% of the update: **it does not matter**; lines are ≈ 21% of the update.
 - **Memory gate:** code F0–F4 **2,684** of 3,140 budgeted (−456): F0 3, F1 138, F2 871, F3 304, F4 1,368. Static: sine 256 (MTAB's other 256 unused: RECIP is built at run time), Cobra 308 of 1,500. Projection: 2,684 + F5–F13 budgets 5,000 = **≈ 7,700 of 11,000** code, ≈ 3,300 spare; static ≈ 3,500 as budgeted. .P now ends at $51E4 incl. 795 test card + 362 demo; 11,639 bytes free below the stack. Upper RAM: $A700–$A7FF used by F4, $A800–$BFFF (6,144) still free for workspaces.
 - **For the architect:** (1) **`SHIPWS` = $A700–$A7FF taken provisionally** (vertex x,y words ×32, face/vertex flags, outcodes, 32 bytes of scalars), please confirm or move (one `config.asm` line). (2) **Speed is the M2 risk:** ≈ 7 frames per Cobra, so 3 ships ≈ 3 updates/s. Cheapest wins, in order: per-edge visibility distances as in Elite (skip the engine/gun detail far away: the Cobra's 28 vertices drop to ≈ 11, −40% at range); an 8-bit projection for small/far ships (prototype-style, ≈ 1 px); a per-ship pre-shift so vertices skip most normalising shifts (≈ −0.6K T each); spreading ships across frames. Lines are not the bottleneck. (3) Ships nearer than max(2r, 64) are not drawn (needed for the 16-bit projection bound); F8 should treat that range as a collision. (4) F5's orientation vectors must stay ≤ $4080 per component (s.6 rounding to 65) or `XVERT`'s unchecked multiply overflows; orthonormalising keeps them at ≤ $4000. (5) PROJ uses the alternate BC/DE/HL (not reserved; the ROM display path does not use them). (6) Not built (superseded by the box decision): per-ship line heap for EOR erase.
+
+### F4b (7 Nov)
+- **Result: targets not met.** Per update (demo `STEP`: orient + CLRBOX + DRAWSHIP; 64 poses evenly over the demo's z 146–654), far = DRAWSHIP at z 1,000–7,000, near = DRAWSHIP at z 146–180:
+
+| Step | Demo mean (max) | Far mean | Near mean (max) | SHIP bytes |
+|---|---|---|---|---|
+| F4 baseline | 174,968 (271,201) | 136,462 | 159,373 (245,469) | 1,368 |
+| 1. Level of detail + visible-edge list | 146,047 | 90,628 | 154,274 | 1,431 |
+| 2. Per-ship pre-normalisation; 8-bit back-face test | 136,291 | 80,545 | 144,965 | 1,609 |
+| 3. Tight vertex loop; byte-step shifts | 134,657 | 78,312 | 143,626 | 1,652 |
+| 4. `FIT` by max-abs + one chained shift; inline face multiplies and edge test | 130,194 | 73,195 | 139,113 | 1,727 |
+| 5. W products by checked `MULS` (back-face precision back to F4's) | **130,460 (251,556)** | **73,508** | **139,150 (225,381)** | **1,708** |
+| Target (ARCHITECTURE §6a) | ≤ 40,000 | ≤ 15,000 | ≤ 80,000 worst | 1,800 |
+
+- **Where the time goes now** (DRAWSHIP phases, mean of 16 poses):
+
+| z | Tests + pre-norm | Matrix + W | Faces (13) | Edge pass | Vertices | Lines | Total |
+|---|---|---|---|---|---|---|---|
+| 200 | 2.2K | 5.9K | 10.0K | 8.5K | 57.2K (≈ 3.2K × 18) | 44.5K | 128K |
+| 400 | 2.1K | 6.0K | 10.2K | 5.3K | 36.9K (≈ 3.1K × 12) | 23.3K | 84K |
+| 600 | 2.3K | 5.9K | 10.3K | 5.3K | 36.8K | 18.2K | 79K |
+| 3,000 | 2.2K | 6.2K | 10.8K | 5.3K | 37.2K | 10.7K | 73K |
+
+  Per vertex ≈ 3.1K T: rotation (9 inline multiplies) ≈ 0.85K, projection multiplies (2 × `PMUL`) ≈ 1.0K, shifts/adds/normalising ≈ 0.6K, patching + box + store ≈ 0.6K. **Lines alone are 18–45K at the demo's distances**, so the 40K demo target cannot be met by the drawing pipeline: it needs faster lines too, or a different budget. The 80K worst case is likewise taken by lines (≈ 45K at z 200) plus ≈ 18 vertices.
+- **What changed:** (1) blueprint header gains NEH (hull edges, always drawn) and detail (detail edges drawn while z < detail × 16); `mkblue.py` puts hull edges first; the Cobra's engines, vents and gun (vertices 12–27, 15 edges) show while z < 384 (vents ≥ 4 px), so 28 vertices drop to 12 beyond that. The **demo crosses z = 384**, so the detail appears and disappears as it moves (as in Elite). Pass 1 lists visible edges (`EDL`), pass 2 draws the list. (2) Per ship: s with Zc = (4z) >> s in 128..255; Xc = 64x >> s, Yc alike, patched into `PROJ`; per vertex qx = Xc + rx >> s, M = Zc + rz >> (s+4), one shift brings M into 128..255 (z ≥ 2r keeps it in 64..383); no 24-bit work. Back faces: P scaled into bytes, W = Aᵀ·P with 9 multiplies, scaled to ≤ 67, face visible when n·W + d >> (k+j−6) < 0. (3)–(4) shift chains with SMC entry points (`SHRCH`, byte-step stubs), `FIT`, inline `QMI`. SHIPWS layout: PV $00, VIS $80 (16 faces), NEED/outcodes $90, edge list $B0 (47 edges), scalars $E0–$F8.
+- **Accuracy:** bit-exact against the updated Python model in `test_ship.py` (1,500 random + 64 demo poses + edge cases, both INVERT builds, no stray writes). Projection within **1.43 px** of exact for the s.6 matrix (F4: 0.96; the pre-normalised centre and offsets are truncated separately), whole pipeline 2.06 px (s.6 matrix). Back faces: 0 of 12,155 wrong outside the 3% edge-on band (with W from ±62 bytes and the unchecked multiply it was 2 of 12,155, both 3.2–3.3%, hence step 5).
+- **Options to reach §6a, for the architect** (none fits in the 92 bytes left):
+  1. **Spread work across frames (F5):** redraw far ships every 2nd–4th update (Elite does this). This is the one lever that scales with ship count.
+  2. **Affine projection for far ships** (z ≥ ≈ 24r): sx = X0 + Σ C·v with per-ship 7-bit coefficients, 6 inline multiplies per vertex instead of rotation + projection: ≈ −2K T per vertex (≈ −20K far), measured-error switch ≤ 1.5 px. ≈ +150 bytes.
+  3. **Cheaper exact projection:** an 8-bit-mantissa reciprocal and one 16×8 multiply per coordinate (≈ −0.5K per vertex) at ≈ 2 px worst instead of 1.4.
+  4. **Faster lines** (F14 list): lines are 20–35% of an update at the demo's distances and dominate near.
+  5. **Fewer faces tested:** 13 faces cost ≈ 10K per ship whatever the distance; caching visibility for a frame when the ship turns slowly would halve that.
+- **Team check:** the demo should look the same as F4's apart from the detail switching at z = 384.
 
 ## Feature specs
 

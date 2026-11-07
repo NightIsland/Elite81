@@ -5,7 +5,7 @@
 BLUE_START:
 BLUETAB dw COBRA                ; S_TYPE -> blueprint
 COBRA:
-        db 28,38,13,57,28   ; NV, NE, NF, radius, visdist*256
+        db 28,38,13,57,28,23,24   ; NV, NE, NF, radius, visdist*256, NEH, detail*16
         db 14,0,32
         db -14,0,32
         db 0,11,10
@@ -56,6 +56,7 @@ COBRA:
         db 0,11,11,12
         db 1,5,1,3
         db 0,6,2,4
+        db 2,9,5,6
         db 20,21,0,11
         db 12,13,9,9
         db 18,19,9,9
@@ -65,7 +66,6 @@ COBRA:
         db 14,17,9,9
         db 13,18,9,9
         db 12,19,9,9
-        db 2,9,5,6
         db 22,24,9,9
         db 23,24,9,9
         db 22,23,9,9

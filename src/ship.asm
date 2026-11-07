@@ -11,17 +11,19 @@
 ; plane offsets, radius, visibility distance).
 ;
 ; Pipeline (DRAWSHIP): position to 16 bits, frustum / near / far tests;
-; s.6 matrix from the 2.14 axes patched into XVERT; camera->ship vector in
-; ship axes (W = A^T.P) scaled to bytes, back-face test n.W + d < 0 per face;
-; edges of visible faces mark their vertices; each marked vertex is rotated
-; (inline quarter squares, exact in range: |m| <= 65, |v| <= 62), added to
-; P*64 (24-bit, 1/64 units) and projected by real Z: Z is normalised to an
-; 8-bit mantissa M, X and Y shifted with it, then X*16/M via RECIP[M] and a
-; 16x8 + 8x8 multiply each (no divide).  Lines on screen go to LINE, others to
-; LINE16 (clipped).  Beyond visdist the ship is a single PLOT.
-; Accuracy: projected vertices within 0.6 px of exact for this matrix.
+; per-ship pre-normalisation (Zc = (z*4) >> s in 128..255, Xc, Yc alike, the
+; shifts patched into PROJ); level of detail (detail edges only while
+; z < detail*16); s.6 matrix from the 2.14 axes patched into XVERT; back
+; faces: P scaled to bytes, W = A^T.P (9 MULS) scaled to <= 67,
+; face visible when n.W + d >> (k+j-6) < 0; visible edges are listed and
+; mark their vertices; each marked vertex is rotated (inline quarter squares,
+; exact in range: |m| <= 65, |v| <= 62) and projected by real Z: M = Zc +
+; rz >> (s+4), one shift into 128..255, then 16*q/M via RECIP[M] and PMUL
+; (16x8 + 8x8, no divide).  Lines on screen go to LINE, others to LINE16
+; (clipped).  Beyond visdist the ship is a single PLOT.
+; Accuracy: projected vertices within 1.25 px of exact for this matrix.
 ;
-; Entry points (none touch IX, IY or AF'; PROJ uses the alternate BC/DE/HL)
+; Entry points (none touch IX, IY or AF'; MKRECIP uses the alternate set)
 ;   MKRECIP   build RECIP (call once at start).        Clobbers all
 ;   DRAWSHIP  HL = ship block, DE = 4-byte box: draw the ship into DRAWBUF in
 ;             the current GMODE and write the area drawn to (DE) as
@@ -45,22 +47,64 @@ SHIPSZ  equ 36
 
 ; workspace page (SHIPWS, runtime only)
 PV      equ SHIPWS+$00          ; per vertex: x word, y word (screen, 16-bit)
-VIS     equ SHIPWS+$80          ; per face: 1 = visible
-NEED    equ SHIPWS+$A0          ; per vertex: 1 = used by a visible edge
-POC     equ SHIPWS+$C0          ; per vertex: 0 = on screen
-SPX     equ SHIPWS+$E0          ; P*64, 24-bit x, y, z
-SPY     equ SPX+3
-SPZ     equ SPX+6
-WV      equ SHIPWS+$E9          ; W, 3 x 24-bit, then bytes after scaling
-RVX     equ WV                  ; rotated vertex (1/64 units), reuses WV
-RVY     equ WV+2
-RVZ     equ WV+4
-SBOX    equ SHIPWS+$F2          ; minx, maxx, miny, maxy
-VIDX    equ SHIPWS+$F6
-K5      equ SHIPWS+$F7          ; W shift - 5
-PW      equ SHIPWS+$F8          ; position, 3 words
-BP      equ SHIPWS+$FE          ; blueprint
+VIS     equ SHIPWS+$80          ; per face: 1 = visible (16 faces)
+NEED    equ SHIPWS+$90          ; per vertex: 1 = used by a visible edge,
+POC     equ NEED                ; then its outcode (0 = on screen)
+EDL     equ SHIPWS+$B0          ; visible edge numbers, $FF-terminated (47 max)
+PW      equ SHIPWS+$E0          ; position, 3 words
+BP      equ SHIPWS+$E6          ; blueprint
+SBOX    equ SHIPWS+$E8          ; minx, maxx, miny, maxy
+VIDX    equ SHIPWS+$EC
+RVX     equ SHIPWS+$ED          ; rotated vertex (1/64 units); first P >> k
+RVY     equ RVX+2
+RVZ     equ RVX+4
+WW      equ SHIPWS+$F3          ; camera->ship in ship axes, 3 words
         ASSERT (SHIPWS & $FF) == 0
+
+        MACRO QMI               ; HL = B*C, quarter squares, exact while
+                                ; |B +- C| <= 127.  Clobbers A, C, DE
+        ld a,b
+        add a,c
+        ld e,a
+        ld d,SQLO>>8
+        ld a,b
+        sub c
+        ld l,a
+        ld h,d
+        ld a,(de)
+        sub (hl)
+        ld c,a
+        inc d
+        inc h
+        ld a,(de)
+        sbc a,(hl)
+        ld h,a
+        ld l,c
+        ENDM
+        MACRO WCOL col           ; WW[c] = sum_r M[r][col] * Ps[r] (MULS: full range)
+        ld a,(XVERT+1+col*MQS)
+        ld b,a
+        ld a,(RVX)
+        ld c,a
+        call MULS
+        push hl
+        ld a,(XVERT+1+RS+col*MQS)
+        ld b,a
+        ld a,(RVY)
+        ld c,a
+        call MULS
+        push hl
+        ld a,(XVERT+1+2*RS+col*MQS)
+        ld b,a
+        ld a,(RVZ)
+        ld c,a
+        call MULS
+        pop de
+        add hl,de
+        pop de
+        add hl,de
+        ld (WW+2*col),hl
+        ENDM
 
 SHIP_START:
 
@@ -112,6 +156,8 @@ DRAWSHIP:
         inc hl
         inc hl
         inc hl
+        inc hl
+        inc hl
         ld (DSV+1),hl           ; vertices
         ld e,a
         ld d,0
@@ -120,7 +166,6 @@ DRAWSHIP:
         ld (DSE2+1),hl
         ld a,b
         ld (DSNE1+1),a
-        ld (DSNE2+1),a
         ld e,b
         add hl,de
         add hl,de
@@ -162,35 +207,46 @@ DRAWSHIP:
         jr z,.fy
         jp p,DSNONE0
 .fy:    pop bc
-        ld hl,PW                ; SPX.. = P*64
-        ld de,SPX
-        ld c,3
-.s:     ld a,(hl)
-        inc hl
-        push hl
-        ld h,(hl)
-        ld l,a
+        push bc                 ; pre-normalise: Zc = (Pz*4) >> s in 128..255,
+        ld hl,(PW+4)            ; Xc = (Px*64) >> s, Yc likewise
+        ld c,1
         ld a,h
-        rla
-        sbc a,a
-        push bc
-        ld b,6
-.sh:    add hl,hl
-        rla
-        djnz .sh
+        or a
+        jr nz,.r
+        bit 7,l
+        jr nz,.r
+        add hl,hl               ; Pz 64..127: s = 1
+        jr .zc
+.r:     ld c,2
+.r1:    ld a,h
+        or a
+        jr z,.zc
+        srl h
+        rr l
+        inc c
+        jr .r1
+.zc:    ld (PROJ.zc+1),hl       ; SMC Zc
+        ld a,c                  ; SMC shift entries: >> s for x, y; s+4 for z
+        add a,a
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,SHREND
+        sbc hl,de               ; NC from ADD A,A (s <= 9)
+        ld (PROJ.shx+1),hl
+        ld (PROJ.shy+1),hl
+        ld a,c
+        add a,4
+        ld hl,SHRZ
+        call SHRSET
+        ld (PROJ.shz+1),hl
+        ld hl,(PW)
+        call SCALEC
+        ld (PROJ.xc+1),hl
+        ld hl,(PW+2)
+        call SCALEC
+        ld (PROJ.yc+1),hl
         pop bc
-        ex de,hl
-        ld (hl),e
-        inc hl
-        ld (hl),d
-        inc hl
-        ld (hl),a
-        inc hl
-        ex de,hl
-        pop hl
-        inc hl
-        dec c
-        jr nz,.s
         ld hl,(BP)              ; beyond visdist: a dot
         ld de,4
         add hl,de
@@ -209,7 +265,25 @@ DRAWSHIP:
         cp l
         jr z,.far
         jp nc,DSNONE
-.far:
+.far:   ld hl,(BP)              ; level of detail: hull edges only when
+        ld de,5                 ; z >= detail*16
+        add hl,de
+        ld b,(hl)               ; NEH
+        inc hl
+        ld a,(hl)
+        ld hl,(PW+4)
+        ld e,a
+        ld d,0
+        ex de,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        scf
+        sbc hl,de               ; NC: z <= detail*16 - 1
+        jr nc,DSHIP
+        ld a,b
+        ld (DSNE1+1),a
 DSHIP:  ld hl,0                 ; SMC ship -> matrix M[r][c] = axis_c[r]
         ld de,S_SIDE
         add hl,de
@@ -238,109 +312,54 @@ DSHIP:  ld hl,0                 ; SMC ship -> matrix M[r][c] = axis_c[r]
         inc d
         dec c
         jr nz,.mc
-        ld hl,WV                ; W[c] = sum_r M[r][c] * P[r]  (24-bit)
-        ld b,9
-.z:     ld (hl),0
-        inc hl
-        djnz .z
-        ld hl,XVERT+1
-        ld de,PW
-.wr:    push de
-        ld a,(de)
-        ld (.pr+1),a
-        inc de
-        ld a,(de)
-        ld (.pr+2),a
-        ld de,WV
-.wc:    ld b,(hl)
-        push hl
-        push de
-.pr:    ld de,0                 ; SMC P[r]
-        call MUL168             ; A:HL = P[r] * M[r][c]
-        pop de
-        ex de,hl
-        ld c,a
-        ld a,(hl)
-        add a,e
-        ld (hl),a
-        inc hl
-        ld a,(hl)
-        adc a,d
-        ld (hl),a
-        inc hl
-        ld a,(hl)
-        adc a,c
-        ld (hl),a
-        inc hl
-        ex de,hl
-        pop hl
-        ld a,l
-        add a,MQS
-        ld l,a
-        jr nc,$+3
-        inc h
-        ld a,e
-        cp (WV+9)&255
-        jr nz,.wc
-        ld bc,RS-3*MQS
-        add hl,bc
-        pop de
-        inc de
-        inc de
-        ld a,e
-        cp (PW+6)&255
-        jr nz,.wr
-        ld c,0                  ; scale W until each fits a signed byte
-.ws:    ld hl,WV
-        ld b,3
-.f8:    ld a,(hl)
-        add a,$80
-        inc hl
-        ld a,(hl)
-        adc a,0
-        inc hl
-        jr nz,.sr
-        ld a,(hl)
-        adc a,0
-        jr nz,.sr
-        inc hl
-        djnz .f8
-        ld a,c
-        sub 5
+        ld hl,PW                ; back faces: Ps = P >> k (|Ps| <= 127),
+        ld de,RVX               ; W[c] = sum_r M[r][c] * Ps[r] >> j
+        ld bc,6                 ; (|W| <= 67), face visible when
+        ldir                    ; n.W + d >> (k+j-6) < 0
+        ld hl,RVX
+        ld a,127
+        call FIT
+        push bc
+        WCOL 0
+        WCOL 1
+        WCOL 2
+        ld hl,WW
+        ld a,67
+        call FIT
+        ld a,c                  ; j
+        pop bc
+        add a,c                 ; + k
+        sub 6
         jr nc,$+3
         xor a
-        ld (K5),a
-        jr DSF
-.sr:    ld hl,WV+8
-        ld b,3
-.s1:    sra (hl)
-        dec hl
-        rr (hl)
-        dec hl
-        rr (hl)
-        dec hl
-        djnz .s1
-        inc c
-        jr .ws
-
-DSF:    ld hl,0                 ; SMC faces: VIS[f] = n.W + (2d >> K5) < 0
+        cp 16
+        jr c,$+4
+        ld a,15
+        ld hl,SHRF
+        call SHRSET
+        ld (DSNF.sh+1),hl
+        ld a,(WW)
+        ld (DSNF.wx+1),a
+        ld a,(WW+2)
+        ld (DSNF.wy+1),a
+        ld a,(WW+4)
+        ld (DSNF.wz+1),a
+DSF:    ld hl,0                 ; SMC faces
         ld de,VIS
 DSNF:   ld b,0                  ; SMC NF
 .f:     push bc
         push de
         ld b,(hl)
         inc hl
-        ld a,(WV)
-        ld c,a
         push hl
-        call MULS
+.wx:    ld c,0                  ; SMC W[0]
+        QMI
         ex (sp),hl
         ld b,(hl)
         inc hl
-        ld a,(WV+3)
-        ld c,a
         push hl
-        call MULS
+.wy:    ld c,0                  ; SMC W[1]
+        QMI
         pop de
         ex de,hl
         ex (sp),hl
@@ -348,10 +367,9 @@ DSNF:   ld b,0                  ; SMC NF
         ex (sp),hl
         ld b,(hl)
         inc hl
-        ld a,(WV+6)
-        ld c,a
         push hl
-        call MULS
+.wz:    ld c,0                  ; SMC W[2]
+        QMI
         pop de
         ex de,hl
         ex (sp),hl
@@ -361,17 +379,9 @@ DSNF:   ld b,0                  ; SMC NF
         inc hl
         ld d,(hl)
         inc hl
+.sh:    call 0                  ; SMC: DE = d >> e
         ex (sp),hl              ; HL = sum, stack = next face
-        ex de,hl
-        add hl,hl
-        ld a,(K5)
-        or a
-        jr z,.d0
-.ds:    sra h
-        rr l
-        dec a
-        jr nz,.ds
-.d0:    add hl,de
+        add hl,de
         ld a,h
         rlca
         and 1
@@ -386,35 +396,66 @@ DSNF:   ld b,0                  ; SMC NF
 .c:     ld (hl),0
         inc l
         djnz .c
+        ld hl,EDL
+        ld (DSNE1.l+1),hl
 DSE1:   ld hl,0                 ; SMC edges
-DSNE1:  ld b,0                  ; SMC NE
+DSNE1:  ld b,0                  ; SMC NE (or NEH)
+        ld c,0                  ; edge number
 .e:     push bc
-        call EDGEVIS
+        ld a,c
+        ld (.num+1),a
+        ld e,(hl)               ; v1, v2, f1, f2
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
         push hl
         ld h,SHIPWS>>8
+        add a,VIS&255
+        ld l,a
+        ld b,(hl)
+        ld a,c
+        add a,VIS&255
+        ld l,a
+        ld a,b
+        or (hl)
         jr z,.en
         ld a,e
         add a,NEED&255
         ld l,a
-        ld (hl),1
+        ld (hl),h               ; nonzero
         ld a,d
         add a,NEED&255
         ld l,a
-        ld (hl),1
+        ld (hl),h
+.l:     ld hl,0                 ; SMC list pointer
+.num:   ld (hl),0               ; SMC edge number
+        inc l
+        ld (.l+1),hl
 .en:    pop hl
         pop bc
+        inc c
         djnz .e
-        xor a                   ; rotate and project the marked vertices
-        ld (VIDX),a
+        ld hl,(.l+1)
+        ld (hl),$FF
+        ld de,NEED              ; rotate and project the marked vertices
 DSV:    ld hl,0                 ; SMC vertices
-.v:     ld a,(VIDX)
-        add a,NEED&255
-        ld e,a
-        ld d,SHIPWS>>8
-        ld a,(de)
+.nv:    ld b,0                  ; SMC NV
+.v:     ld a,(de)
         or a
-        jr z,.vn
+        jr nz,.do
+.vn:    inc e
+        inc hl
+        inc hl
+        inc hl
+        djnz .v
+        jr .vd
+.do:    push bc
         push hl
+        push de
         ld a,(hl)
         ld (XVERT+3),a
         ld (XVERT+RS+3),a
@@ -434,15 +475,12 @@ DSV:    ld hl,0                 ; SMC vertices
         ld b,h
         ld c,l
         call BOXPT              ; A = outcode
-        ld h,SHIPWS>>8
-        push af
-        ld a,(VIDX)
-        add a,POC&255
-        ld l,a
-        pop af
-        ld (hl),a
-        ld a,(VIDX)             ; PV + 4*i: x, y words
-        add a,a
+        pop hl                  ; -> NEED[i]
+        ld (hl),a               ; POC = NEED
+        push hl
+        ld a,l
+        sub NEED&255
+        add a,a                 ; PV + 4*i: x, y words
         add a,a
         ld l,a
         ld (hl),e
@@ -452,22 +490,28 @@ DSV:    ld hl,0                 ; SMC vertices
         ld (hl),c
         inc l
         ld (hl),b
+        pop de
         pop hl
-.vn:    inc hl
-        inc hl
-        inc hl
-        ld a,(VIDX)
+        pop bc
+        jr .vn
+.vd:
+        ld hl,EDL               ; draw the listed edges
+DSDRAW: ld a,(hl)
         inc a
-        ld (VIDX),a
-.nv:    cp 0                    ; SMC NV
-        jr nz,.v
-DSE2:   ld hl,0                 ; SMC edges: draw
-DSNE2:  ld b,0                  ; SMC NE
-.e:     push bc
-        call EDGEVIS
+        jr z,DSOUT
+        dec a
+        inc l
         push hl
+        add a,a
+        add a,a
+        ld l,a
+        ld h,0
+DSE2:   ld de,0                 ; SMC edges
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
         ld h,SHIPWS>>8
-        jr z,.en
         ld a,e
         add a,POC&255
         ld l,a
@@ -513,8 +557,7 @@ DSNE2:  ld b,0                  ; SMC NE
         ldir
         call LINE16
 .en:    pop hl
-        pop bc
-        djnz .e
+        jr DSDRAW
 DSOUT:  ld hl,SBOX
 DSBOX:  ld de,0                 ; SMC box
         ld bc,4
@@ -539,30 +582,6 @@ DSDOT:  ld hl,0                 ; centre only
         ld b,e
         call PLOT
         jr DSOUT
-
-; EDGEVIS: HL -> edge v1,v2,f1,f2.  Out: E = v1, D = v2, NZ = one of its
-; faces is visible, HL -> next edge.  Clobbers A, BC
-EDGEVIS:
-        ld e,(hl)
-        inc hl
-        ld d,(hl)
-        inc hl
-        ld a,(hl)
-        inc hl
-        ld c,(hl)
-        inc hl
-        push hl
-        ld h,SHIPWS>>8
-        add a,VIS&255
-        ld l,a
-        ld b,(hl)
-        ld a,c
-        add a,VIS&255
-        ld l,a
-        ld a,b
-        or (hl)
-        pop hl
-        ret
 
 ; FRUST: HL = |HL| - DE - BC (flags S, Z of the result).  Clobbers A
 FRUST:  bit 7,h
@@ -662,69 +681,46 @@ RS      equ XVERT.r1-XVERT      ; row stride
 MQS     equ (RS-8)/3            ; one MULQ
         ASSERT XVERT.r2-XVERT.r1 == RS && RS < 256
 
-;---- PROJ: RVX..RVZ + P*64 -> DE = screen x, HL = screen y (16-bit) --------
-; Z24 >> 4 normalised to M in 128..255 with X24, Y24 shifted alike, then
-; offset = q * RECIP[M] / 2^18 = 256 * X / Z (PMUL).  Needs Z24 >= 2^11
-; and |X|, |Y| <= 3.1 Z (DRAWSHIP's tests guarantee both).
-        MACRO ADD24 src, rv     ; C:DE = src + sext(rv).  Clobbers A, HL
-        ld hl,(rv)
-        ld a,h
-        rla
-        sbc a,a
-        ld de,(src)
+;---- PROJ: RVX..RVZ -> DE = screen x, HL = screen y (16-bit) -----------
+; Pre-normalised per ship (DRAWSHIP patches Xc, Yc, Zc and the shifts):
+;   qx = Xc + (RVX >> s), qy = Yc + (RVY >> s), M = Zc + (RVZ >> (s+4))
+; M is 64..383 (z within z_ship +- r, z_ship >= 2r); one shift brings it to
+; 128..255 with qx, qy.  Then offset = q * RECIP[M] / 2^18 = 256 * X / Z.
+PROJ:   ld de,(RVY)
+.shy:   call 0                  ; SMC DE >>= s
+.yc:    ld hl,0                 ; SMC Yc
         add hl,de
-        ex de,hl
-        ld hl,src+2
-        adc a,(hl)
-        ld c,a
-        ENDM
-PROJ:   ADD24 SPZ,RVZ
-        ld b,4
-.z4:    srl c
-        rr d
-        rr e
-        djnz .z4
-        push de
-        push bc
-        ADD24 SPY,RVY
-        exx                     ; Y in C'D'E'
-        ADD24 SPX,RVX           ; X in CDE
-        pop hl
-        ld a,l
-        pop hl                  ; Z' = A:HL
+        push hl
+        ld de,(RVX)
+.shx:   call 0                  ; SMC
+.xc:    ld hl,0                 ; SMC Xc
+        add hl,de
+        push hl
+        ld de,(RVZ)
+.shz:   call 0                  ; SMC DE >>= s+4
+.zc:    ld hl,0                 ; SMC Zc
+        add hl,de               ; M
+        pop de                  ; qx
+        pop bc                  ; qy
+        ld a,h
         or a
-        jr z,.b
-        ld l,h                  ; Z' >= 2^16: shift everything 8 at once
-        ld h,a
-        ld e,d
-        ld d,c
-        ld a,c
-        rla
-        sbc a,a
-        ld c,a
-        exx
-        ld e,d
-        ld d,c
-        ld a,c
-        rla
-        sbc a,a
-        ld c,a
-        exx
-.b:     ld a,h
-        or a
-        jr z,.m
-        srl h
+        jr z,.lo
+        srl h                   ; M >= 256
         rr l
-        sra c
-        rr d
+        sra d
         rr e
-        exx
-        sra c
-        rr d
-        rr e
-        exx
-        jr .b
-.m:     ld a,l                  ; BC = RECIP[M]
+        sra b
+        rr c
+        jr .m
+.lo:    bit 7,l
+        jr nz,.m
+        add hl,hl               ; M < 128
+        sla e
+        rl d
+        sla c
+        rl b
+.m:     push bc
+        ld a,l                  ; BC = RECIP[M]
         add a,a
         ld l,a
         ld h,RECIP>>8
@@ -735,13 +731,9 @@ PROJ:   ADD24 SPZ,RVZ
         call PMUL
         ld de,CENX
         add hl,de
-        ex (sp),hl              ; stack = x, HL = RECIP[M]
-        ld b,h
-        ld c,l
-        exx
-        push de
-        exx
-        pop de
+        pop bc                  ; RECIP[M]
+        ex (sp),hl              ; stack = x, HL = qy
+        ex de,hl
         call PMUL
         ex de,hl
         ld hl,CENY
@@ -749,6 +741,137 @@ PROJ:   ADD24 SPZ,RVZ
         sbc hl,de
         pop de
         ret
+
+; SHRCH: DE >>= n (arithmetic), n = 0..13: call SHREND - 4n
+SHRCH:  REPT 13
+        sra d
+        rr e
+        ENDR
+SHREND: ret
+
+; SHRSET: A = n (0..15), HL = a stub (SHRZ / SHRF) -> HL = what to call for
+; DE >>= n: SHREND-4n, or for n >= 8 the stub (byte step, then jp into SHRCH).
+; Clobbers A, DE
+SHRSET: cp 8
+        jr nc,.b
+        add a,a
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,SHREND
+        sbc hl,de               ; NC from ADD
+        ret
+.b:     sub 8
+        add a,a
+        add a,a
+        push hl
+        ld e,a
+        ld d,0
+        ld hl,SHREND
+        sbc hl,de
+        ex de,hl
+        pop hl
+        push hl
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        ld (hl),e               ; patch the stub's JP
+        inc hl
+        ld (hl),d
+        pop hl
+        ret
+SHRZ:   ld e,d                  ; DE >>= 8, then JP (SMC)
+        ld a,d
+        rla
+        sbc a,a
+        ld d,a
+        jp 0
+SHRF:   ld e,d
+        ld a,d
+        rla
+        sbc a,a
+        ld d,a
+        jp 0
+
+; SCALEC: HL = floor(HL * 64 / 2^C), C = s (1..9).  Clobbers A, DE
+SCALEC: ld a,6
+        sub c
+        jr c,.r
+        ret z
+.l:     add hl,hl
+        dec a
+        jr nz,.l
+        ret
+.r:     neg
+        ex de,hl
+.rl:    sra d
+        rr e
+        dec a
+        jr nz,.rl
+        ex de,hl
+        ret
+
+
+; FIT: n = shifts until max|w| >> n < A over the 3 words at HL, then shift
+; them all right by n (arithmetic): each is then within -A..A (n <= 13).
+; Out: C = n.  Clobbers A, B, DE
+FIT:    ld (.l+1),a
+        push hl
+        ld de,0                 ; DE = max |w|
+        ld b,3
+.m:     ld a,(hl)
+        inc hl
+        push hl
+        ld h,(hl)
+        ld l,a
+        bit 7,h
+        call nz,NEGHL
+        or a
+        sbc hl,de
+        jr c,.s
+        add hl,de
+        ex de,hl
+.s:     pop hl
+        inc hl
+        djnz .m
+        ld c,b                  ; B = 0
+.n:     ld a,d
+        or a
+        jr nz,.sh
+        ld a,e
+.l:     cp 0                    ; SMC A
+        jr c,.d
+.sh:    srl d
+        rr e
+        inc c
+        jr .n
+.d:     ld a,c
+        add a,a
+        add a,a
+        ld e,a
+        ld d,b
+        ld hl,SHREND
+        sbc hl,de               ; NC from ADD
+        ld (.c+1),hl
+        pop hl
+        push hl
+        ld b,3
+.w:     ld e,(hl)
+        inc hl
+        ld d,(hl)
+.c:     call 0                  ; SMC DE >>= n
+        ld (hl),d
+        dec hl
+        ld (hl),e
+        inc hl
+        inc hl
+        djnz .w
+        pop hl
+        ret
+
 
 ; PMUL: HL = q * RT / 2^18, rounded:  RT = 256 RH + RL,
 ;   S = q*RH + 2*(qh * (RL>>1)) + $240,  HL = S >> 10
