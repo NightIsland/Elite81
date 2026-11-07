@@ -146,15 +146,16 @@ $AC00-$BFFF  workspaces (5,120): allocated by the architect; ask before using
 
 Measured: one Cobra update (orient + clear + draw) ≈ 165K T = 7.2 frames ≈ 7 updates/s; ≈ 70% of it is per-vertex work (≈ 4K T per vertex), lines ≈ 21%. On ≈ 22,900 T per frame this would give 2–3 updates/s with three ships, which is too slow.
 
-Targets for the flight loop (the bar F4b and F5 work to):
-- **≥ 8 updates/s with 2 ships in view plus stardust and dashboard** (≤ 6 frames ≈ 137K T per update), **≥ 5 updates/s with 4 ships**.
-- So a ship costs on average **≤ 40K T** at typical combat range, **≤ 15K T** far away, and up to ≈ 80K T when it fills the screen (lines dominate there).
-- Means, in order: per-edge/per-vertex visibility distances (Elite's level of detail), per-ship pre-normalisation so vertices are cheap offsets from the ship's centre, a cheaper projection for ships that are small relative to their distance, and spreading work across frames (Elite updates distant ships less often).
+**Revised 7 Nov after F4b.** F4b brought one Cobra from ≈ 175K to ≈ 130K T (demo mean) and showed the floor: ≈ 21K T fixed per ship (matrix, 13 faces, edge pass) + ≈ 3.1K T per vertex + lines (10K far, 45K close). The original targets (40K mean, 15K far) are not reachable by drawing alone, so the targets move and the method changes:
 
+- **Targets:** **≥ 6 updates/s with 2 ships at combat range** plus stardust and dashboard (≤ ≈ 8 frames ≈ 180K T per update); **≥ 4 updates/s with 4 ships**; a **far ship ≤ 25K T per update on average**.
+- **Method: update distant ships less often, without jitter.** Each slot keeps its last projection (2D points + visible-edge list) in a cache (F4c). Near ships are re-projected every update, mid-range every 2nd, far every 4th; in between the cached lines are redrawn into the back buffer (lines only: ≈ 10K far). Both buffers then show the same image, so a held ship doesn't flicker between two poses. Thresholds are F5's to tune.
+- **Held in reserve** (F14, from a whole-frame profile): affine projection for far ships (≈ −20K far, +150 bytes), cheaper exact projection (≈ −0.5K per vertex at ≈ 2 px), cached face visibility for slowly turning ships (≈ −5K), faster lines (20–35% of an update, more when close), 128 instead of 144 display lines (≈ +14% CPU, smaller view).
 
+## 7. Where things live
 
 - **Source of truth: `~/Desktop/Projects/Elite81`** on the user's Mac: `docs/`, `src/`, `tools/`, `build/`. `Resources/` holds reference material (the TestRenderer prototype) and is not changed.
-- Feature threads link to that computer and work in the folder. The Project knowledge keeps a copy of `ARCHITECTURE.md` and `PLAN.md` for reference.
+- Feature threads link to that computer and work in the folder. The claude.ai Project holds only pointers to these docs.
 - Git repo at the Elite81 root (user, 6 Nov); `build/` is ignored. Feature threads commit their own work; the architect commits doc changes.
 
 ## 8. Prototype review (Resources/TestRenderer, 31 Oct 2026)

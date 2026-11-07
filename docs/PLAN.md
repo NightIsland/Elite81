@@ -32,8 +32,9 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F2b | Ink/paper/EOR modes, CLRBOX, faster lines | F2 | +250 (F2 total 900) | done (6 Nov) | 871 (F2 total) | all tests pass, 3 modes × 2 builds; horizontal line 1.7× faster, 45° 1.2× slower; CLRBOX 64×48 = 6,796 T |
 | F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | done (6 Nov) | 304 (+256 static, 512 runtime) | all harness tests pass; `MULS` now full-range |
 | F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | done (7 Nov): emulator check passed (`card.p` at $8000, `elite81.p` Cobra double-buffered) | 1,368 (+308 static blueprints) | all harness tests pass, both builds; Cobra update ≈ 165K T (7.2 frames), vertices ≈ 70% of it; **emulator check of `card.p` and `elite81.p` at $8000 needed** |
-| F4b | Ship drawing speed | F4 | +400 (F4 total 1,800) | done, **targets not met**; team check pending (7 Nov) | 1,708 (F4 total; +2 blueprint) | all tests pass, both builds; demo 175K → 130K T, far 136K → 74K, near 159K → 139K; floor analysis and options in Results |
-| F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2**; parallel with F4b |
+| F4b | Ship drawing speed | F4 | +400 (F4 total 1,800) | done (7 Nov), accepted; targets revised (ARCH §6a); team check pending | 1,708 (F4 total; +2 blueprint) | all tests pass, both builds; demo 175K → 130K T, far 136K → 74K, near 159K → 139K; floor analysis and options in Results |
+| F4c | Projection cache per slot | F4b | +100 (F4 total 1,900) | not started | | small; F4 thread; F5 needs it for redraw scheduling |
+| F5 | Universe & flight model, stardust | F4 | 900 | in progress | | **M2**; schedules re-projection by distance using F4c |
 | F6 | Dashboard & scanner | F5 | 650 | not started | | |
 | F7 | Planet, sun, station, safe zone | F5 | 650 | not started | | |
 | F8 | Combat | F6, F7 | 900 | not started | | **M3** |
@@ -214,8 +215,13 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Constraints: same `DRAWSHIP` interface and box output; F5 is working at the same time in its own module; blueprint format changes go through `mkblue.py` and stay within `BLUE` 1,500. `test_ship.py` stays the oracle (update the model with the code, bit-exact).
 - Accept: timing table before/after per change; all tests pass in both builds; emulator team check that the demo looks the same at every distance.
 
+### F4c — Projection cache per slot (7 Nov)
+- Split drawing so a slot's projection can be reused: `DRAWSHIP` also writes, to a caller-given cache, the projected points it used and the visible-edge list (with each line's clipped/unclipped form); a new `DRAWCACHE` (HL = cache, DE = box) redraws a cache into `DRAWBUF` in the current mode and returns the same box.
+- Cache size per slot: fix the maximum (≤ 102 bytes) in a compact form (e.g. byte coordinates for on-screen points, a flag for clipped edges) and report it. Workspace: $AA00–$ABFF (5 slots), or ask for more.
+- Accept: `DRAWCACHE` output bit-identical to the `DRAWSHIP` call that filled the cache (harness, both builds, random poses incl. clipped ones); T-states for `DRAWCACHE` near/far recorded. Budget F4 total 1,900.
+
 ### F5 — Universe & flight model
-- **Notes from F4 (6 Nov):** orientation vectors must stay ≤ $4080 per component (s.6 rounding to 65; `XVERT`'s unchecked multiply) — orthonormalising keeps them ≤ $4000; ship positions must fit 16 bits for drawing (24-bit store); use the 6 spare bytes in the 36-byte block, ask before growing it; boxes are one per slot per buffer, all clears before all draws. Workspace allocated: slots + boxes $A800–$A8FF, stardust $A900–$A9FF (ARCHITECTURE §5). Work to the frame targets in ARCHITECTURE §6a: update distant ships less often if needed.
+- **Notes from F4 (6 Nov):** orientation vectors must stay ≤ $4080 per component (s.6 rounding to 65; `XVERT`'s unchecked multiply) — orthonormalising keeps them ≤ $4000; ship positions must fit 16 bits for drawing (24-bit store); use the 6 spare bytes in the 36-byte block, ask before growing it; boxes are one per slot per buffer, all clears before all draws. Workspace allocated: slots + boxes $A800–$A8FF, stardust $A900–$A9FF (ARCHITECTURE §5). Work to the revised frame targets in ARCHITECTURE §6a: re-project near ships every update, mid every 2nd, far every 4th (tune the thresholds), and redraw held ships from F4c's cache with `DRAWCACHE`. Until F4c lands, call `DRAWSHIP` every update.
 - 5 slots, roll/pitch/speed from keys, rotating the universe, ships move along their noses, orthonormalise every N frames, ≈ 12 stardust particles, spawn/despawn at range.
 - Accept: flying feels right (team check); orientation vectors stay unit length within tolerance over 10,000 frames (harness).
 
@@ -248,7 +254,7 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Commander block via ZXpand+ file save or tape.
 
 ### F14 — Performance & polish
-- **Candidates recorded so far (architect, 6 Nov):** F2b's RET-patch on the last x-major byte (≈ +45 bytes, removes 9 of 31 T per pixel); restoring the per-pixel loop for steep x-major lines (≈ +45 bytes) if F4's measurements show 45°-ish edges dominate; mode-specific HSPAN middle store (≈ +15 bytes, F7 may take it for the sun); unrolled `DIV16` (≈ +130 bytes, −200 T). PUSH clearing (ARCHITECTURE §6): (a) `CLRLINES` for full-width clears — 256×128 view ≈ 23,400 T vs 51,554 now, ≈ +40 bytes; (b) `CLRBOX` switching to a full-width PUSH band when a box is ≥ 12 bytes (96 px) wide, the break-even point, which speeds the worst frames (a close ship) by up to 2.2×. Decide from a whole-frame profile, not in isolation.
+- **Candidates recorded so far (architect, 6 Nov):** F2b's RET-patch on the last x-major byte (≈ +45 bytes, removes 9 of 31 T per pixel); restoring the per-pixel loop for steep x-major lines (≈ +45 bytes) if F4's measurements show 45°-ish edges dominate; mode-specific HSPAN middle store (≈ +15 bytes, F7 may take it for the sun); unrolled `DIV16` (≈ +130 bytes, −200 T). PUSH clearing (ARCHITECTURE §6): (a) `CLRLINES` for full-width clears — 256×128 view ≈ 23,400 T vs 51,554 now, ≈ +40 bytes; (b) `CLRBOX` switching to a full-width PUSH band when a box is ≥ 12 bytes (96 px) wide, the break-even point, which speeds the worst frames (a close ship) by up to 2.2×. Also from F4b (7 Nov): affine projection for far ships (≈ −20K far, +150 bytes); 8-bit-mantissa reciprocal (≈ −0.5K/vertex, ≈ 2 px); cached face visibility (≈ −5K); 128 display lines (+14% CPU). Decide from a whole-frame profile, not in isolation.
 - Profile the frame, spread work across frames, tune spawning, reduce flicker, spend leftover bytes.
 
 ## Decisions
