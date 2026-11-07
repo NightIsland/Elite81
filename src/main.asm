@@ -84,6 +84,7 @@ MAIN_END:
         INCLUDE "gfx.asm"
         INCLUDE "ship.asm"
         INCLUDE "flight.asm"
+        INCLUDE "planet.asm"
         INCLUDE "dash.asm"
         INCLUDE "test.asm"      ; test card - replaced by the game later
         INCLUDE "demo.asm"      ; M1 demo - replaced by the game later

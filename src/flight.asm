@@ -103,6 +103,7 @@ FLY:    di
         call CLRLINES
         call FLINIT
         call DINIT              ; F6 dashboard
+        call PLINIT             ; F7: planet, sun, station
         ld a,r
         ld (USEED),a
         call DISPON
@@ -429,6 +430,7 @@ STEPF:  call KEYSCAN
         add a,a
         cp 1<<NSLOT
         jp nz,.sl
+        call PLMOVE             ; F7: planet, sun, station
 
         ld a,(DRAWBUF)          ; ---- this buffer's boxes and old dust
         cp SCREEN>>8
@@ -554,6 +556,7 @@ STEPF:  call KEYSCAN
         djnz .cb
         ld a,GM_INK
         call GMODE
+        call PLDRAW             ; F7: planet, sun
         ld hl,CACHE0
         ld (UCP),hl
         xor a
@@ -718,7 +721,7 @@ ROTPL:  ld a,(de)
         add a,l
         ld l,a                  ; position u (x or y)
         push de
-        ld a,$80
+RPM:    ld a,$80                ; SMC: $81 = 24-bit positions (F7)
         ld (USH),a
         ld d,h
         ld e,l
@@ -765,6 +768,7 @@ ROT2:   push de
 ;---- SHEAR: word (HL) += B * word (DE) (B signed), rounded:
 ;   USH = $80: B * (DE) / 256 exact; else B * high byte of (DE), rounded,
 ;   / 2^USH.  Keeps HL, B.  V1: SHEAR, then HL += 2, DE += 2.
+;   USH = $81 (F7): 24-bit (HL) += B * 24-bit (DE) / 256 (SH24X).
 ; AXPY: vector (HL) += B * vector (DE) (SHEAR three times)
 AXPY:   call V1
         call V1
@@ -794,7 +798,9 @@ SHEAR:  push hl
         jr nc,ADDTO
         inc hl
         jr ADDTO
-.x:     ld e,(hl)
+.x:     rrca                    ; USH $81: 24-bit (F7's SH24X)
+        jp c,SH24X
+        ld e,(hl)
         inc hl
         ld d,(hl)
         call MUL168

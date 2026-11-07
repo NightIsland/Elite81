@@ -43,6 +43,9 @@ CACHESZ  equ 5+4*CMAXL                  ; 101: box, count, lines
 FLYWS    equ $A800                      ; ship slots, boxes, flight variables
 DUSTWS   equ $A900                      ; stardust, spawn template
 
+; ---- planet, sun, station (F7) ----------------------------------------------
+PLWS     equ $AD00                      ; bodies, station block, boxes, work
+
 ; ---- dashboard (F6) ----------------------------------------------------------
 DASHWS   equ $AC00                      ; inputs, per-buffer last-drawn state
 

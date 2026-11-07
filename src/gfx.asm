@@ -98,6 +98,7 @@ OPM1:   db GM_INK               ; SMC: OR / AND / XOR (HL)
 GMODE:  ld (OPM1),a
         ld (OPM2),a
         ld (OPM3),a
+        ld (OPM4),a
         sub 5                   ; (HL) op -> C op
         ld (OPC2),a
         cp $A1                  ; AND C?
@@ -108,6 +109,7 @@ GMODE:  ld (OPM1),a
         ld (CPL2),a
         ld (CPL3),a
         ld (CPL4),a
+        ld (CPL5),a
         and 8                   ; inverted mask also flips the byte-wrap test
         xor $30
         ld (JRY),a
@@ -451,17 +453,25 @@ HSPAN:  ld a,d
         add a,LMASK&255
         ld b,e
         ld e,a
-        ld a,(de)               ; A = left mask, B = right mask
-.lp:    inc c
-        dec c
-        jr nz,.ap
-        and b                   ; last byte
-.ap:    call APPLY
-        inc l
+        ld a,(de)               ; A = left mask, D = right mask
+        ld d,b
+        dec c                   ; C = middle bytes
+        jp m,HSONE
+        call APPLY              ; first byte
+        ld b,c
+        inc b
+        jr HSM
+HSF:    inc l                   ; middle bytes: APPLY inline (F7)
         ld a,$FF
-        dec c
-        jp p,.lp
-        ret
+CPL5:   db CPL_INK              ; SMC
+OPM4:   db GM_INK               ; SMC
+        ld (hl),a
+HSM:    djnz HSF
+        inc l
+        ld a,d                  ; last byte
+        jp APPLY
+HSONE:  and d                   ; one byte: both masks
+        jp APPLY
 
 ;---- CLRLINES / CLRBOX --------------------------------------------------------
 CLRLINES:

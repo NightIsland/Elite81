@@ -44,7 +44,7 @@ ALLOWED = set(range(sym['STACKTOP'] - 64, sym['STACKTOP']))
 ALLOWED |= set(range(sym['CX0'], sym['OY1'] + 2))
 for lab in ('YS', 'YSH', 'YADD', 'CLIP.bnd', 'FYS', 'FYH', 'FDX',
             'LINE.fj', 'CLRBOX.ent', 'OPM1', 'OPM2', 'OPM3', 'OPC2', 'CPL1', 'CPL2',
-            'CPL3', 'CPL4', 'JRY'):
+            'CPL3', 'CPL4', 'CPL5', 'OPM4', 'JRY'):
     ALLOWED |= set(range(sym[lab], sym[lab] + 3))
 LOW = (0x4009, S)
 
