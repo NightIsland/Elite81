@@ -120,7 +120,10 @@ $A900-$A9FF  F5: stardust $A900 (12 x 10), spawn template $A980
 $AA00-$ABFF  F4c: per-slot projection caches (5 x <= 102)
 $AC00-$ACFF  F6: dashboard per-buffer state
 $AD00-$ADFF  F7: planet, sun, station state
-$AE00-$BFFF  speed tables and workspaces (4,608): allocated by the architect on request (§6b)
+$AE00-$AFFF  F4d: LOGLO (log table low bytes, 1..511)
+$B000-$B1FF  F4d: LOGHI (= LOGLO + 512)
+$B200-$B2FF  F4d: ALOG (antilog)
+$B300-$BFFF  speed tables and workspaces (3,328): allocated by the architect on request (§6b)
 ```
 
 ## 5a. 32K memory rules (6 Nov)
@@ -148,6 +151,8 @@ $AE00-$BFFF  speed tables and workspaces (4,608): allocated by the architect on 
 
 Measured: one Cobra update (orient + clear + draw) ≈ 165K T = 7.2 frames ≈ 7 updates/s; ≈ 70% of it is per-vertex work (≈ 4K T per vertex), lines ≈ 21%. On ≈ 22,900 T per frame this would give 2–3 updates/s with three ships, which is too slow.
 
+**Correction 7 Nov (X2):** the real per-vertex cost after F4c is ≈ 4.3K T (projection 2.4K), and a far `DRAWSHIP` ≈ 88–90K, not 74–76K; a held far ship averages ≈ 26.5K per update. F4d (log projection, exact face reuse, mirror pairs) is the response.
+
 **Revised 7 Nov after F4b.** F4b brought one Cobra from ≈ 175K to ≈ 130K T (demo mean) and showed the floor: ≈ 21K T fixed per ship (matrix, 13 faces, edge pass) + ≈ 3.1K T per vertex + lines (10K far, 45K close). The original targets (40K mean, 15K far) are not reachable by drawing alone, so the targets move and the method changes:
 
 - **Targets:** **≥ 6 updates/s with 2 ships at combat range** plus stardust and dashboard (≤ ≈ 8 frames ≈ 180K T per update); **≥ 4 updates/s with 4 ships**; a **far ship ≤ 25K T per update on average**.
@@ -157,7 +162,7 @@ Measured: one Cobra update (orient + clear + draw) ≈ 165K T = 7.2 frames ≈ 7
 ## 6b. Memory for speed (user principle, 7 Nov)
 
 **Spend memory to save time wherever it pays** (the "Doom" principle). In our map that means:
-- **Tables go in upper RAM ($8000–$BFFF), built at start**: they cost no `.P` size, no load time and no code space below $8000. Pool: $AE00–$BFFF (4,608 bytes), allocated by the architect on request.
+- **Tables go in upper RAM ($8000–$BFFF), built at start**: they cost no `.P` size, no load time and no code space below $8000. Pool: $B300–$BFFF (3,328 bytes), allocated by the architect on request.
 - **Unrolling and specialised copies of hot loops are welcome** but cost code space below $8000, which is the scarce resource (≈ 14K for code + static data together). Budgets in PLAN.md are raised for proven speed gains; report T saved per byte spent.
 - Candidates already known: 9-bit-index quarter squares (1K, removes `MULS`'s overflow correction: every multiply at the fast path), screen row-address table (288 bytes, replaces the y×32 shifts in `ADDR`), log/antilog tables for perspective (512, X2), per-ship product tables (X2), unrolled line and clear loops (X1, F14).
 

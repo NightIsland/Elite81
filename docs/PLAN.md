@@ -36,6 +36,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F4c | Projection cache per slot | F4b | +100 (F4 total 1,900) | done (7 Nov), accepted; team check pending | 1,832 (F4 total) | all tests pass, both builds; cache 101 bytes (≤ 24 lines), redraw bit-identical; DRAWCACHE ≈ 6K T far, 12K mid, 24K near |
 | X1 | Experiment: line algorithms | F2b, F4 | none (not in the game build) | done (7 Nov) | — (`exp/` only) | A stays fastest on ship lines (B 0.76×, C 0.95×, D 0.81× per pose); A's time is per-line setup (25%) and x-major y-steps (20%): F14 should target those |
 | X2 | Experiment: vertex pipeline | F4c | none (not in the game build) | done (7 Nov) | — (`exp/x2/` only) | baseline is ≈ 4.3K T/vertex (projection 2.4K), not 3.1K; **D10 log projection: −0.8K/vertex, −7 to −14K per ship, accuracy ≥ F4c** (+205 code, 1,280 tables); C mirror pairs −0.3K more, exact; B and E slower: rejected |
+| F4d | Vertex & face speed (X2: log projection, mirror pairs, exact face reuse) | X2 | +570 (F4 total 2,400) | not started | | runs alongside F6/F7; C (pairs) waits for F7's blueprint commit |
 | F5 | Universe & flight model, stardust | F4 | 1,500 (raised 7 Nov) | done (7 Nov): **M2 reached**; emulator: flies correctly, jerky (accepted while optimising) | 1,456 | all tests pass, both builds; 10,000 frames of hard turning: axes \|len−1\| ≤ 1.2%, \|dot\| ≤ 0.9%; re-projection every 1st/2nd/4th update by z via F4c; 2 ships at z 400–1,500: 182K T straight, 227K turning |
 | F6 | Dashboard & scanner | F5 | 650 | not started | | |
 | F7 | Planet, sun, station, safe zone | F5 | 650 | not started | | |
@@ -46,7 +47,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
 | F14 | Performance & polish | M4 | headroom | not started | | |
-| | **Total code** | | **≈ 9,240** | | | 32K budget 11,000: ≈ 1,760 spare. Built so far F0–F5 ≈ 4,600 |
+| | **Total code** | | **≈ 9,810** | | | 32K budget 11,000: ≈ 1,190 spare. Built so far F0–F5 ≈ 4,600 |
 
 Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 16-bit orientation, inside the 16K map) · **M2** fly among drifting ships · **M3** a playable dogfight · **M4** trade, jump, fight, dock.
 
@@ -333,6 +334,13 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Memory may be traded for speed freely (ARCHITECTURE §6b): tables in upper RAM are cheap; report bytes of code and of table separately.
 - Rules: work only in `exp/x2/` with its own build and harness; **do not change `src/` or the game build**; X1 is also using `exp/`, keep to your subfolder.
 - Report: per variant and combination — bytes, T per vertex, T per ship (mean/max by distance band), pixel error (max / 99th percentile vs exact 2.14 pose), back-face decisions vs exact. One-paragraph recommendation for which to adopt (feeds an F4d build task).
+
+### F4d — Vertex & face speed (7 Nov, from X2)
+- **1. D10 log projection** in `PROJ` exactly as X2 built it (`exp/x2/`): logs 8.8 over 1..511, antilog with implicit top bit and round-on-last-bit, per-ship pre-normalisation one bit finer (Zc 256..511); offsets ≥ 256 px keep the RECIP + `PMUL` path. Write the run-time **table builder** (est. 60–90 bytes; called from INIT after `MKRECIP`). Tables: **LOGLO $AE00–$AFFF, LOGHI $B000–$B1FF, ALOG $B200–$B2FF** (allocated). `test_ship.py`'s model takes `logmodel.py`'s function, bit-exact.
+- **2. Exact face reuse** (X2 item 4, made exact): keep per slot the last W and, per face, the slack |n·W + d|; when re-projecting, if |n|·|ΔW| (a cheap bound, e.g. 60·(|Δx|+|Δy|+|Δz|)) is below the smallest slack, every face keeps its side, so reuse the visibility flags and edge list (no late faces, no wrong faces). Otherwise recompute and store. Report hit rate and T saved for straight flight, rolling, and F5's hard turns. Per-slot state: put it in each slot's F4c cache area or ask for space.
+- **3. C mirror pairs**, last and only after F7 has committed its Coriolis blueprint: restructure `XVERT` into the YZ/AX pair form (target ≈ +250 bytes, not X2's +486); `mkblue.py` finds mirror pairs automatically for any blueprint (singles otherwise), so F7's station and later ships benefit with no hand work.
+- **Not adopted:** B (shared products) and E (pre-shift on B) — X2 showed both slower.
+- Budget: F4 total **2,400**. Accept: all ship/flight tests bit-exact against the updated model, both builds; accuracy at least X2's D10 (max 1.74 / p99 0.93 px); T table before/after each step (near / mid / far ship, F5's 2-ship update straight and turning); emulator team check.
 
 ### F5 — Universe & flight model
 - **From F4c (7 Nov):** set `DSCACHE` to the slot's cache (`CACHE0 + n*CACHESZ`) before each `DRAWSHIP`; `DRAWCACHE` Carry = not cached (> 24 lines, only close ships) → re-project. Move `CACHE0`/`CACHESZ`/`CMAXL` from `ship.asm` to `config.asm` while you have it open.
