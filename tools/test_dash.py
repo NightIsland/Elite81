@@ -346,6 +346,8 @@ for key, cptr in (('three', TARGET), ('three_c', SL)):     # compass: still targ
 FLY_OK = set(ALLOWED)
 FLY_OK.update(range(S['FLYWS'], S['FLYWS'] + 256)); FLY_OK.update(range(S['DUSTWS'], S['DUSTWS'] + 256))
 FLY_OK.update(range(S['SHIPWS'], S['SHIPWS'] + 256)); FLY_OK.update(range(S['CACHE0'], S['CACHE0'] + NSLOT * S['CACHESZ']))
+if 'FCACHE0' in S:                                      # F4d face caches
+    FLY_OK.update(range(S['FCACHE0'], S['FCACHE0'] + NSLOT * S['CACHESZ']))
 for b in (0, 1):
     for i in range(VH * 32): m.memory[SCR[b] + i] = S['BG']
 call('FLINIT', scr_ok=(0, 0x10000))
