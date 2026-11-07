@@ -9,6 +9,9 @@ scaled; face normals |n| = 60, plane offsets d = n.v).  Format per ship:
      z < detail*16)
   NV x  db x,y,z            |c| <= 62 (inline multiply needs |m +- c| <= 127)
   NE x  db v1,v2,f1,f2      hull edges first, then detail
+  NF x  db nx,ny,nz / dw d
+  db NPAIR                  vertices 2k, 2k+1 (k < NPAIR) are mirror pairs
+                            (x,y,z), (-x,y,z), found automatically; then singles
   NF x  db nx,ny,nz / dw d  face visible when n.(camera->ship in ship axes) + d < 0
 Usage: tools/mkblue.py [out.asm]"""
 import math, os, sys
@@ -22,11 +25,24 @@ def blueprint(name, verts, edges, faces, visdist, detail_verts, detail):
     assert len(verts) <= 32 and len(faces) <= 14 and len(edges) <= 47 and r <= 127
     hull = [e for e in edges if not {e[0], e[1]} & detail_verts]
     edges = hull + [e for e in edges if {e[0], e[1]} & detail_verts]
+    used, order = set(), []                 # mirror pairs first, then singles
+    for i, v in enumerate(verts):
+        if i not in used and v[0]:
+            j = next((j for j in range(len(verts)) if j not in used and j != i
+                      and verts[j] == (-v[0], v[1], v[2])), None)
+            if j is not None:
+                order += [i, j]; used |= {i, j}
+    npair = len(order) // 2
+    order += [i for i in range(len(verts)) if i not in used]
+    new = {o: k for k, o in enumerate(order)}
+    verts = [verts[o] for o in order]
+    edges = [(new[a], new[b], f1, f2) for a, b, f1, f2 in edges]
     out = [f"{name}:", f"        db {len(verts)},{len(edges)},{len(faces)},{r},{visdist},"
            f"{len(hull)},{detail}   ; NV, NE, NF, radius, visdist*256, NEH, detail*16"]
     out += [f"        db {x},{y},{z}" for x, y, z in verts]
     out += [f"        db {a},{b},{f1},{f2}" for a, b, f1, f2 in edges]
     out += [f"        db {n[0]},{n[1]},{n[2]}\n        dw {d}" for n, d, _ in faces]
+    out += [f"        db {npair}                ; NPAIR"]
     return out
 
 # Coriolis station (Elite BBC blueprint, 160 -> 62 so |c| <= 62: scale 0.3875,

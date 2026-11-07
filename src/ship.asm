@@ -10,19 +10,21 @@
 ; Blueprints: see tools/mkblue.py (vertices, edges, faces with normals and
 ; plane offsets, radius, visibility distance).
 ;
-; Pipeline (DRAWSHIP): position to 16 bits, frustum / near / far tests;
-; per-ship pre-normalisation (Zc = (z*4) >> s in 128..255, Xc, Yc alike, the
-; shifts patched into PROJ); level of detail (detail edges only while
-; z < detail*16); s.6 matrix from the 2.14 axes patched into XVERT; back
-; faces: P scaled to bytes, W = A^T.P (9 MULS) scaled to <= 67,
-; face visible when n.W + d >> (k+j-6) < 0; visible edges are listed and
-; mark their vertices; each marked vertex is rotated (inline quarter squares,
-; exact in range: |m| <= 65, |v| <= 62) and projected by real Z: M = Zc +
-; rz >> (s+4), one shift into 128..255, then 16*q/M via RECIP[M] and PMUL
-; (16x8 + 8x8, no divide).  Lines on screen go to LINE, others to CLIP
-; first.  Beyond visdist the ship is a single pixel.  Every line drawn
-; (after clipping) is also kept in the slot's cache for DRAWCACHE (F4c).
-; Accuracy: projected vertices within 1.25 px of exact for this matrix.
+; Pipeline (DRAWSHIP): position to 16 bits; behind / frustum (|x| > z/2,
+; |y| > 7z/32, beyond 1.125 r) / near / far tests; per-ship pre-normalisation
+; (Zc = 4z >> s' in 256..511, Xc, Yc alike, the shifts patched into PROJ);
+; level of detail (detail edges only while z < detail*16); s.6 matrix from
+; the 2.14 axes patched into XVERT; back faces: P scaled to bytes, W = A^T.P
+; (9 MULS) scaled to <= 67, face visible when n.W + d >> (k+j-6) < 0, reused
+; from the slot's face cache when the change in W cannot flip it (exact);
+; visible edges are listed and mark their vertices; each marked vertex is
+; rotated (inline quarter squares, exact: |m| <= 65, |v| <= 62; a mirror pair
+; (x,y,z), (-x,y,z) shares one rotation as M.(0,y,z) +- M.(x,0,0)) and
+; projected by real Z: M = Zc + rz >> (s'+4), offset = 16 q / M by 8.8
+; logarithms (LOGC), RECIP + PMUL beyond 256 px.  Lines on screen go to LINE,
+; others to CLIP first.  Beyond visdist the ship is a single pixel.  Every
+; line drawn (after clipping) is kept in the slot's cache for DRAWCACHE.
+; Accuracy: vertices within 1.74 px (p99 0.93) of the exact 2.14 pose.
 ;
 ; Entry points (none touch IX, IY or AF'; MKRECIP uses the alternate set)
 ;   MKRECIP   build RECIP and the log tables (MKLOG); DSCACHE = CACHE0
@@ -69,6 +71,8 @@ RVX     equ SHIPWS+$ED          ; rotated vertex (1/64 units); first P >> k
 RVY     equ RVX+2
 RVZ     equ RVX+4
 WW      equ SHIPWS+$F3          ; camera->ship in ship axes, 3 words
+YZW     equ PW                  ; vertex stage: M.(0,y,z) (PW is free by then)
+AXW     equ WW                  ;               M.(x,0,0) (WW too)
 DSCACHE equ SHIPWS+$F9          ; cache DRAWSHIP fills (see header)
 LQV     equ SHIPWS+$FB          ; PROJ: |q| and M for the exact path
 LMV     equ SHIPWS+$FD
@@ -99,6 +103,7 @@ ALOG    equ $B200
 ;   +0 box (4), +4 NL lines ($FF = more than CMAXL: not cached),
 ;   +5 NL x (x0,y0,x1,y1) bytes: every line drawn, after clipping
         ASSERT (SHIPWS & $FF) == 0
+        ASSERT VIEWH == 112             ; DRAWSHIP's y frustum test is 7z/32
 
         MACRO LOGM              ; HL = 256 log2 HL (HL > 0).  Clobbers A, BC, DE
         ld bc,0                 ; C = shifts, B collects the bit shifted out
@@ -225,6 +230,20 @@ DRAWSHIP:
         ld (DSF.fp+1),hl        ; faces
         ld a,c
         ld (DSNF+1),a
+        ld e,a                  ; NPAIR after the faces; singles NV - 2 NPAIR
+        add a,a
+        add a,a
+        add a,e
+        ld e,a
+        add hl,de
+        ld a,(hl)
+        ld (DSV.np+1),a
+        add a,a
+        ld e,a
+        ld hl,DSV.nv+1
+        ld a,(hl)
+        sub e
+        ld (hl),a
         ld hl,(BP)              ; tests: B = r, C = r + r/8
         inc hl
         inc hl
@@ -251,8 +270,20 @@ DRAWSHIP:
         call FRUST
         jr z,.fx
         jp p,DSNONE0
-.fx:    srl d                   ; |Py| - Pz/4 - (r+r/8) > 0: outside
-        rr e
+.fx:    srl d                   ; |Py| - 7Pz/32 - (r+r/8) > 0: outside
+        rr e                    ; (view half-height 56 = 7/32 of 256)
+        ld h,d
+        ld l,e
+        srl h
+        rr l
+        srl h
+        rr l
+        srl h
+        rr l
+        ex de,hl
+        or a
+        sbc hl,de               ; Pz/4 - Pz/32
+        ex de,hl
         ld hl,(PW+2)
         call FRUST
         jr z,.fy
@@ -739,60 +770,68 @@ DSST:   ld a,0                  ; SMC: store?
         ld hl,NEED
         ld bc,80
         ldir
-DSVL:   ld de,NEED              ; rotate and project the marked vertices
+DSVL:   ld de,NEED              ; rotate and project the marked vertices:
 DSV:    ld hl,0                 ; SMC vertices
-.nv:    ld b,0                  ; SMC NV
+.np:    ld b,0                  ; SMC NPAIR: mirror pairs, one rotation each
+        inc b
+        jr .pn
+.pl:    ld a,(de)
+        inc e
+        ld c,a
+        ld a,(de)
+        dec e
+        or c
+        jr z,.px
+        push bc
+        push hl
+        push de
+        call VROT               ; YZ = M.(0,y,z), AX = M.(x,0,0)
+        call VADD               ; (x,y,z)
+        pop de
+        push de
+        ld a,(de)
+        or a
+        call nz,VPROJ
+        call VSUB               ; (-x,y,z)
+        pop de
+        push de
+        inc e
+        ld a,(de)
+        or a
+        call nz,VPROJ
+        pop de
+        pop hl
+        pop bc
+.px:    ld a,6
+        add a,l
+        ld l,a
+        jr nc,$+3
+        inc h
+        inc e
+        inc e
+.pn:    djnz .pl
+.nv:    ld b,0                  ; SMC singles (NV - 2 NPAIR)
+        inc b
+        jr .sn
 .v:     ld a,(de)
         or a
-        jr nz,.do
+        jr z,.vn
+        push bc
+        push hl
+        push de
+        call VROT
+        call VADD
+        pop de
+        push de
+        call VPROJ
+        pop de
+        pop hl
+        pop bc
 .vn:    inc e
         inc hl
         inc hl
         inc hl
-        djnz .v
-        jr .vd
-.do:    push bc
-        push hl
-        push de
-        ld a,(hl)
-        ld (XVERT+3),a
-        ld (XVERT+RS+3),a
-        ld (XVERT+2*RS+3),a
-        inc hl
-        ld a,(hl)
-        ld (XVERT+MQS+3),a
-        ld (XVERT+RS+MQS+3),a
-        ld (XVERT+2*RS+MQS+3),a
-        inc hl
-        ld a,(hl)
-        ld (XVERT+2*MQS+3),a
-        ld (XVERT+RS+2*MQS+3),a
-        ld (XVERT+2*RS+2*MQS+3),a
-        call XVERT
-        call PROJ
-        ld b,h
-        ld c,l
-        call BOXPT              ; A = outcode
-        pop hl                  ; -> NEED[i]
-        ld (hl),a               ; POC = NEED
-        push hl
-        ld a,l
-        sub NEED&255
-        add a,a                 ; PV + 4*i: x, y words
-        add a,a
-        ld l,a
-        ld (hl),e
-        inc l
-        ld (hl),d
-        inc l
-        ld (hl),c
-        inc l
-        ld (hl),b
-        pop de
-        pop hl
-        pop bc
-        jr .vn
-.vd:
+.sn:    djnz .v
         ld hl,EDL               ; draw the listed edges
 DSDRAW: ld a,(hl)
         inc a
@@ -1014,7 +1053,69 @@ BOXPT:  ld hl,SBOX
         or b
         ret
 
-;---- XVERT: RVX, RVY, RVZ = M . v (1/64 units), M and v patched in ----------
+; VROT: HL -> vertex x,y,z: patch them into XVERT and run it.  Clobbers all
+VROT:   ld a,(hl)
+        ld (XVERT+3),a
+        ld (XVERT+RS+3),a
+        ld (XVERT+2*RS+3),a
+        inc hl
+        ld a,(hl)
+        ld (XVERT+MQS+3),a
+        ld (XVERT+RS+MQS+3),a
+        ld (XVERT+2*RS+MQS+3),a
+        inc hl
+        ld a,(hl)
+        ld (XVERT+2*MQS+3),a
+        ld (XVERT+RS+2*MQS+3),a
+        ld (XVERT+2*RS+2*MQS+3),a
+        jp XVERT
+
+; VADD: RV = YZ + AX.  VSUB: RV = YZ - AX (the mirror vertex: m*(-x) =
+; -(m*x) exactly in quarter squares).  Clobber A, DE, HL
+        MACRO VSUM i, sub_
+        ld hl,(YZW+i)
+        ld de,(AXW+i)
+        IF sub_
+        or a
+        sbc hl,de
+        ELSE
+        add hl,de
+        ENDIF
+        ld (RVX+i),hl
+        ENDM
+VADD:   VSUM 0,0
+        VSUM 2,0
+        VSUM 4,0
+        ret
+VSUB:   VSUM 0,1
+        VSUM 2,1
+        VSUM 4,1
+        ret
+
+; VPROJ: project RV for the vertex whose NEED byte DE points at: its outcode
+; there, its screen x, y in PV.  Clobbers all
+VPROJ:  push de
+        call PROJ
+        ld b,h
+        ld c,l
+        call BOXPT              ; A = outcode
+        pop hl
+        ld (hl),a
+        ld a,l
+        sub NEED&255
+        add a,a
+        add a,a
+        ld l,a
+        ld (hl),e
+        inc l
+        ld (hl),d
+        inc l
+        ld (hl),c
+        inc l
+        ld (hl),b
+        ret
+
+;---- XVERT: YZW = M.(0,y,z), AXW = M.(x,0,0) (1/64 units), M and v patched in
         MACRO MULQ              ; push m*v; exact while |m +- v| <= 127
         ld b,0                  ; SMC M[r][c]
         ld c,0                  ; SMC v[c]
@@ -1037,23 +1138,23 @@ BOXPT:  ld hl,SBOX
         ld l,c
         push hl
         ENDM
-        MACRO MROW dest
+        MACRO MROW dyz, dax     ; row r: YZ[r] = m1*y + m2*z, AX[r] = m0*x
         MULQ
         MULQ
         MULQ
         pop de
         pop hl
         add hl,de
-        pop de
-        add hl,de
-        ld (dest),hl
+        ld (dyz),hl
+        pop hl
+        ld (dax),hl
         ENDM
-XVERT:  MROW RVX
-.r1:    MROW RVY
-.r2:    MROW RVZ
+XVERT:  MROW YZW, AXW
+.r1:    MROW YZW+2, AXW+2
+.r2:    MROW YZW+4, AXW+4
         ret
 RS      equ XVERT.r1-XVERT      ; row stride
-MQS     equ (RS-8)/3            ; one MULQ
+MQS     equ (RS-10)/3           ; one MULQ
         ASSERT XVERT.r2-XVERT.r1 == RS && RS < 256
 
 ;---- PROJ: RVX..RVZ -> DE = screen x, HL = screen y (16-bit) -----------
@@ -1122,7 +1223,7 @@ LOGP:   ld a,h
         or l
         ret z                   ; q = 0
         ld (LQV),hl
-        call LOG16
+        LOGM
 .lz:    ld de,0                 ; SMC 256 (log2 M - 4)
         or a
         sbc hl,de               ; H = octave, L = fraction of log2(16q/M)

@@ -222,7 +222,7 @@ def model(pos, axes, typ=0):
         return out
     neg = lambda v: s16(-v)
     if s16(abs(px) if px != -32768 else px) - (pz >> 1) - r98 > 0 or \
-       s16(abs(py) if py != -32768 else py) - (pz >> 2) - r98 > 0:
+       s16(abs(py) if py != -32768 else py) - ((pz >> 2) - (pz >> 5)) - r98 > 0:
         return out
     if pz < 128:                                        # pre-normalisation (D10:
         sh = 1                                          # Zc = 4z >> s' in 256..511)
@@ -375,6 +375,14 @@ def compare(pos, axes, tag):
         stats['dots'] += 1
     else:
         stats['none'] += 1
+        if max(2 * RAD, 64) <= pos[2] < VD * 256:          # culled by the frustum:
+            for v in V:                                     # nothing may be in view
+                X, Y, Z = (pos[c] + sum(axes[k][c] / 16384 * v[k] for k in range(3))
+                           for c in range(3))
+                sx, sy = CENX + 256 * X / Z, CENY - 256 * Y / Z
+                check('culled but in view', not (0 <= sx <= 255 and 0 <= sy < VH),
+                      f"{tag} pos={pos}")
+            stats['culled'] = stats.get('culled', 0) + 1
 
 # demo orientations at demo distances, and random poses
 for i in range(64):
@@ -500,7 +508,8 @@ for i in range(64):
         segs_all += 1
 
 # ---- report -------------------------------------------------------------------
-print(f"cases: {stats['drawn']} drawn, {stats['dots']} dots, {stats['none']} not drawn; "
+print(f"cases: {stats['drawn']} drawn, {stats['dots']} dots, {stats['none']} not drawn "
+      f"({stats.get('culled', 0)} by the frustum, none of them in view); "
       f"{stats['clipped']} off-screen vertices")
 print(f"projection error (vs exact for the s.6 matrix): max {stats['proj']:.3f} px")
 pipes.sort()
