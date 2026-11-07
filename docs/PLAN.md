@@ -34,6 +34,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | done (7 Nov): emulator check passed (`card.p` at $8000, `elite81.p` Cobra double-buffered) | 1,368 (+308 static blueprints) | all harness tests pass, both builds; Cobra update ≈ 165K T (7.2 frames), vertices ≈ 70% of it; **emulator check of `card.p` and `elite81.p` at $8000 needed** |
 | F4b | Ship drawing speed | F4 | +400 (F4 total 1,800) | done (7 Nov), accepted; targets revised (ARCH §6a); team check pending | 1,708 (F4 total; +2 blueprint) | all tests pass, both builds; demo 175K → 130K T, far 136K → 74K, near 159K → 139K; floor analysis and options in Results |
 | F4c | Projection cache per slot | F4b | +100 (F4 total 1,900) | done (7 Nov); team check pending | 1,832 (F4 total) | all tests pass, both builds; cache 101 bytes (≤ 24 lines), redraw bit-identical; DRAWCACHE ≈ 6K T far, 12K mid, 24K near |
+| X1 | Experiment: line algorithms | F2b, F4 | none (not in the game build) | not started | | off the main path; feeds the F14 decision |
 | F5 | Universe & flight model, stardust | F4 | 900 | in progress | | **M2**; schedules re-projection by distance using F4c |
 | F6 | Dashboard & scanner | F5 | 650 | not started | | |
 | F7 | Planet, sun, station, safe zone | F5 | 650 | not started | | |
@@ -227,6 +228,16 @@ Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 
 - Split drawing so a slot's projection can be reused: `DRAWSHIP` also writes, to a caller-given cache, the projected points it used and the visible-edge list (with each line's clipped/unclipped form); a new `DRAWCACHE` (HL = cache, DE = box) redraws a cache into `DRAWBUF` in the current mode and returns the same box.
 - Cache size per slot: fix the maximum (≤ 102 bytes) in a compact form (e.g. byte coordinates for on-screen points, a flag for clipped edges) and report it. Workspace: $AA00–$ABFF (5 slots), or ask for more.
 - Accept: `DRAWCACHE` output bit-identical to the `DRAWSHIP` call that filled the cache (harness, both builds, random poses incl. clipped ones); T-states for `DRAWCACHE` near/far recorded. Budget F4 total 1,900.
+
+### X1 — Experiment: line algorithms (7 Nov)
+- Purpose: measure, not ship. Compare four x-major/y-major line routines on real data, so the F14 "faster lines" decision rests on figures.
+  - **A. Current** `LINE` (F2b: Bresenham, x-major collects pixels per byte).
+  - **B. Mirrored Bresenham:** one error update per pair of pixels, drawing from both ends; the far end's address, mask and collected byte in BC'/DE'/HL' (free, ARCHITECTURE §6). Must give exactly A's pixels (tie-break rule as needed).
+  - **C. Run-length slice** for x-major lines (whole runs via a mask table), A's loop or B for the rest. Must give exactly A's pixels.
+  - **D. Elite's DDA:** one divide per line for an 8-bit slope, accumulator + carry per pixel (bbcelite.com "Elite's line-drawing algorithm"). Pixels may differ: count differing pixels per line and the worst distance from the true line.
+- Data: the 64 F4 demo poses (their visible line lists, from `tools/test_ship.py`'s model), plus random lines by octant and length (5–255 px).
+- Rules: work only in `exp/` (e.g. `exp/lines.asm` assembled by its own script, and a harness in `exp/`); **do not change `src/` or the game build**. Ink mode only; one INVERT build is enough.
+- Report: per variant — bytes, T per pose (mean/max over the 64), T per pixel by class (shallow / ≈45° / steep / very shallow < 1/8), and pixel exactness. Add the result under Results and a one-line recommendation for F14.
 
 ### F5 — Universe & flight model
 - **Notes from F4 (6 Nov):** orientation vectors must stay ≤ $4080 per component (s.6 rounding to 65; `XVERT`'s unchecked multiply) — orthonormalising keeps them ≤ $4000; ship positions must fit 16 bits for drawing (24-bit store); use the 6 spare bytes in the 36-byte block, ask before growing it; boxes are one per slot per buffer, all clears before all draws. Workspace allocated: slots + boxes $A800–$A8FF, stardust $A900–$A9FF (ARCHITECTURE §5). Work to the revised frame targets in ARCHITECTURE §6a: re-project near ships every update, mid every 2nd, far every 4th (tune the thresholds), and redraw held ships from F4c's cache with `DRAWCACHE`. Until F4c lands, call `DRAWSHIP` every update.
