@@ -50,10 +50,10 @@ Source studied: Mark Moxon's fully commented BBC Micro cassette Elite (elite.bbc
 | Item | Budget |
 |---|---|
 | System vars, BASIC lines, collapsed D_FILE, ROM margin | 200 |
-| Code (all features) | 11,800 (raised 7 Nov from 11,000; static lowered to match) |
-| Static data: sine 256, ship blueprints ≈ 1,100 (4 types), text tokens ≈ 1,200, misc ≈ 150 | 2,700 |
+| Code (all features) | 12,600 (raised 7 Nov; measured static data is far below its old 3,500 allowance) |
+| Static data: sine 256, ship blueprints 842 (4 types, built), text tokens ≈ 1,200, misc ≈ 150 | 2,450 |
 | Stack ($7F80–$7FFF) | 128 |
-| **Headroom** | **≈ 800** |
+| **Headroom** | **≈ 300** (the test card, ≈ 800, is also dropped from the final build) |
 
 **$8000–$BFFF — built at run time (data only):**
 

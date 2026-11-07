@@ -11,6 +11,9 @@ Read `docs/ARCHITECTURE.md` first. Last revised: 2026-11-06 (v3.1 — F0/F1 pass
 
 ## Parallel threads in one folder
 
+**The shared folder always stays on `main`** (7 Nov: a `git checkout f8` there silently put other threads' commits on `f8`). Never `git checkout`/`switch` in `~/Desktop/Projects/Elite81`. If your work must go on a branch (e.g. over budget), use a worktree inside the folder: `git worktree add .worktrees/<name> -b <name>`, build and test there, and say so in your report; `.worktrees/` is ignored.
+
+
 Two feature threads may work at the same time only on disjoint modules. Shared files (`src/main.asm` include list, `src/config.asm`, `src/test.asm`, `tools/sizes.py`, `README.md`, this file) take small additive edits only. Commit **only your own hunks**, and check that the committed tree builds and passes on its own (e.g. `git stash -u --keep-index`, build + tests, `git stash pop`), as F3 did. Never commit, revert or "fix" another thread's uncommitted work: report it to the architect.
 
 ## How a feature thread works
@@ -37,18 +40,20 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | X1 | Experiment: line algorithms | F2b, F4 | none (not in the game build) | done (7 Nov) | — (`exp/` only) | A stays fastest on ship lines (B 0.76×, C 0.95×, D 0.81× per pose); A's time is per-line setup (25%) and x-major y-steps (20%): F14 should target those |
 | X2 | Experiment: vertex pipeline | F4c | none (not in the game build) | done (7 Nov) | — (`exp/x2/` only) | baseline is ≈ 4.3K T/vertex (projection 2.4K), not 3.1K; **D10 log projection: −0.8K/vertex, −7 to −14K per ship, accuracy ≥ F4c** (+205 code, 1,280 tables); C mirror pairs −0.3K more, exact; B and E slower: rejected |
 | F4d | Vertex & face speed (X2: log projection, mirror pairs, exact face reuse) | X2 | +860 (F4 total 2,760, raised 7 Nov) | done (7 Nov), accepted: −11% straight, −10% turning on the 2-ship update; emulator check passed (combined build with F6, F7) | 2,684 (F4 total) | all tests bit-exact, both builds, Cobra + Coriolis; accuracy = X2 D10 (1.74 / 0.93 px); 2-ship update 182K → 162K straight, 227K → 205K turning |
-| F5 | Universe & flight model, stardust | F4 | 1,500 (raised 7 Nov) | done (7 Nov): **M2 reached**; emulator: flies correctly, jerky (accepted while optimising) | 1,456 | all tests pass, both builds; 10,000 frames of hard turning: axes \|len−1\| ≤ 1.2%, \|dot\| ≤ 0.9%; re-projection every 1st/2nd/4th update by z via F4c; 2 ships at z 400–1,500: 182K T straight, 227K turning |
+| F5 | Universe & flight model, stardust | F4 | 1,510 (raised 7 Nov; F8 + F7b hooks) | done (7 Nov): **M2 reached**; emulator: flies correctly, jerky (accepted while optimising) | 1,456 | all tests pass, both builds; 10,000 frames of hard turning: axes \|len−1\| ≤ 1.2%, \|dot\| ≤ 0.9%; re-projection every 1st/2nd/4th update by z via F4c; 2 ships at z 400–1,500: 182K T straight, 227K turning |
 | F6 | Dashboard & scanner | F5 | 1,050 (raised 7 Nov) | done (7 Nov): emulator check passed | 1,003 (+6 in F5) | all tests pass, both builds; view 112 + dashboard 32; 3 ships moving 7.3K T, 3 still 6.2K (target 4K), none 3.5K; budget request and cuts in Results |
 | F7 | Planet, sun, station, safe zone | F5 | 1,150 (raised 7 Nov) | done (7 Nov), accepted and merged; emulator check passed | 1,139 (+13 in F5, +19 in F2) | all tests pass, both builds (view 112, with F4d and F6); Coriolis blueprint on `main` (`9d1fc4a`); compass → planet; **speed targets missed**: start view (planet r 88) ≈ 127K T, sun r 16 ≈ 43K, r 32 ≈ 87K; options in Results |
-| F7b | Planet & sun speed: hold unchanged bodies, sun span heap, on-screen polygon path | F7 | +180 (F7 total 1,330) | built (7 Nov), **over budget: code on branch `f7b`, decisions needed** (budget; F5's dust made EOR; span heap dropped); team check pending | 1,537 (F7 total; +5 in F5) | all tests pass, both builds; start view still **226K → 74K T**, flying straight 250K → 130K, rolling 238K → 156K; hold = repaint, frame for frame; details in Results |
-| F8 | Combat | F6, F7 | 1,300 (set 7 Nov: every feature so far needed ≈ 1.5× its first budget) | done (7 Nov) on branch `f8`, team check pending | 1,296 (+21 in F5, +291 static blueprints) | all tests pass, both builds (`test_combat.py` new); Sidewinder + Viper (hull-generated); hit = every ship whose drawn box touches the crosshair; STEPF + CBUPD: 0 / 1 / 2 / 3 attackers 48K / 121K / 175K / 236K T (2-ship dogfight ≈ 6 updates/s, planet off); **M3** |
+| F7b | Planet & sun speed: hold unchanged bodies, sun span heap, on-screen polygon path | F7 | +390 (F7 total 1,540, raised 7 Nov) | done (7 Nov), accepted: EOR dust and dropped span heap approved; merged; emulator check passed | 1,537 (F7 total; +5 in F5) | all tests pass, both builds; start view still **226K → 74K T**, flying straight 250K → 130K, rolling 238K → 156K; hold = repaint, frame for frame; details in Results |
+| F8 | Combat | F6, F7 | 1,310 (+10 for the laser/planet damage fix at merge) | done (7 Nov), merged: **M3** — works end to end in the emulator (laser, hit, explosion, collision, shields); not yet *playable* (see F8b) | 1,296 (+21 in F5, +291 static blueprints) | all tests pass, both builds (`test_combat.py` new); Sidewinder + Viper (hull-generated); hit = every ship whose drawn box touches the crosshair; STEPF + CBUPD: 0 / 1 / 2 / 3 attackers 48K / 121K / 175K / 236K T (2-ship dogfight ≈ 6 updates/s, planet off); **M3** |
+| P1 | Performance pass (whole-frame profile, then best T per byte) | F8 | +600 | not started | | before F8b; parallel with F9 |
+| F8b | Handling & feel | P1 | +120 | not started | | tuning after P1 |
 | F9 | Galaxy generation & token text | F2 | 600 | not started | | can start after F2 |
 | F10 | Market & cargo | F9 | 400 | not started | | |
 | F11 | Hyperspace & fuel | F8, F9 | 250 | not started | | |
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
 | F14 | Performance & polish | M4 | headroom | not started | | |
-| | **Total code** | | **≈ 11,580** | | | ceiling 11,800 (ARCHITECTURE §3, raised 7 Nov; static 2,700). Built F0–F7 ≈ 7,600 |
+| | **Total code** | | **≈ 12,630** | | | ceiling 12,600 + review at P1 (ARCHITECTURE §3, revised 7 Nov). Built F0–F8 ≈ 9,370 |
 
 Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 16-bit orientation, inside the 16K map) · **M2** fly among drifting ships · **M3** a playable dogfight · **M4** trade, jump, fight, dock.
 
@@ -519,6 +524,17 @@ Branch `f8`. New `src/combat.asm` (COMBAT 1,296 of 1,300); `mkblue.py` adds **Si
 - **Speed:** a 2-ship dogfight should stay at ≥ 5 updates/s (ARCHITECTURE §6a); report `STEPF` + combat T for 0–3 attackers.
 - Accept: playable dogfight (team check); harness tests of the hit test, damage, tactics steering (converges on a target), explosion box cleanup in both buffers, spawn rules incl. the safe zone.
 
+### P1 — Performance pass (7 Nov, pulled forward from F14)
+- **Why now:** M3 works, but at ≈ 4–6 updates/s each update turns ≈ 14° at full roll, so distant ships can't be aimed at, and close ships jump. Frame rate is the base of playability; tune handling (F8b) after it.
+- **1. Profile first:** a whole-update profile (instruction-level, as X2's `prof.py`) for: start view still and straight; 2-ship dogfight straight and turning; 3 attackers turning; far ships only. Break down by module and routine: dust, flight model, TIDY, vertices, faces, lines, clears, planet/sun, DASH, combat, FLIP wait.
+- **2. Then implement in order of T saved per byte**, re-measuring after each, from the F14 list (below) and whatever the profile shows. Expected leaders: dust (35–50K per update: inline zoom, cheaper re-scatter, or fewer dots), 9-bit quarter-square table (every multiply on the fast path; 1K table in upper RAM), screen row-address table for line/plot setup, x-major y-step inline, PUSH band for wide `CLRBOX`, TIDY in `FLIP`'s idle wait, `DASH` half-slot scan.
+- Memory for speed (ARCHITECTURE §6b): tables from the pool $B800–$BFFF (ask for addresses); code budget +600 for P1 overall, in whichever modules it lands (raise each module's row as you go and report).
+- Accept: every suite bit-exact (update models where outputs change, e.g. dust); before/after table per scenario; target **2-ship dogfight turning ≥ 7 updates/s, 3 attackers ≥ 5**; emulator team check.
+
+### F8b — Handling & feel (after P1)
+- Controls tuned to the measured update rate: maximum roll/pitch rates and ramp so that a tap gives a small, precise turn (aiming at a distant ship possible) and holding gives a full turn; consider a non-linear ramp. Enemy attack speeds and turn rates per type tuned so close ships don't jump across the view between updates. Laser hit tolerance (±2 px now) reviewed against the update rate.
+- Constants should live in one table so the team can tune by ear. Accept: team play check ("can I zero in on a distant ship and follow a close one?").
+
 ### F9 — Galaxy & text
 - Galaxy 1 seeds and twisting, system data, names from 2-letter tokens, recursive token printer, short-range chart, system data screen.
 - Accept: first systems match Elite's known values (Tibedied, Lave…) in a harness test.
@@ -537,6 +553,8 @@ Branch `f8`. New `src/combat.asm` (COMBAT 1,296 of 1,300); `mkblue.py` adds **Si
 - Commander block via ZXpand+ file save or tape.
 
 ### F14 — Performance & polish
+- **Note (7 Nov):** much of this list moves into **P1**; F14 keeps what P1 leaves and the polish.
+- **From F8 (7 Nov), not built:** enemy laser lines (only the shield bar shows hits), missiles/ECM (phase 2), police reaction to shooting the station.
 - **Candidates recorded so far (architect, 6 Nov):** F2b's RET-patch on the last x-major byte (≈ +45 bytes, removes 9 of 31 T per pixel); restoring the per-pixel loop for steep x-major lines (≈ +45 bytes) if F4's measurements show 45°-ish edges dominate; mode-specific HSPAN middle store (≈ +15 bytes, F7 may take it for the sun); unrolled `DIV16` (≈ +130 bytes, −200 T). PUSH clearing (ARCHITECTURE §6): (a) `CLRLINES` for full-width clears — 256×128 view ≈ 23,400 T vs 51,554 now, ≈ +40 bytes; (b) `CLRBOX` switching to a full-width PUSH band when a box is ≥ 12 bytes (96 px) wide, the break-even point, which speeds the worst frames (a close ship) by up to 2.2×. From F6 (7 Nov): `DASH` with nothing changing is 6.2K with 3 ships (target 4K; accepted) — scan half the slots per update (−1.5K) or upper-RAM mapping tables (−0.3K/ship); new dust spawns only in the middle ±32 lines at `VIEWH` 112 (uniform spawn needs a few bytes in `RNDV`/`STARNEW`). From F5 (7 Nov): dust is ≈ 35K T per update straight / 50K turning — inline zoom (≈ +20 bytes, −7K) or `NDUST` 8 (−12K); specialised high-byte rotate for turning (≈ +40 bytes, −3K per ship); run TIDY in `FLIP`'s busy-wait (≈ ½ frame per update otherwise idle); ZXpand+ joystick. **Lines, from X1 (7 Nov): keep the current Bresenham** (mirrored 0.76×, Elite DDA 0.81×, slices 0.95× on ship poses). Target instead the per-line setup (≈ 25% of line time: row-address table for `ADDR`, separate up/down loop copies instead of 4 direction SMC stores) and the x-major y-step (≈ 20%: inline it in each unrolled block, est. −25–35 of 89 T); run slices only for long very-shallow lines if a profile shows them (2.4× per pixel there; tables in upper RAM). Also from F4b (7 Nov): affine projection for far ships (≈ −20K far, +150 bytes); 8-bit-mantissa reciprocal (≈ −0.5K/vertex, ≈ 2 px); cached face visibility (≈ −5K); 128 display lines (+14% CPU). Decide from a whole-frame profile, not in isolation.
 - **From X1 (7 Nov):** keep the current Bresenham (mirrored, run-slice and DDA variants all slower on ship lines); target its per-line setup (≈ 25% of line time) and x-major y-step (≈ 20%); very-shallow run slices (2.4× per pixel below 1/8, ≈ 400 code + 393 table bytes as built) only if a profile shows long shallow edges.
 - Profile the frame, spread work across frames, tune spawning, reduce flicker, spend leftover bytes.

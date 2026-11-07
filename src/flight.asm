@@ -28,7 +28,8 @@
 ; Stardust: NDUST dots: screen x,y (1/128 px from the centre) and inverse
 ; depth w (8.8, z = 4096/w).  Flying dz forward scales x, y and w by
 ; 1 + dz*w/4096 (no divide); roll rotates x,y; pitch moves y.  A dot that
-; leaves the view or comes too near is scattered again.
+; leaves the view or comes too near is scattered again.  Drawn and erased in
+; EOR (F7b): an erase restores what was under the dot.
 ;
 ; Entry points (none touch IX, IY or AF'; all clobber everything but RAND)
 ;   FLY      program start (M2): init, then STEPF and FLIP forever
@@ -442,8 +443,8 @@ STEPF:  call KEYSCAN
         ld a,8
 .b0:    ld (UBOX),hl
         ld (UDOLD),a
-        ld a,GM_PAPER
-        call GMODE
+        ld a,GM_EOR             ; (dust is EOR: erasing restores what was
+        call GMODE              ; under it, so held planets keep, F7b)
         ld hl,(UAX+2)           ; ---- dust: erase, move
         ld (UPNT),hl
         ld hl,DUST
@@ -649,7 +650,9 @@ STEPF:  call KEYSCAN
         ld l,a
         cp (SLOTS+NSLOT*SHIPSZ)&255
         jp nz,.ds
-        ld hl,DUST              ; dust
+        ld a,GM_EOR             ; dust (EOR, F7b)
+        call GMODE
+        ld hl,DUST
         ld b,NDUST
 .dp:    push bc
         push hl

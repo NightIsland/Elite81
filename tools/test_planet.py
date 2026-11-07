@@ -3,8 +3,11 @@
 
 Bit-exact Python models of SHEAR's 24-bit mode (SH24X), PLMOVE (24-bit roll,
 pitch and dz of the bodies, the far station's axes, its spin) and PLDRAW
-(projection, box, planet polygon through CLIP + Bresenham, sun disc by
-midpoint spans) must match the Z80.  Floats check the integers: SH24X against
+(projection, box, planet polygon through CLIP + Bresenham or LINE, sun disc
+by midpoint spans) must match the Z80.  F7b: holding unchanged bodies must
+give exactly the frames of repainting everything every update (lockstep, both
+buffers, Cobras, station and EOR dust crossing planet and sun); PLDMG on the
+outline forces a redraw, inside the planet's inner box it does not.  Floats check the integers: SH24X against
 the exact product, the projection against 256x/z, the drawn planet against a
 true circle (roundness), the spin rate.  Two updates in one buffer must leave
 only the second drawing (the box covers everything drawn).  Station hand-off
@@ -77,6 +80,7 @@ for ws in ('SHIPWS', 'FLYWS', 'DUSTWS', 'PLWS'):
 allow(S['CACHE0'], S['CACHE0'] + NSLOT * S['CACHESZ'])
 if 'DASHWS' in S:                       # F6, when present
     allow(S['DASHWS'], S['DASHWS'] + 256)
+allow(S['HWN'], S['HWN'] + 512)          # F7b sun half-widths, states
 if 'FCACHE0' in S:                      # F4d face caches
     allow(S['FCACHE0'], S['FCACHE0'] + NSLOT * S['CACHESZ'])
 LOW = (0x4009, 0xC000)
@@ -215,7 +219,7 @@ check('PLINIT station', get_blk(STBLK) == ([0, 0, 2000], ident()) and stptr() ==
 if 'DCPTR' in S:
     check('PLINIT compass: DCPTR = planet, S_TYPE 0', rd16(S['DCPTR']) == S['PPOS']
           and m.memory[S['PPOS'] + O_TYPE] == 0)
-check('PLINIT boxes empty', all(m.memory[S['PBOX'] + 4 * i + 2] == 0xFF for i in range(4)))
+check('PLINIT nothing drawn', all(m.memory[S['BST'] + S['RSZ'] * i + 7] == 0xFF for i in range(4)))
 
 # random states, station far (beyond +-16,383) and in a slot
 for i in range(400):
@@ -363,7 +367,7 @@ def proj(pos, rs):
         return None
     R = RECIP[(z >> 5) - 128]
     r = (R + (1 << (rs + j - 1))) >> (rs + j)
-    if r >= 256:
+    if r >= 255 or r == 0:
         return None
     sx = CENX + ((((x * R) >> 16) + 4) >> 3)
     sy = CENY - ((((y * R) >> 16) + 4) >> 3)
@@ -423,8 +427,9 @@ def model_draw(bs):
 def to_screen(pix): return bytes(BG ^ b for b in pix)
 def drawbuf(): return S['SCREEN'] if m.memory[S['DRAWBUF']] == S['SCREEN'] >> 8 else S['SCREEN_B']
 def boxes_now():
-    base = S['PBOX'] + (0 if m.memory[S['DRAWBUF']] == S['SCREEN'] >> 8 else 8)
-    return [tuple(m.memory[base + 4 * b + i] for i in range(4)) for b in range(2)]
+    R = S['RSZ']
+    base = S['BST'] + (0 if m.memory[S['DRAWBUF']] == S['SCREEN'] >> 8 else 2 * R)
+    return [tuple(m.memory[base + R * b + 5 + i] for i in range(4)) for b in range(2)]
 
 call('FLINIT'); call('PLINIT')
 m.memory[S['DRAWBUF']] = S['SCREEN'] >> 8
@@ -476,21 +481,49 @@ print(f"PLDRAW: {stats['cases']} cases bit-exact (planet drawn {stats['drawn'][0
       f"centre within {stats['err']:.2f} px of 256x/z, radius within {stats['rerr']:.2f} px + 0.4%, "
       f"planet pixels within {stats['round']:.2f} px of the circle")
 
-# ---- T-states -------------------------------------------------------------------
-def time_draw(pos, body):
+# ---- PLDMG from others: on the outline -> redraw; inside the inner box -> held ----
+def hold_case(box, want_redraw):
     call('FLINIT'); call('PLINIT')
+    wr16(S['UBOX'], S['BOXES'])
+    set_bodies([[0, 0, 40000], [0, 0, -1000]])      # planet r 52 at the centre
+    m.memory[S['DRAWBUF']] = S['SCREEN'] >> 8
+    m.set_memory_block(S['SCREEN'], bytes([BG]) * SSIZE)
+    call('PLDRAW')
+    t_hold = call('PLDRAW')
+    b0, d0, c0, e0 = box
+    call('CLRBOX', b=b0, d=d0, c=c0, e=e0)
+    call('PLDMG', b=b0, d=d0, c=c0, e=e0)
+    t = call('PLDRAW')
+    S0 = drawbuf()
+    want, _ = model_draw([[0, 0, 40000], [0, 0, -1000]])
+    check('PLDMG repair', mem(S0, S0 + SSIZE) == to_screen(want), box)
+    check('PLDMG decision', (t > 2 * t_hold) == want_redraw, f"{box} {t} {t_hold}")
+    return t_hold, t
+th, tr = hold_case((120, 140, 0, 10), True)           # across the top of the ring
+hold_case((110, 150, 40, 70), False)                  # inside the inner box
+hold_case((176, 190, 50, 60), True)                   # across the right edge
+print(f"PLDMG: outline hit redraws ({tr} T), inner box hit holds ({th} T)")
+
+# ---- T-states -------------------------------------------------------------------
+def time_draw(pos, body, dx):
+    call('FLINIT'); call('PLINIT')
+    wr16(S['UBOX'], S['BOXES']); m.memory[S['UDOLD']] = 6    # as STEPF leaves them
+    for d in range(S['NDUST']):                               # dust out of the way
+        m.memory[S['DUST'] + d * S['DSZ'] + 6] = 0
+        m.memory[S['DUST'] + d * S['DSZ'] + 7] = VH - 1
     set_bodies([pos, [0, 0, -1000]] if body == 0 else [[0, 0, -1000], pos])
     m.memory[S['DRAWBUF']] = S['SCREEN'] >> 8
     m.set_memory_block(S['SCREEN'], bytes([BG]) * SSIZE)
-    call('PLDRAW')                               # fills the box
-    t = call('PLDRAW')                           # clear + draw (same buffer)
-    return t
-print("PLDRAW T-states (clear the old box + project + draw), centred:")
+    call('PLDRAW')
+    p2 = [pos[0] + dx * pos[2] // 256, pos[1], pos[2]]       # dx pixels across
+    set_bodies([p2, [0, 0, -1000]] if body == 0 else [[0, 0, -1000], p2])
+    return call('PLDRAW')
+print("PLDRAW T-states, centred (moved 2 px since this buffer's last update / held):")
 for body, name, R in ((0, 'planet', 8192), (1, 'sun', 65536)):
     row = []
     for r in (4, 8, 16, 32, 64, 96):
         z = 256 * R // r
-        row.append(f"r {r:2}: {time_draw([0, 0, z], body):6}")
+        row.append(f"r {r:2}: {time_draw([0, 0, z], body, 2):6} / {time_draw([0, 0, z], body, 0):5}")
     print(f"  {name:6} " + ', '.join(row))
 call('FLINIT'); call('PLINIT')
 set_bodies([[0, 0, -1000], [0, 0, -1000]])
@@ -542,6 +575,40 @@ while frames < a.frames:
 check('station axes unit', worst_len < 0.02 and worst_dot < 0.02, f"{worst_len:.4f} {worst_dot:.4f}")
 print(f"STEPF run: {frames} frames, {upd} updates, station seen as {sorted(seen)}; "
       f"axes |len-1| <= {100 * worst_len:.2f}%, |dot| <= {100 * worst_dot:.2f}%")
+
+# ---- hold and repair: identical to repainting everything every update ----------
+def flight(seed, n, repaint, setup):
+    r2 = random.Random(seed)
+    call('FLINIT'); call('PLINIT'); setup()
+    m.memory[S['DRAWBUF']] = S['SCREEN'] >> 8
+    m.set_memory_block(S['SCREEN'], bytes([BG]) * SSIZE * 2)
+    views, held = [], 0
+    for u in range(n):
+        if u % 12 == 0:
+            press(*r2.choice([(), (), ('SP',), ('Z',), ('P',), ('O', 'Q'), ('A',), ('SP', 'P')]))
+        if repaint:                                  # both bodies damaged in this buffer
+            for b in range(2):
+                R = S['RSZ']
+                m.memory[S['BST'] + (0 if m.memory[S['DRAWBUF']] == S['SCREEN'] >> 8 else 2 * R) + R * b + 9] = 1
+        b = drawbuf()
+        before = mem(S['BST'], S['BST'] + 40)
+        step(r2.randint(1, 5), guard=u % 50 == 0)
+        views.append(mem(b, b + VH * 32))
+    return views
+def lockstep(name, setup, n=700):
+    a, b = flight(11, n, False, setup), flight(11, n, True, setup)
+    bad = [u for u in range(n) if a[u] != b[u]]
+    check(f'hold = repaint ({name})', not bad, f"first differing update {bad[:3]}")
+    return n - len(bad)
+def start_view(): pass
+def crowded():                                   # sun and planet overlapping mid-view
+    set_bodies([[2500, -600, 60000], [-6000, 3000, 420000]])
+    put_blk(STBLK, [300, 100, 2500], ident())
+hold_stats = {}
+orig_pldraw = None
+for name, setup in (('start view', start_view), ('sun over planet', crowded)):
+    k = lockstep(name, setup)
+    print(f"hold vs repaint, {name}: {k} updates identical (both buffers, spawning, turning, dust)")
 
 # ---- PNGs -------------------------------------------------------------------------
 if a.png:

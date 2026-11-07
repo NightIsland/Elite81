@@ -633,6 +633,9 @@ LASOFF: ld a,(DRAWBUF)
         or a
         ret z
         ld (hl),0
+        ld bc,0                 ; F7b: a held planet/sun under the lines
+        ld de,$FF00+VIEWH-1     ; must be redrawn: damage the whole view
+        call PLDMG              ; (architect, merge of F7b + F8)
         ld a,GM_PAPER           ; whatever mode STEPF's dust left
         call GMODE
         ld hl,LLAS
