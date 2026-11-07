@@ -31,7 +31,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F2 | Pixels, EOR lines, clipping, text | F1 | 650 | done (6 Nov) | 649 | all harness tests pass; draws via `DRAWBUF`; 100-px line 7.1–10.6K T; clip within 0.5 px |
 | F2b | Ink/paper/EOR modes, CLRBOX, faster lines | F2 | +250 (F2 total 900) | done (6 Nov) | 871 (F2 total) | all tests pass, 3 modes × 2 builds; horizontal line 1.7× faster, 45° 1.2× slower; CLRBOX 64×48 = 6,796 T |
 | F3 | Maths core | F0 | 650 (+512 static, 512 runtime) | done (6 Nov) | 304 (+256 static, 512 runtime) | all harness tests pass; `MULS` now full-range |
-| F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | done, team check pending (6 Nov); accepted by architect | 1,368 (+308 static blueprints) | all harness tests pass, both builds; Cobra update ≈ 165K T (7.2 frames), vertices ≈ 70% of it; **emulator check of `card.p` and `elite81.p` at $8000 needed** |
+| F4 | 3D ship pipeline (one ship) | F2, F3 | 1,400 | done (7 Nov): emulator check passed (`card.p` at $8000, `elite81.p` Cobra double-buffered) | 1,368 (+308 static blueprints) | all harness tests pass, both builds; Cobra update ≈ 165K T (7.2 frames), vertices ≈ 70% of it; **emulator check of `card.p` and `elite81.p` at $8000 needed** |
 | F4b | Ship drawing speed | F4 | +400 (F4 total 1,800) | not started | | targets in ARCHITECTURE §6a; parallel with F5 |
 | F5 | Universe & flight model, stardust | F4 | 900 | not started | | **M2**; parallel with F4b |
 | F6 | Dashboard & scanner | F5 | 650 | not started | | |
