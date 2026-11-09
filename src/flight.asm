@@ -49,7 +49,7 @@
 ;=============================================================================
 
 NSLOT   equ 5
-NDUST   equ 12
+NDUST   equ 8                   ; 12 -> 8 (architect, 9 Nov: P1 option, -12K T per update)
 MAXSH   equ 3                   ; ships the spawner keeps alive (M2)
 NEARZ   equ 512                 ; re-project every update below this z,
 MIDZ    equ 1536                ; every 2nd below this, else every 4th

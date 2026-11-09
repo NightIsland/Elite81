@@ -446,10 +446,7 @@ for n in range(300):
     want = bytearray([S['BG']] * SSIZE)
     for x, y, w in d1:
         px, py = ((x * 2) >> 8) + 128, CENY - 1 - ((y * 2) >> 8)
-        if S['BG']:
-            want[py * 32 + px // 8] &= ~(0x80 >> (px & 7))
-        else:
-            want[py * 32 + px // 8] |= 0x80 >> (px & 7)
+        want[py * 32 + px // 8] ^= 0x80 >> (px & 7)          # dust is EOR (F7b): coincident dots cancel
     check('dust pixels', scr == bytes(want), n)
 print(f"dust: radial step within {100 * err:.1f}% of exact perspective (first order, 1/16 <= q < 1/4)")
 check('dust perspective', err < 0.35, err)
