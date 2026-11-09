@@ -54,7 +54,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
 | F14 | Performance & polish | M4 | headroom | not started | | |
-| | **Total code** | | **≈ 12,630** | | | ceiling 12,600 + review at P1 (ARCHITECTURE §3, revised 7 Nov). Built F0–F8 + P1 ≈ 9,730 |
+| | **Total code** | | **≈ 12,930** | | | ceiling ≈ 12,900 in practice (9 Nov: measured free below $8000 4,057 + test card 795, against F4e/F8b/F9–F13 ≈ 2,550 code + ≈ 1,200 text): ≈ 1,100 left for phase 2 |
 
 Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 16-bit orientation, inside the 16K map) · **M2** fly among drifting ships · **M3** a playable dogfight · **M4** trade, jump, fight, dock.
 
