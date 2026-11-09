@@ -2,7 +2,7 @@
 """P1 whole-update profiler: T-states of STEPF + CBUPD (+ DASH) per update,
 instruction by instruction, with a shadow call stack.
 
-Turning = P held (roll right; ramps to full roll in 3 updates), ships
+Turning = P held (roll right; F8b: ramps to full roll in 24 frames), ships
 placed near the view centre so that they stay in view.
 Scenarios (planet and station at their start positions unless 'planet off'):
   start      start view, still (speed 0), station and planet ahead
@@ -14,6 +14,7 @@ Scenarios (planet and station at their start positions unless 'planet off'):
 Each: WARM unprofiled updates, then N profiled ones (4 frames each unless the
 measured time says otherwise: UFR follows the frames the last update took, as
 FLY does).  Reports T per update, frames (FLIP wait included) and updates/s,
+T per update includes KEYFR (F8b: per-frame input, once per frame);
 a breakdown by phase and the call site inside it, and the top routines.
 
 Usage: prof.py [scenario ...] [-n N] [--top K] [--sites] [--p .p] [--sym .sym]
@@ -70,7 +71,7 @@ def rd16(ad): return m.memory[ad] | m.memory[ad + 1] << 8
 def wr16(ad, v): m.memory[ad], m.memory[ad + 1] = v & 255, (v >> 8) & 255
 
 CALLOPS = {0xCD, 0xC4, 0xCC, 0xD4, 0xDC, 0xE4, 0xEC, 0xF4, 0xFC}
-PHASES = ['CBIDLE', 'TIDYW', 'KEYSCAN', 'TIDY', 'PLMOVE', 'PLDRAW', 'DASH', 'EXPDRAW', 'LASOFF', 'CBUPD',
+PHASES = ['CBIDLE', 'TIDYW', 'KEYSCAN', 'KEYFR', 'TIDY', 'PLMOVE', 'PLDRAW', 'DASH', 'EXPDRAW', 'LASOFF', 'CBUPD',
           'DRAWSHIP', 'DRAWCACHE', 'CLRBOX', 'STARNEW']
 prof = {'on': False, 'phase': collections.Counter(), 'site': collections.Counter(),
         'excl': collections.Counter(), 'incl': collections.Counter(),
@@ -258,7 +259,8 @@ def run(name, reps=4):
             p = u >= a.warm
             start = clock['now']
             set_frames()
-            t = call('STEPF', p) + call('CBUPD', p)
+            t = sum(call('KEYFR', p) for _ in range(fr)) if 'KEYFR' in S else 0   # F8b: every frame
+            t += call('STEPF', p) + call('CBUPD', p)
             m.memory[S['DSHLD']] = m.memory[S['DENRG']] = 255
             kf = clock['now'] // FREE               # FLIP: shown from the next tick
             if 'FLIPW' in S:                        # P1: work in the wait

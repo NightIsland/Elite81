@@ -6,7 +6,9 @@ conventions (roll right turns +x toward +y, climb moves things ahead down,
 speed moves things back); ship motion along the nose; 10,000+ frames of hard
 manoeuvring: axes stay unit and orthogonal, components within the XVERT bound
 (also measured with the clamp disabled); spawn ranges and despawn; stardust
-range, perspective and exact pixels in both buffers; writes outside the F5,
+range, perspective and exact pixels in both buffers; F8b's per-frame input
+(KEYFR: rates, sums, speed, fire latch, joystick) against a Python model, taps
+shorter than an update, and STEPF's angle from the sums; writes outside the F5,
 F4 and screen areas; T-states; a PNG of a few updates.
 Usage: test_flight.py [--p build/elite81.p] [--sym build/elite81.sym]
                       [--png build/flight.png] [--frames 10000]"""
@@ -42,9 +44,10 @@ m.memory[TRAP] = 0x76
 m.set_breakpoint(TRAP)
 rnd = random.Random(5)
 keys = {}
+joy = [0]                               # F8b: ZXpand+ joystick bits (1 = on)
 def port_in(port):
     if port & 1:
-        return 0xFF
+        return 0xFF & ~joy[0] if port == 0xE007 else 0xFF
     v = 0
     for row, bits in keys.items():
         if (port >> 8) == row:
@@ -284,7 +287,12 @@ def spawning(on): m.memory[SPAWNCP] = S['MAXSH'] if on else 0
 DS = S['DRAWSHIP']
 DS0 = m.memory[DS]
 def drawing(on): m.memory[DS] = DS0 if on else 0xC9
+RSUM = [0, 0]                           # F8b: rates summed over KEYFR's frames
 def step(fr, guard=True):
+    for _ in range(fr):                 # VSHOOK: KEYFR every TV frame
+        call('KEYFR', guard)
+        RSUM[0] += s8(m.memory[S['KR'] + S['KRATE']])
+        RSUM[1] += s8(m.memory[S['KP'] + S['KRATE']])
     m.memory[S['UFR']] = fr
     t = call('STEPF', guard)
     call('TIDYW', guard)                # P1: FLIPW's minimum: one TIDY step,
@@ -300,6 +308,79 @@ def reset():
     m.memory[S['USH']] = 0
 def ident(): return {'s': [16384, 0, 0], 'r': [0, 16384, 0], 'n': [0, 0, 16384]}
 
+# ---- F8b: per-frame input (KEYFR) ----------------------------------------------------
+def kax(r, k, lim, up, dn):
+    """one axis, one frame: k = 1 plus, 2 minus, else none"""
+    pl = lambda r: r + dn if r < 0 else min(r + up, lim)
+    if k == 1: return pl(r)
+    if k == 2: return -pl(-r)
+    return max(r - dn, 0) if r > 0 else min(r + dn, 0)
+KB = {'P': (0xDF, 1), 'O': (0xDF, 2), 'A': (0xFD, 1), 'Q': (0xFB, 1), 'SP': (0x7F, 1), 'Z': (0xFE, 2),
+      'M': (0x7F, 4)}
+JB = {'Q': 0x80, 'A': 0x40, 'O': 0x20, 'P': 0x10, 'M': 0x08}
+def rd_axis(base): return s8(m.memory[base]), rd16(base + 1)
+call('FLINIT')
+for base in (S['KR'], S['KP']):
+    m.memory[base] = 0; wr16(base + 1, 0); wr16(base + 3, 0)
+m.memory[S['FIREL']] = 0
+r_ = [0, 0]; sm = [0, 0]; sp = 0; fire = 0
+rk = random.Random(77)
+tk = {'idle': [], 'one': [], 'two': []}
+ok = True
+for f in range(3000):
+    if f % rk.choice((1, 2, 3, 5, 9)) == 0:
+        held = set(n for n in KB if rk.random() < 0.25)
+        jheld = set(n for n in JB if rk.random() < 0.1)
+    keys.clear()
+    for n in held:
+        rw, b = KB[n]; keys[rw] = keys.get(rw, 0) | b
+    joy[0] = sum(JB[n] for n in jheld)
+    on = held | jheld
+    if f % 97 == 0:
+        m.memory[S['FIREL']] = 0; fire = 0
+    t = call('KEYFR')
+    kr = ('P' in on) + 2 * ('O' in on)
+    kp = ('A' in on) + 2 * ('Q' in on)
+    for i, (k, lim, up, dn) in enumerate(((kr, S['RLIM'], S['RUP'], S['RDN']), (kp, S['PLIM'], S['PUP'], S['PDN']))):
+        r_[i] = kax(r_[i], k, lim, up, dn); sm[i] = (sm[i] + r_[i]) & 0xFFFF
+    if 'SP' in held: sp = min(sp + 1, S['SPMAX']) if sp < S['SPMAX'] else sp
+    if 'Z' in held: sp = max(sp - 1, 0)
+    fire |= ('M' in on)
+    got = (rd_axis(S['KR']), rd_axis(S['KP']), m.memory[S['USPEED']], m.memory[S['FIREL']] != 0)
+    want = ((r_[0], sm[0]), (r_[1], sm[1]), sp, bool(fire))
+    if got != want:
+        ok = False; print('KEYFR mismatch at frame', f, got, want); break
+    busy = (r_[0] != 0 or kr in (1, 2)) + (r_[1] != 0 or kp in (1, 2))
+    tk[('idle', 'one', 'two')[busy]].append(t)
+check('KEYFR model (3000 frames: rates, sums, speed, fire latch, joystick)', ok)
+print("KEYFR T per frame (mean / max, random keys and joystick): " +
+      ', '.join(f"{k} {sum(v) / len(v):.0f} / {max(v)}" for k, v in (('axes idle', tk['idle']),
+                ('one axis turning', tk['one']), ('both', tk['two'])) if v))
+joy[0] = 0
+# a tap shorter than one update still turns, by exactly its summed rates
+reset(); spawning(False); drawing(False)
+m.memory[S['KR']] = 0
+s0 = rd16(S['KR'] + 1)
+wr16(S['KR'] + 3, s0)
+put_ship(0, [8000, 0, 100], ident())
+press('P'); call('KEYFR'); call('KEYFR'); call('KEYFR')
+press()
+for _ in range(4): call('KEYFR')
+m.memory[S['UFR']] = 7
+rem0 = m.memory[S['UAX'] + 1]
+call('STEPF')
+d = (rd16(S['KR'] + 1) - s0) & 0xFFFF
+t = (rem0 + 16 * d) >> 8
+check('tap: 3 frames inside a 7-frame update', d == 6 and rd16(S['KR'] + 3) == rd16(S['KR'] + 1)
+      and s8(m.memory[S['UAX'] + 2]) == -t and m.memory[S['UAX'] + 1] == (rem0 + 16 * d) & 255, (d, t))
+# STEPF caps one update's sum below DMAX (|t| <= 16)
+wr16(S['KR'] + 1, (s0 + 5000) & 0xFFFF); wr16(S['KR'] + 3, s0)
+call('STEPF')
+check('DMAX cap', s8(m.memory[S['UAX'] + 2]) in (-16, -15), s8(m.memory[S['UAX'] + 2]))
+wr16(S['KR'] + 1, (s0 - 5000) & 0xFFFF); wr16(S['KR'] + 3, s0)
+call('STEPF')
+check('DMAX cap (negative)', s8(m.memory[S['UAX'] + 2]) in (16, 15), s8(m.memory[S['UAX'] + 2]))
+
 # ---- conventions ------------------------------------------------------------------
 reset(); spawning(False); drawing(False)
 put_ship(0, [1000, 0, 3000], ident())
@@ -308,7 +389,7 @@ press('P')
 for _ in range(10):
     step(4)
 (x0, y0, _), _, _, _ = get_ship(0)
-rate = m.memory[S['UAX']]
+rate = m.memory[S['KR'] + S['KRATE']]
 check('roll right: +x goes to +y', y0 > 0 and s8(rate) > 0, (x0, y0, rate))
 reset(); spawning(False); drawing(False)
 put_ship(1, [0, 0, 3000], ident())
@@ -318,20 +399,20 @@ for _ in range(10):
 (_, y1, z1), ax1, _, _ = get_ship(1)
 check('climb: ahead goes down', y1 < 0, y1)
 check('climb: nose tilts down', ax1['n'][1] < 0, ax1['n'])
-# turn exactness: rate held at max; total angle vs sum of rate*frames/2048
+# turn exactness: total angle vs the sum of KEYFR's per-frame rates / 2048
 reset(); spawning(False); drawing(False)
 put_ship(0, [8000, 0, 100], ident())
 press('P')
-tot = 0
+tot = -RSUM[0]
 for i in range(60):
     step(3)
-    tot += s8(m.memory[S['UAX']]) * 3
+tot += RSUM[0]
 (x, y, _), _, _, _ = get_ship(0)
 ang = math.atan2(y, x)
 want = tot / 2048
 dw = (ang - want + math.pi) % (2 * math.pi) - math.pi
 check('roll angle', abs(dw) < 0.02, (ang, want))
-print(f"roll for 180 frames: {want + dw:.4f} rad (rates x frames say {want:.4f}); radius {math.hypot(x, y):.0f} (8000)")
+print(f"roll for 180 frames: {want + dw:.4f} rad (summed rates say {want:.4f}); radius {math.hypot(x, y):.0f} (8000)")
 # speed: things move back by speed*frames/4
 reset(); spawning(False); drawing(False)
 put_ship(0, [0, 0, 12000], ident())
@@ -457,7 +538,7 @@ def schedule(turn):
     for i, z in enumerate((300, 1000, 3000, 6000)):
         put_ship(i, [0, 0, z], rand_axes(rnd))
     press(*(('P',) if turn else ()))
-    for _ in range(3):
+    for _ in range(3 + 24 * turn):      # F8b: up to the top roll rate first
         step(1)
     cnt = [0] * 4
     for _ in range(16):

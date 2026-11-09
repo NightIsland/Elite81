@@ -170,6 +170,24 @@ MEASURE:
         jr nz,.l                ; 12
         ret
 
+; KEYSCAN: read all 8 keyboard half-rows into KEYS (1 = pressed, bits 0-4).
+; Clobbers A, BC, HL.  (From display.asm, F8b: the game itself uses KEYFR.)
+KEYSCAN:
+        ld hl,KEYS
+        ld bc,$FEFE             ; B = half-row select, C = port $FE
+.r:     in a,(c)
+        cpl
+        and $1F
+        ld (hl),a
+        inc hl
+        rlc b                   ; $FE,$FD,...,$7F then carry clear
+        jr c,.r
+        ret
+
+; half-rows in order: SHIFT Z X C V / A S D F G / Q W E R T / 1 2 3 4 5 /
+;                     0 9 8 7 6 / P O I U Y / ENTER L K J H / SPACE . M N B
+KEYS    ds 8
+
 ; SHOWKEYS: 8 rows x 5 boxes, filled = pressed
 SHOWKEYS:
         ld hl,KEYS

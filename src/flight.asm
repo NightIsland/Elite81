@@ -14,8 +14,8 @@
 ;   u -= t v,  v += s u,  u -= t v,     t = a/2, s = 2t (units 1/256)
 ; Roll right: (u,v) = (x,y); climb: (u,v) = (y,z).  Positions use exact
 ; 16x8 products (SHEAR with USH = $80); axes and dust use the rounded high
-; byte of the other component (one MULS).  The angle is rate * frames with
-; the remainder carried, so turns are exact on average at any update rate.
+; byte of the other component (one MULS).  The angle is the sum of
+; KEYFR's per-frame rates with the remainder carried (exact on average).
 ; TIDY (Gram-Schmidt): nose normalised (one Newton step, v += v(1-|v|^2)/2),
 ; roof made orthogonal to nose and normalised, side made orthogonal to both
 ; and normalised; dot products to 2^-14.  Axis components
@@ -23,7 +23,8 @@
 ;
 ; Units: 1 = blueprint unit; speeds (ours, S_SPEED) 1 = 1/4 unit per frame;
 ; turn rates 1/2048 rad per frame.  Keys: O/P roll left/right, Q/A dive/
-; climb, SPACE/Z faster/slower.
+; climb, SPACE/Z faster/slower, read every frame by KEYFR (F8b); the
+; HANDLING constants below set rates and ramps.
 ;
 ; Stardust: NDUST dots: screen x,y (1/128 px from the centre) and inverse
 ; depth w (8.8, z = 4096/w).  Flying dz forward scales x, y and w by
@@ -35,7 +36,8 @@
 ;   FLY      program start (M2): init, then STEPF, CBUPD and FLIPW forever
 ;   FLINIT   empty the slots, boxes and caches, zero the controls, scatter
 ;            the dust
-;   STEPF    one update of UFR frames (keys, universe, dust), drawn into
+;   KEYFR    per-frame input (F8b): VSHOOK calls it every TV frame
+;   STEPF    one update of UFR frames (turn, universe, dust), drawn into
 ;            DRAWBUF: old dust erased, old boxes cleared, ships (re-projected
 ;            or redrawn from their F4c caches by distance, see NEARZ), dust
 ;   TIDY     re-orthonormalise the axes of the ship block at HL (6 TSTEPs)
@@ -55,6 +57,18 @@ NEARZ   equ 512                 ; re-project every update below this z,
 MIDZ    equ 1536                ; every 2nd below this, else every 4th
                                 ; (every 2nd while turning)
 SPMAX   equ 40                  ; our top speed (10 units per frame)
+; ---- HANDLING (F8b): tune here.  Rates in 1/2048 rad per frame (8 = 1 px
+; of a distant target per frame); limits, UP and DN all <= 48
+RLIM    equ 24                  ; roll: top rate (24 = 0.59 rad/s); was 48
+RUP     equ 1                   ;  ramp while the rate grows (per frame)
+RDN     equ 8                   ;  ramp while it shrinks or reverses
+PLIM    equ 24                  ; pitch: the same (was 24, ramp 4)
+PUP     equ 1
+PDN     equ 8
+DMAX    equ 256                 ; summed rates per update kept below this
+        IFNDEF JOY
+        DEFINE JOY 1            ; 1 = also read the ZXpand+ joystick
+        ENDIF
 YLIM    equ CENY/2              ; dust y limit, high byte (1/128 px)
         IF 2*YLIM >= 64           ; new dust: y high byte in a power-of-two
 YMSK    equ 63                  ; band within +-YLIM (RNDV masks): all of
@@ -163,91 +177,63 @@ FLINIT: ld hl,FLYWS             ; slots and boxes: empty
         ret
 
 ;---- STEPF ------------------------------------------------------------------
-STEPF:  call KEYSCAN
-        ld a,(UFR)
+STEPF:  ld a,(UFR)
         add a,a
         add a,a
         add a,a
         add a,a
         ld (UF16),a
-        ld hl,UKEYS             ; roll and pitch rates move toward the keys'
-        ld de,UAX               ; target by 4 per frame
-.ax:    ld b,(hl)               ; limit
+        ld hl,KR+KACC           ; roll, then pitch (F8b): t = (rem + 16 d) / 256,
+        ld bc,UAX+1             ; d = KEYFR's rates summed over the frames
+.ax:    ld (.rd+2),hl           ; since the last update.  SMC: this axis
+.rd:    ld de,(0)               ; acc: one instruction, so KEYFR can't split it
         inc hl
-        ld c,0
-        call KEYT
-        jr z,.k1
-        ld a,c
-        sub b
-        ld c,a
-.k1:    call KEYT
-        jr z,.k2
-        ld a,c
-        add a,b
-        ld c,a
-.k2:    push hl
-        ld a,(UFR)
-        add a,a
-        add a,a
-        ld b,a
-        ld a,(de)
-        sub c
-        jp p,.k3
-        add a,b
-        jp m,.k4
-        xor a
-        jr .k4
-.k3:    sub b
-        jp p,.k4
-        xor a
-.k4:    add a,c
-        ld (de),a
-        ld b,a                  ; t = (rem + 16 rate frames) / 256
-        ld a,(UF16)
-        ld c,a
-        push de
-        call MULS
-        pop de
-        inc de
-        ld a,(de)
-        add a,l
-        ld (de),a
+        inc hl
+        ld a,e                  ; d = acc - last; last = acc
+        sub (hl)
+        ld (hl),e
+        ld e,a
+        inc hl
+        ld a,d
+        sbc a,(hl)
+        ld (hl),d
+        ld d,a
+        push hl
+        ld hl,DMAX              ; |d| < DMAX: |t| <= 16 (ROT2Q's range)
+        add hl,de
         ld a,h
-        adc a,0
-        inc de
-        ld b,a
+        cp 2*DMAX>>8
+        jr c,.d1
+        rla
+        ld hl,0
+        jr c,.d1
+        ld hl,2*DMAX-1
+.d1:    add hl,hl               ; 16 (d + DMAX)
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld a,(bc)
+        add a,l
+        ld (bc),a               ; rem
+        ld a,h
+        adc a,-(DMAX>>4)
+        inc bc
+        ld d,a
         neg
-        ld (de),a               ; -t
-        inc de
-        ld a,b
+        ld (bc),a               ; -t
+        inc bc
+        ld a,d
         add a,a
-        ld (de),a               ; s
-        inc de
+        ld (bc),a               ; s
+        inc bc
+        inc bc
         pop hl
-        ld a,e
-        cp (UAX+8)&255
+        inc hl                  ; next axis' sum (KROW 5)
+        inc hl
+        ld a,c
+        cp (UAX+9)&255
         jr nz,.ax
-        ld a,(UFR)              ; speed: 1 per frame
-        ld b,a
-        ld a,(USPEED)
-        ld c,a
-        call KEYT
-        jr z,.s1
-        ld a,c
-        add a,b
-        cp SPMAX
-        jr c,$+4
-        ld a,SPMAX
-        ld c,a
-.s1:    call KEYT
-        jr z,.s2
-        ld a,c
-        sub b
-        jr nc,$+3
-        xor a
-        ld c,a
-.s2:    ld a,c
-        ld (USPEED),a
+        ld a,(USPEED)           ; (KEYFR sets it every frame)
         ld b,a                  ; dz = (rem + 64 speed frames) / 256
         ld a,(UF16)
         ld c,a
@@ -728,23 +714,164 @@ STEPF:  call KEYSCAN
         djnz .dp
         ret
 
-; KEYT: NZ if the key at (HL) (KEYS row low byte, mask) is down; HL += 2
-KEYT:   ld a,(hl)
-        inc hl
-        push hl
+;---- KEYFR (F8b): per-frame input.  VSHOOK calls it every TV frame (top
+; margin, NMIs running; A, BC, DE, HL are the ROM's to restore).  Reads the
+; game's keys (and the ZXpand+ joystick: up Q, down A, left O, right P, fire
+; M) straight from the ports; M (or fire) is latched in FIREL until CBUPD
+; takes it; speed +-1 per frame held; per axis the rate moves toward the
+; keys' target (-LIM, 0, +LIM) by UP while it grows, by DN while it shrinks
+; or reverses, and is added to the axis' 16-bit sum, which STEPF turns into
+; this update's angle (KAX).  So a 1-2 frame tap gives a tiny turn at any update
+; rate, and no tap is lost.  Only KEYFR writes rates and sums, only STEPF
+; the "last" words.  (KEYSCAN and KEYS are test-card only now.)
+KEYFR:  IF JOY
+        ld bc,$E007             ; ZXpand+ joystick: 0 = on in bits 7-3
+        ld a,$A0                ; (up down left right fire); $FF if absent
+        out (c),a
+        nop
+        nop
+        nop
+        in a,(c)
+        cpl
+        and $F8
+        ld e,a                  ; E: 1 = on
+        ENDIF
+        ld a,$DF                ; P O I U Y
+        in a,($FE)
+        cpl
+        and 3
+        ld c,a                  ; C = roll: bit 0 P (+), bit 1 O (-)
+        ld a,$FD                ; A S D F G
+        in a,($FE)
+        rra                     ; carry = A up
+        ld a,$FB                ; Q W E R T
+        in a,($FE)
+        rla
+        cpl
+        and 3
+        ld b,a                  ; B = pitch: bit 0 A (+, climb), bit 1 Q (-)
+        ld a,$7F                ; SPACE . M N B
+        in a,($FE)
+        cpl
+        ld d,a                  ; D: bit 0 SPACE, bit 2 M
+        and FIREM
+        IF JOY
+        jr z,.j0
+        set 3,e                 ; M = joystick fire
+.j0:    ld a,e
+        or a
+        jr z,.j1
+        rrca                    ; joystick: left, right -> roll bits 1, 0
+        rrca
+        rrca
+        rrca
         ld l,a
-        ld h,KEYS>>8
+        and 3
+        or c
+        ld c,a
+        ld a,l
+        rrca                    ; up, down -> pitch bits 1, 0
+        rrca
+        and 3
+        or b
+        ld b,a
+        ld a,e
+        and 8                   ; fire
+.j1:
+        ENDIF
+        ld hl,FIREL
+        or (hl)
+        ld (hl),a
+        ld hl,USPEED
+        rr d                    ; SPACE: faster
+        jr nc,.s1
         ld a,(hl)
-        pop hl
-        and (hl)
+        cp SPMAX
+        jr nc,.s1
+        inc (hl)
+.s1:    ld a,$FE                ; Z: slower
+        in a,($FE)
+        and $02
+        jr nz,.s2
+        dec (hl)
+        jp p,.s2
+        inc (hl)
+.s2:    ld a,c                  ; idle (no keys, rates 0): nothing to do
+        or b
+        jr nz,.go
+        ld a,(KR)
+        ld hl,KP
+        or (hl)
+        ret z
+.go:    push bc
+        ld a,c                  ; roll
+        ld c,RLIM
+        ld de,RDN*256+RUP
+        ld hl,KR
+        call KAX
+        pop af                  ; A = B: pitch
+        ld c,PLIM
+        ld de,PDN*256+PUP
+        ld hl,KP
+; KAX: one axis.  A = keys (1 plus, 2 minus, else none), C = LIM, D = DN,
+; E = UP, HL -> rate, then its sum
+KAX:    ld b,a
+        ld a,(hl)
+        dec b
+        jr z,.kp
+        dec b
+        jr z,.km
+        or a                    ; none: toward 0 by DN
+        ret z
+        jp p,.n
+        add a,d
+        jp m,.st
+        xor a
+        jr .st
+.n:     sub d
+        jp p,.st
+        xor a
+        jr .st
+.km:    neg                     ; minus: plus, mirrored
+        call .pl
+        neg
+        jr .st
+.kp:    call .pl
+        jr .st
+.pl:    or a                    ; rate >= 0: + UP, up to LIM; < 0: + DN
+        jp m,.pd
+        add a,e
+        cp c
+        ret c
+        ld a,c
+        ret
+.pd:    add a,d
+        ret
+.st:    ld (hl),a               ; sum += rate
         inc hl
+        ld e,a
+        rla
+        sbc a,a
+        ld d,a
+        ld a,(hl)
+        add a,e
+        ld (hl),a
+        inc hl
+        ld a,(hl)
+        adc a,d
+        ld (hl),a
         ret
 
-; UKEYS: per axis limit, minus key, plus key; then faster, slower
-UKEYS   db 48,(KEYS+5)&255,$02,(KEYS+5)&255,$01 ; roll: O, P
-        db 24,(KEYS+2)&255,$01,(KEYS+1)&255,$01 ; pitch: Q (dive), A (climb)
-        db (KEYS+7)&255,$01,(KEYS+0)&255,$02    ; SPACE, Z
-        ASSERT KEYS>>8 == (KEYS+7)>>8
+; per axis (F8b): rate, sum, STEPF's last sum.  Limits and ramps: HANDLING
+KR      db 0                    ; roll (O, P)
+        dw 0,0
+KP      db 0                    ; pitch (Q dive, A climb)
+        dw 0,0
+FIREL   db 0                    ; non-zero if M (or fire) was down since CBUPD
+KRATE   equ 0                   ; last looked
+KACC    equ 1
+KROW    equ KP-KR
+        ASSERT KROW == 5
 
 ;---- ROTPL: rotate ship HL (position and axes) in the plane (-t, s) at DE,
 ; C = 0 for (x,y), 2 for (y,z); marks the slot UBIT dirty.  Keeps HL
@@ -801,8 +928,8 @@ RPM:    ld a,$80                ; SMC: $81 = 24-bit positions (F7)
 ;   u -= t rh(v),  v += 2t rh(u),  u -= t rh(v)      (-t = UPNT; s = 2t)
 ; Every caller has s = 2t (so v += s rh(u) = v - 2 (-t rh(u)) exactly) and
 ; |t| + |rh| <= 128 at every multiply, QMI's exact range: axes (STEPF, TURN,
-; spin) are clamped to +-$4100, so |rh| <= 66, with |t| <= 21 (rate 48 x 7
-; frames; TURN 14, spin 7); dust (2 shears, below) has |rh(y)| <= 42 and
+; spin) are clamped to +-$4100, so |rh| <= 66, with |t| <= 21 (STEPF 16 by
+; DMAX, F8b; TURN 14, spin 7); dust (2 shears, below) has |rh(y)| <= 42 and
 ; |rh(x)| <= 103 (64 x 1.5 zoom + the first shear), |t| <= 21.
 ; Dust mode (STEPF's dust loop, P1): two shears, u -= 2t rh(v), v += 2t rh(u)
 ; (area-preserving, a rotation to first order; dust needs no more).

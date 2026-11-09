@@ -5,13 +5,14 @@
 ; timing as proven in Resources/TestRenderer): the ROM's JP (IX) lands in HR,
 ; which shows NLINES lines of 32 bytes from SHOWBUF at 207 T per line, gives
 ; the bottom margin back to the ROM, and VSHOOK lets the ROM do VSYNC,
-; keyboard and FRAMES before re-arming IX.
+; keyboard and FRAMES before re-arming IX, then reads the game's keys
+; (KEYFR, F8b) in the top margin.
 ;
 ; Entry points
 ;   DISPON   switch WRX on at the next frame.       In: -   Out: IX = HR
 ;                                                   Clobbers: A, HL
-;   KEYSCAN  read all 8 keyboard half-rows into KEYS (1 = pressed, bits 0-4)
-;            Clobbers: A, BC, HL
+;   (KEYSCAN and KEYS moved to test.asm, F8b: the game reads its keys in
+;   KEYFR, flight.asm)
 ;
 ; Never touch IX, IY or AF' and keep interrupts disabled once DISPON is
 ; called.  Do not change instruction timing in HR without re-testing.
@@ -47,6 +48,7 @@ VSHOOK: call ROM_DISP1          ; VSYNC, keyboard, FRAMES, top margin
         sub (192-NLINES)/2      ; extra blank lines above the window
         ex af,af'
         ld ix,HR
+        call KEYFR              ; F8b: keys every frame (flight.asm)
         jp ROM_POPRT
 
 HRLINE: ld r,a                  ; R = low byte of line address
@@ -64,20 +66,5 @@ DISPON: ld hl,SV_FRAMES+1       ; keep FRAMES bit 15 set (avoids ROM PAUSE path)
         ld ix,HR
         ret
 
-KEYSCAN:
-        ld hl,KEYS
-        ld bc,$FEFE             ; B = half-row select, C = port $FE
-.r:     in a,(c)
-        cpl
-        and $1F
-        ld (hl),a
-        inc hl
-        rlc b                   ; $FE,$FD,...,$7F then carry clear
-        jr c,.r
-        ret
-
-; half-rows in order: SHIFT Z X C V / A S D F G / Q W E R T / 1 2 3 4 5 /
-;                     0 9 8 7 6 / P O I U Y / ENTER L K J H / SPACE . M N B
-KEYS    ds 8
 
 DISPLAY_END:

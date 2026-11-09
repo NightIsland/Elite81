@@ -157,6 +157,9 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         call GMODE              ; crosshair are ink (fix, P1)
         ld a,(UFR)              ; ---- our laser
         ld b,a
+        ld hl,FIREL             ; take KEYFR's latch (F8b): M down in any
+        ld c,(hl)               ; frame since the last update
+        ld (hl),0
         ld hl,CLCD
         ld a,(hl)
         sub b
@@ -164,8 +167,7 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         xor a
         ld (hl),a
         jp nz,.nf
-        ld a,(KEYS+7)
-        and FIREM
+        or c
         jr z,.nf
         ld (hl),LASRATE
         ld a,(DRAWBUF)
@@ -665,8 +667,8 @@ LASOFF: ld a,(DRAWBUF)
         ld a,(hl)
         or a
         ret z
-        ld a,(KEYS+7)           ; P1: CBUPD fires again this update (M held,
-        and FIREM               ; cooldown <= UFR)?  Then leave the lines:
+        ld a,(FIREL)            ; P1: CBUPD fires again this update (M latched,
+        or a                    ; cooldown <= UFR)?  Then leave the lines:
         jr z,.e                 ; its ink redraw restores whatever the box
         ld a,(CLCD)             ; clears and dust cut, so the picture is the
         ld b,a                  ; same, without the erase or the repaint of

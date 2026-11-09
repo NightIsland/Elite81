@@ -96,7 +96,7 @@ def call(label, scr_ok=None, **regs):
         t += 200_000 - m.ticks_to_stop
     assert m.pc == TRAP and m.ix == 0x1234 and m.iy == 0x4000, label
     after = mem(*LOW)
-    ok = ALLOWED if label != 'STEPF' else FLY_OK
+    ok = ALLOWED if label not in ('STEPF', 'KEYFR') else FLY_OK
     bad = [LOW[0] + i for i in range(len(after)) if after[i] != before[i]
            and LOW[0] + i not in ok and not scr_ok[0] <= LOW[0] + i < scr_ok[1]]
     assert not bad, f"{label} wrote outside its areas at {[hex(x) for x in bad[:6]]}"
@@ -206,7 +206,8 @@ def expected():
         for y in range(r + 2, r + 6):
             for x in range(BARX, BARX + L):
                 ink(d, x, y)
-    for off, r in ((s8(rd('UAX')) >> 2, ROW[0]), (s8(rd('UAX', 4)) >> 1, ROW[1])):
+    rsh = 1 if S['RLIM'] <= 24 else 2                  # F8b: rates in KR, KP
+    for off, r in ((s8(rd('KR', S['KRATE'])) >> rsh, ROW[0]), (s8(rd('KP', S['KRATE'])) >> 1, ROW[1])):
         x = (MRKX + off) & 0xFE
         for y in range(r + 2, r + 6):
             eor(d, x, y); eor(d, x + 1, y)
@@ -248,8 +249,8 @@ def clear_ships():
     for i in range(NSLOT): m.memory[SL + i * SZ + S['S_TYPE']] = 0xFF
 def set_inputs(speed=0, roll=0, pitch=0, en=255, sh=255):
     m.memory[S['USPEED']] = speed
-    m.memory[S['UAX']] = roll & 255
-    m.memory[S['UAX'] + 4] = pitch & 255
+    m.memory[S['KR'] + S['KRATE']] = roll & 255
+    m.memory[S['KP'] + S['KRATE']] = pitch & 255
     m.memory[S['DENRG']], m.memory[S['DSHLD']] = en, sh
 
 def dash_check(name):
@@ -307,7 +308,7 @@ for it in range(a.n):
         else:
             put_ship(i, rcoord(), rcoord(), rcoord())
     if rnd.random() < 0.5:
-        set_inputs(rnd.randint(0, 40), rnd.randint(-48, 48), rnd.randint(-24, 24), rnd.randrange(256), rnd.randrange(256))
+        set_inputs(rnd.randint(0, 40), rnd.randint(-S['RLIM'], S['RLIM']), rnd.randint(-S['PLIM'], S['PLIM']), rnd.randrange(256), rnd.randrange(256))
     r = rnd.random()
     if r < 0.3:
         wr16(S['DCPTR'], SL + rnd.randrange(NSLOT) * SZ)
@@ -359,6 +360,8 @@ steps = []
 for it in range(400):
     keys.clear(); keys.update(rnd.choice(KEYSET))
     m.memory[S['UFR']] = rnd.randint(2, 6)
+    for _ in range(m.memory[S['UFR']]):             # F8b: KEYFR every frame
+        call('KEYFR', scr_ok=(0, 0))
     b = buf()
     d0 = dash(b)
     call('STEPF', scr_ok=(SCR[b], SCR[b] + VH * 32))
@@ -395,7 +398,7 @@ if a.png:
         for i in range(VH * 32): m.memory[SCR[b] + i] = S['BG']
     wr16(S['DCPTR'], TARGET)
     for k, v in enumerate((-30000, 20000, 90000)): wr24(TARGET + 3 * k, v)
-    for k, (sp, ro, pi, en, sh) in enumerate([(0, -48, -24, 0, 0), (20, 0, 0, 128, 128), (40, 48, 24, 255, 255)]):
+    for k, (sp, ro, pi, en, sh) in enumerate([(0, -S['RLIM'], -S['PLIM'], 0, 0), (20, 0, 0, 128, 128), (40, S['RLIM'], S['PLIM'], 255, 255)]):
         for i, p in enumerate(POS[:5]):
             put_ship(i, *p) if k else None
         if k == 2:

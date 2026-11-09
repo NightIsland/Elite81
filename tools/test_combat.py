@@ -110,7 +110,9 @@ def call(label, guard=True, **regs):
     return t - 10
 
 def cb(guard=True):
-    """CBUPD as FLY runs it: CBUPD, then (FLIPW) CBIDLE's tactics (P1)."""
+    """CBUPD as FLY runs it: CBUPD, then (FLIPW) CBIDLE's tactics (P1).
+    F8b: KEYFR first (at least one frame passes between updates; M latches)."""
+    call('KEYFR', guard)
     t = call('CBUPD', guard)
     if m.pc != S['DEAD']:
         t += call('CBIDLE', guard)
@@ -189,6 +191,8 @@ def flip(): m.memory[S['DRAWBUF']] ^= (SCR[0] ^ SCR[1]) >> 8
 def update(fr=4, fire=False, guard=True):
     """One FLY iteration without FLIP's wait: STEPF, CBUPD (+DASH), flip."""
     press('M') if fire else press()
+    for _ in range(fr):                 # F8b: VSHOOK's KEYFR every frame
+        call('KEYFR', guard)
     m.memory[S['UFR']] = fr
     t1 = call('STEPF', guard)
     t2 = call('CBUPD', guard)
@@ -279,6 +283,7 @@ update(fire=False)                                  # boxes drawn in both buffer
 e0 = [get(k, 'S_ENRG') for k in range(4)]
 m.memory[S['UFR']] = 4
 press('M')
+call('KEYFR')                           # F8b: latches M (LASOFF looks at it)
 call('STEPF')
 cb()
 LD = S['LDMG']

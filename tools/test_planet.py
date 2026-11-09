@@ -546,6 +546,8 @@ def press(*names):
         r, b = KEY[n]
         keys[r] = keys.get(r, 0) | b
 def step(fr, guard=True):
+    for _ in range(fr):                 # F8b: VSHOOK's KEYFR every frame
+        call('KEYFR', guard)
     m.memory[S['UFR']] = fr
     t = call('STEPF', guard)
     call('TIDYW', guard)                # P1: FLIPW's minimum: one TIDY step,

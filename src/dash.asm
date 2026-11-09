@@ -22,7 +22,7 @@
 ; Compass: |x|,|y|,|z| scaled alike to <= 63, len = isqrt(sum of squares),
 ; d = c*CDOT/len (recomputed only when the scaled vector changes).
 ;
-; Inputs: USPEED, UAX (roll), UAX+4 (pitch) from F5; DENRG, DSHLD (0-255,
+; Inputs: USPEED, KR+KRATE (roll), KP+KRATE (pitch) from F5/F8b; DENRG, DSHLD (0-255,
 ; F8 to write; DINIT sets 255); DCPTR = block with 24-bit S_X,S_Y,S_Z and
 ; S_TYPE ($FF = none), 0 = none.  DINIT points it at slot 0 until F7.
 ;
@@ -155,12 +155,14 @@ DASH:   ld a,(DRAWBUF)
         ld c,ROW2+2
         call BAR
         ld (DOP),hl
-        ld a,(UAX)              ; ---- roll, pitch markers
+        ld a,(KR+KRATE)         ; ---- roll, pitch markers (F8b rates)
         sra a
+        IF RLIM > 24
         sra a
+        ENDIF
         ld c,ROW0+2
         call MARK
-        ld a,(UAX+4)
+        ld a,(KP+KRATE)
         sra a
         ld c,ROW1+2
         call MARK

@@ -18,10 +18,12 @@ Load `build/elite81.p` in an emulator set to **32K RAM with WRX hi-res enabled**
 (real hardware: WRX-capable 32K RAM such as ZXpand+). It autoruns.
 
 `build/elite81.p` is M2 flight: O/P roll, Q/A dive/climb, SPACE/Z faster/
-slower, M fire; up to three ships (Cobra traders and pirates, Sidewinders,
-Vipers) attack or trade, stardust streams past; GAME OVER restarts.  The bottom
-32 lines are the F6 dashboard: SH/EN/SP bars, scanner with a blip per ship,
-RL/DC markers, compass (pointing at slot 0's ship until F7 adds the planet).
+slower, M fire (keys read every frame; ZXpand+ joystick too; roll/pitch
+rates and ramps: the HANDLING constants in `src/flight.asm`); up to three
+ships (Cobra traders and pirates, Sidewinders, Vipers) attack or trade,
+stardust streams past; GAME OVER restarts.  The bottom 32 lines are the F6
+dashboard: SH/EN/SP bars, scanner with a blip per ship, RL/DC markers,
+compass (pointing at slot 0's ship until F7 adds the planet).
 `build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between
 z = 146 and 654, double buffered (screens at $8000/$9200).
 `build/card.p` is the F2 test card, now at $8000: view frame, a 32-spoke
