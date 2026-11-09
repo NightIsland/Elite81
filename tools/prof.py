@@ -32,6 +32,8 @@ ap.add_argument('--sites', action='store_true')
 ap.add_argument('--table', action='store_true')
 ap.add_argument('--cats', action='store_true', help='breakdown by category, one column per scenario')
 ap.add_argument('--phase', help='PHASE[,SITE]: exclusive labels inside it')
+ap.add_argument('--ocache', action='store_true', help='F4e: orientation-cache hit rate (s.6 matrix unchanged since the slot\'s last full-tier DRAWSHIP)')
+ap.add_argument('--radii', action='store_true', help='F4e: projected radius (256 r / z) of live ships per band')
 ap.add_argument('--p', default='build/elite81.p')
 ap.add_argument('--sym', default='build/elite81.sym')
 a = ap.parse_args()
@@ -99,6 +101,8 @@ def call(label, profile=False, stop=TRAP):
     P, ST, EX, IN = prof['phase'], prof['site'], prof['excl'], prof['incl']
     while m.pc != stop:
         pc, sp = m.pc, m.sp
+        if pc == S['DRAWSHIP'] and a.ocache:
+            ocache_hook(m.hl)
         op = m.memory[pc]
         ft = m.frame_tick
         m.ticks_to_stop = 1
@@ -139,6 +143,22 @@ def call(label, profile=False, stop=TRAP):
         for nm in {top(f[1]) for f in fr} | {top(lab(pc))}:
             IN[nm] += d
     return t - (10 if stop == TRAP else 0)
+
+OC = {'last': {}, 'hit': 0, 'n': 0}
+def ocache_hook(b):
+    """F4e: would this DRAWSHIP find the slot's s.6 matrix unchanged?"""
+    if b + 36 > SL + NSLOT * SZ or b < SL:
+        return
+    k = (b - SL) // SZ
+    s8 = lambda x: x - 256 if x & 128 else x
+    mat = tuple(s8(((rd16(b + 9 + 2 * i) + 128) >> 8) & 255) for i in range(9))
+    z = m.memory[b + 6] | m.memory[b + 7] << 8 | m.memory[b + 8] << 16
+    bp = rd16(S['BLUETAB'] + 2 * m.memory[b + 29])
+    full = 0 < z < 32768 and 256 * m.memory[bp + 3] / z >= 8
+    if full:
+        OC['n'] += 1
+        OC['hit'] += OC['last'].get(k) == mat
+    OC['last'][k] = mat if full else None
 
 # ---- set-up (as test_combat.py) ----------------------------------------------
 SL, SZ, NSLOT, C0, CSZ = S['SLOTS'], S['SHIPSZ'], S['NSLOT'], S['CACHE0'], S['CACHESZ']
@@ -211,6 +231,7 @@ SCEN = {
     'dogturnnf': dict(planet=False, n=2, keys=('P',), speed=10, z=(400, 1500), role=1, spread=12),
     'att3turnnf': dict(planet=False, n=3, keys=('P',), speed=10, z=(400, 1500), role=1, spread=12),
     'far':      dict(planet=False, n=3, keys=(), speed=10, z=(2000, 5000), role=0),
+    'midnf':    dict(planet=False, n=3, keys=(), speed=10, z=(600, 1500), role=0),   # F4e: traders at full tier, straight
 }
 ORDER = [k for k in SCEN if not k.endswith('nf')]
 
@@ -220,8 +241,8 @@ def run(name, reps=4):
         if k != 'on':
             prof[k].clear()
     tot, cnt, frs = 0, 0, []
-    global drawn
-    drawn = []
+    global drawn, radii
+    drawn, radii = [], []
     for rep in range(reps):
         reset(sc['planet'])
         rnd = random.Random(10 + rep)
@@ -249,6 +270,12 @@ def run(name, reps=4):
                 tot += t; cnt += 1; frs.append((nxt - start) / FREE)
                 bx = S['BOXES'] + (0 if m.memory[S['DRAWBUF']] == SCR[1] >> 8 else NSLOT * 4)
                 drawn.append(sum(m.memory[bx + 4 * k + 2] != 0xFF for k in range(NSLOT)))
+                for k in range(NSLOT):              # F4e: radius of each drawn ship
+                    b = SL + k * SZ
+                    if m.memory[bx + 4 * k + 2] != 0xFF and m.memory[b + O['S_TYPE']] != 0xFF:
+                        z = (m.memory[b + 6] | m.memory[b + 7] << 8 | m.memory[b + 8] << 16)
+                        bp = rd16(S['BLUETAB'] + 2 * m.memory[b + O['S_TYPE']])
+                        radii.append(256 * m.memory[bp + 3] / z if 0 < z < 1 << 23 else 99)
             clock['now'] = nxt
             fr = min(fr, 7)
         clock['on'] = False
@@ -300,6 +327,22 @@ if a.cats:
         if k != '= total':
             print(f"{k:28}" + ''.join(f"{cols[n][k]:11.0f}" for n in names))
     print(f"{'= frames x 22,909':28}" + ''.join(f"{cols[n]['= total']:11.0f}" for n in names))
+    sys.exit()
+
+RBANDS = ((0, 2), (2, 3), (3, 4), (4, 6), (6, 8), (8, 12), (12, 999))
+if a.ocache:
+    print(f"{'scenario':10} {'full-tier re-projections':>25} {'s.6 matrix unchanged':>21}")
+    for n in a.scen or ORDER:
+        OC.update(last={}, hit=0, n=0)
+        run(n, a.reps)
+        print(f"{n:10} {OC['n']:25} {OC['hit']:14} ({100 * OC['hit'] / max(OC['n'], 1):3.0f}%)")
+    sys.exit()
+
+if a.radii:
+    print(f"{'scenario':10}" + ''.join(f"{f'{lo}-{hi}' if hi < 999 else f'>{lo}':>8}" for lo, hi in RBANDS) + '   (% of drawn ships per update, by px radius)')
+    for n in a.scen or ORDER:
+        run(n, a.reps)
+        print(f"{n:10}" + ''.join(f"{100 * sum(lo <= r < hi for r in radii) / max(len(radii), 1):8.0f}" for lo, hi in RBANDS))
     sys.exit()
 
 if a.table:

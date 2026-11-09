@@ -6,7 +6,8 @@
 ;                  (x right, y up, z forward)
 ;   S_SIDE, S_ROOF, S_NOSE  orientation: the ship's x, y, z axes in camera
 ;                  space, each x,y,z words, 2.14 (1.0 = $4000)
-;   S_SPEED, S_FLAGS, S_TYPE (blueprint index), 6 spare bytes for F5/F8
+;   S_SPEED, S_FLAGS, S_TYPE (blueprint index), 5 spare bytes for F5/F8,
+;   S_TIER (F4e, last byte): the tier last drawn
 ; Blueprints: see tools/mkblue.py (vertices, edges, faces with normals and
 ; plane offsets, radius, visibility distance).
 ;
@@ -25,6 +26,15 @@
 ; others to CLIP first.  Beyond visdist the ship is a single pixel.  Every
 ; line drawn (after clipping) is kept in the slot's cache for DRAWCACHE.
 ; Accuracy: vertices within 1.74 px (p99 0.93) of the exact 2.14 pose.
+;
+; Small-ship tiers (F4e), by projected radius 256 r / z (config.asm TOUT*,
+; hysteresis THYST; kept in S_TIER): 0 full as above; 1 outline (< 8 px):
+; faces as above, silhouette edges only (OUTSIL), vertices by an affine map
+; (AFSET: a = 1024 (m - t m_z) / z per row, first-order perspective; XVERT's
+; z row skipped; within 1 px of the full pipeline); 2/3 blob (< 3 px): a
+; fixed 6x3 / 4x2 pattern at the projected centre, no rotation; 4 dot
+; (beyond visdist, until z < (visdist-1)*256).  Tiers >= TRENEW leave their
+; cache marked full, so F5 re-projects them every update instead of holding.
 ;
 ; Entry points (none touch IX, IY or AF'; MKRECIP uses the alternate set)
 ;   MKRECIP   build RECIP and the log tables (MKLOG); DSCACHE = CACHE0
@@ -55,6 +65,7 @@ S_NOSE  equ 21
 S_SPEED equ 27
 S_FLAGS equ 28
 S_TYPE  equ 29
+S_TIER  equ 35                  ; F4e: tier last drawn (the last spare byte)
 SHIPSZ  equ 36
 
 ; workspace page (SHIPWS, runtime only)
@@ -77,7 +88,8 @@ DSCACHE equ SHIPWS+$F9          ; cache DRAWSHIP fills (see header)
 LQV     equ SHIPWS+$FB          ; PROJ: |q| and M for the exact path
 LMV     equ SHIPWS+$FD
 FCHG    equ LMV                 ; faces: a re-tested face changed side
-FE      equ SHIPWS+$FF          ; faces: e
+FE      equ SHIPWS+$FF          ; faces: e (bit 7: outline tier, F4e)
+TV      equ VIS+15              ; F4e: its tier (S_TIER; VIS holds <= 14 faces)
 
 ; Face cache (exact face reuse, F4d), one per slot at DSCACHE + FOFF, so F5's
 ; slot stride (CACHESZ) carries over: +0 blueprint (2), +2 NE (1), +3 e (1),
@@ -164,6 +176,10 @@ SHIP_START:
 DRAWSHIP:
         ld (DSBOX+1),de         ; SMC
         ld (DSHIP+1),hl         ; SMC
+        ld de,S_TIER            ; F4e: tier last drawn (kept if not drawn)
+        add hl,de
+        ld a,(hl)
+        ld (TV),a
         ld a,4                  ; cache: no lines yet
         call CPTR
         ld (hl),0
@@ -346,11 +362,16 @@ DRAWSHIP:
         call SCALEC
         ld (PROJ.yc+1),hl
         pop bc
-        ld hl,(BP)              ; beyond visdist: a dot
-        ld de,4
+        ld hl,(BP)              ; beyond visdist: a dot (once a dot, until
+        ld de,4                 ; z < (visdist - 1) * 256: hysteresis)
         add hl,de
+        ld e,(hl)
+        ld a,(TV)
+        cp T_DOT
+        jr nz,$+3
+        dec e
         ld a,(PW+5)
-        cp (hl)
+        cp e
         jp nc,DSDOT
         ld a,b                  ; nearer than max(2r, 64): not drawn
         add a,a
@@ -364,7 +385,64 @@ DRAWSHIP:
         cp l
         jr z,.far
         jp nc,DSNONE
-.far:   ld hl,(BP)              ; level of detail: hull edges only when
+.far:   ld hl,(PW+4)            ; F4e tier by L = 256 log2(256 r / z), the
+        push bc                 ; projected radius in px, with hysteresis:
+        call LOG16              ; out a tier while L < TOUT[t], back in
+        pop bc                  ; once L >= TOUT[t-1] + THYST
+        ex de,hl
+        ld l,b
+        ld h,LOGLO>>8
+        ld a,(hl)
+        inc h
+        inc h
+        ld h,(hl)
+        ld l,a                  ; 256 log2 r (LOGHI = LOGLO + 512)
+        ld a,h
+        add a,8
+        ld h,a
+        or a
+        sbc hl,de               ; L
+        ld a,(TV)
+        cp T_DOT
+        jr c,$+4
+        ld a,T_DOT-1            ; dot (or junk) -> small blob
+        ld c,a
+.to:    ld a,c
+        cp T_DOT-1
+        jr nc,.ti
+        ld de,TOUT
+        call TCMP
+        jp p,.ti
+        inc c
+        jr .to
+.ti:    ld a,c
+        or a
+        jr z,.td
+        ld de,TOUT+6-2          ; TIN[t-1]
+        call TCMP
+        jp m,.td
+        dec c
+        jr .ti
+.td:    ld a,c
+        ld (TV),a
+        cp T_BLOB
+        jp nc,DSBLOB
+        ld hl,PROJ              ; full: PROJ, XVERT's 3 rows (D = LD B,n),
+        ld de,$06B6             ; every visible edge (E = OR (HL))
+        dec c
+        jr nz,.tf
+        ld hl,AFP               ; outline: affine projection, rows x, y only
+        IF OUTSIL
+        ld de,$C9AE             ; RET; XOR (HL): silhouette edges only
+        ELSE
+        ld de,$C9B6
+        ENDIF
+.tf:    ld (VPROJ.pc+1),hl
+        ld a,e
+        ld (DSNE1.or),a
+        ld a,d
+        ld (XVERT.r2),a
+        ld hl,(BP)              ; level of detail: hull edges only when
         ld de,5                 ; z >= detail*16
         add hl,de
         ld b,(hl)               ; NEH
@@ -478,6 +556,13 @@ DSHIP:  ld hl,0                 ; SMC ship -> matrix M[r][c] = axis_c[r]
         ld hl,SHRF
         call SHRSET
         ld (DSNF.sh+1),hl
+        IF OUTSIL
+        ld a,(TV)               ; F4e: outline lists other edges: own key
+        rrca
+        ld hl,FE
+        or (hl)
+        ld (hl),a
+        ENDIF
         ld a,(WW)
         ld (DSNF.wx+1),a
         ld a,(WW+2)
@@ -718,7 +803,7 @@ DSNE1:  ld b,0                  ; SMC NE (or NEH)
         add a,VIS&255
         ld l,a
         ld a,b
-        or (hl)
+.or:    or (hl)                 ; SMC: OR (HL), or XOR (HL) for silhouettes
         jr z,.en
         ld a,e
         add a,NEED&255
@@ -770,7 +855,10 @@ DSST:   ld a,0                  ; SMC: store?
         ld hl,NEED
         ld bc,80
         ldir
-DSVL:   ld de,NEED              ; rotate and project the marked vertices:
+DSVL:   ld a,(TV)               ; F4e outline: affine matrix and centre
+        or a
+        call nz,AFSET
+        ld de,NEED              ; rotate and project the marked vertices:
 DSV:    ld hl,0                 ; SMC vertices
 .np:    ld b,0                  ; SMC NPAIR: mirror pairs, one rotation each
         inc b
@@ -896,7 +984,17 @@ DSE2:   ld de,0                 ; SMC edges
         call nc,XLINE
 .en:    pop hl
         jr DSDRAW
-DSOUT:  ld hl,SBOX
+DSOUT:  ld hl,(DSHIP+1)         ; F4e: keep the tier; small tiers are not
+        ld de,S_TIER            ; held: cache marked full, so F5 re-projects
+        add hl,de               ; them every update
+        ld a,(TV)
+        ld (hl),a
+        cp TRENEW
+        jr c,.k
+        ld a,4
+        call CPTR
+        ld (hl),$FF
+.k:     ld hl,SBOX
 DSBOX:  ld de,0                 ; SMC box
         ld bc,4
         ldir
@@ -911,11 +1009,9 @@ DSNONE: ld hl,$00FF
         ld (SBOX),hl
         ld (SBOX+2),hl
         jr DSOUT
-DSDOT:  ld hl,0                 ; centre only
-        ld (RVX),hl
-        ld (RVY),hl
-        ld (RVZ),hl
-        call PROJ
+DSDOT:  ld a,T_DOT               ; centre only
+        ld (TV),a
+        call AFC
         ld b,h
         ld c,l
         call BOXPT
@@ -926,6 +1022,186 @@ DSDOT:  ld hl,0                 ; centre only
         ld e,c
         call XLINE
         jr DSOUT
+
+; DSBLOB (F4e): A = tier T_BLOB / T_BLOB+1: a fixed pattern at the
+; projected centre, no rotation.  Pattern points go through VPROJ (BLOBP),
+; then DSDRAW draws edges 0-1, 2-3, ... (BLOBE) with the usual clipping.
+DSBLOB: ld hl,BLOBL
+        sub T_BLOB
+        jr z,.l
+        ld hl,BLOBS
+.l:     ld b,(hl)               ; points
+        inc hl
+        ld (BLOBP+1),hl
+        push bc
+        call AFC
+        ld hl,BLOBP
+        ld (VPROJ.pc+1),hl
+        ld hl,BLOBE
+        ld (DSE2+1),hl
+        pop bc
+        ld de,NEED
+.v:     push bc
+        push de
+        call VPROJ
+        pop de
+        inc e
+        pop bc
+        djnz .v
+        ld a,e
+        sub NEED&255
+        rra                     ; edges (NC from SUB)
+        ld b,a
+        ld hl,EDL
+        xor a
+.e:     ld (hl),a
+        inc l
+        inc a
+        djnz .e
+        ld (hl),$FF
+        ld hl,EDL
+        jp DSDRAW
+; patterns: points, then dx, dy (px, y up); drawn as lines 0-1, 2-3, 4-5
+BLOBL:  db 6, -2,1, 1,1, -3,0, 2,0, -2,-1, 1,-1      ; 6 x 3 px
+BLOBS:  db 4, -1,1, 0,1, -2,0, 1,0                   ; 4 x 2 px
+BLOBE:  db 0,1,0,0, 2,3,0,0, 4,5,0,0
+
+; TCMP: S flag = HL < (DE + 2C), signed (|values| small).  Clobbers A, DE
+TCMP:   ld a,c
+        add a,a
+        add a,e
+        ld e,a
+        jr nc,$+3
+        inc d
+        ex de,hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ex de,hl
+        or a
+        sbc hl,de
+        add hl,de               ; keeps S
+        ret
+TOUT:   dw TOUT1,TOUT2,TOUT3                            ; out of tier t
+        dw TOUT1+THYST,TOUT2+THYST,TOUT3+THYST          ; back into it (TIN)
+
+; AFC: project the centre (RV = 0): DE = x, HL = y, also kept for AFP; PROJ
+; is left set up for M = Zc.  Clobbers all
+AFC:    ld hl,0
+        ld (RVX),hl
+        ld (RVY),hl
+        ld (RVZ),hl
+        call PROJ
+        ld (AFP.cx+1),de
+        ld (AFP.cy+1),hl
+        ret
+
+; AFSET (F4e outline): the centre (AFC), then rows x and y of XVERT's matrix
+; become the affine (first-order perspective) map to screen offsets in 1/256
+; px: with t = the centre's offset / 256 px (x right, y up),
+;   a = 1024 (m - t m_z) / z = LOGC((256 m - 2 d m_z) >> s'),  d = 128 t
+; (16 q / Zc, PROJ left set up for M = Zc).  |m - t m_z| <= 73 (unit column,
+; |t| <= 0.55 in the frustum) and z >= 28 r give |a| <= 2632 / r, so with
+; |v| <= r, |a +- v| <= 127 (inline MULQ) for 26 <= r <= 101.  Clobbers all
+AFSET:  call AFC
+        ld bc,-CENX
+        ex de,hl
+        add hl,bc
+        sra h
+        rr l
+        ld a,l
+        ld (PW),a               ; row x: d = (x - CENX) / 2
+        ld hl,CENY
+        or a
+        sbc hl,de
+        sra h
+        rr l
+        ld a,l
+        ld (PW+1),a             ; row y: d = (CENY - y) / 2
+        ld hl,(PROJ.shx+1)      ; DE >>= s'
+        ld (.sh+1),hl
+        ld hl,XVERT+1           ; per column c: m_z, then rows x, y
+        ld b,3
+.c:     push bc
+        push hl
+        ld de,2*RS
+        add hl,de
+        ld a,(hl)
+        ld (.mz+1),a
+        pop hl
+        ld de,PW
+        call .e
+        push hl
+        ld de,RS
+        add hl,de
+        ld de,PW+1
+        call .e
+        pop hl
+        ld de,MQS
+        add hl,de
+        pop bc
+        djnz .c
+        ret
+.e:     push hl                 ; (HL) = a for m = (HL), d = (DE).  Keeps HL
+        ld a,(de)
+        ld b,a
+.mz:    ld c,0                  ; SMC m_z
+        call MULS
+        add hl,hl
+        ex de,hl                ; DE = 2 d m_z
+        pop hl
+        push hl
+        ld a,(hl)
+        ld h,a
+        ld l,0
+        or a
+        sbc hl,de
+        ex de,hl
+.sh:    call 0                  ; SMC DE >>= s'
+        ex de,hl
+        call LOGC
+        ld a,l
+        pop hl
+        ld (hl),a
+        ret
+
+; AFP: RV (1/256 px, y up) -> DE = centre x + RVX/256, HL = centre y -
+; RVY/256, rounded (PROJ's outputs).  BLOBP: the next pattern point as RV.
+; Clobbers A, DE, HL
+BLOBP:  ld hl,0                 ; SMC pattern pointer
+        ld a,(hl)
+        ld (RVX+1),a            ; low bytes 0 (AFC)
+        inc hl
+        ld a,(hl)
+        ld (RVY+1),a
+        inc hl
+        ld (BLOBP+1),hl
+AFP:    ld hl,(RVY)
+        ld de,128
+        add hl,de
+        ld e,h
+        ld a,h
+        rla
+        sbc a,a
+        ld d,a
+.cy:    ld hl,0                 ; SMC centre y
+        or a
+        sbc hl,de
+        push hl
+        ld hl,(RVX)
+        ld de,128
+        add hl,de
+        ld e,h
+        ld a,h
+        rla
+        sbc a,a
+        ld d,a
+.cx:    ld hl,0                 ; SMC centre x
+        add hl,de
+        ex de,hl
+        pop hl
+        ret
 
 ; XLINE: draw line B,C-D,E and append it to the cache (or mark the cache
 ; full).  Clobbers all
@@ -1095,7 +1371,7 @@ VSUB:   VSUM 0,1
 ; VPROJ: project RV for the vertex whose NEED byte DE points at: its outcode
 ; there, its screen x, y in PV.  Clobbers all
 VPROJ:  push de
-        call PROJ
+.pc:    call PROJ               ; SMC: PROJ, AFP (outline) or BLOBP (blob)
         ld b,h
         ld c,l
         call BOXPT              ; A = outcode

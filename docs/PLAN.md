@@ -45,7 +45,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F7 | Planet, sun, station, safe zone | F5 | 1,150 (raised 7 Nov) | done (7 Nov), accepted and merged; emulator check passed | 1,139 (+13 in F5, +19 in F2) | all tests pass, both builds (view 112, with F4d and F6); Coriolis blueprint on `main` (`9d1fc4a`); compass → planet; **speed targets missed**: start view (planet r 88) ≈ 127K T, sun r 16 ≈ 43K, r 32 ≈ 87K; options in Results |
 | F7b | Planet & sun speed: hold unchanged bodies, sun span heap, on-screen polygon path | F7 | +390 (F7 total 1,540, raised 7 Nov) | done (7 Nov), accepted: EOR dust and dropped span heap approved; merged; emulator check passed | 1,537 (F7 total; +5 in F5) | all tests pass, both builds; start view still **226K → 74K T**, flying straight 250K → 130K, rolling 238K → 156K; hold = repaint, frame for frame; details in Results |
 | F8 | Combat | F6, F7 | 1,390 (+10 for the laser/planet damage fix at merge; P1 +80) | done (7 Nov), merged: **M3** — works end to end in the emulator (laser, hit, explosion, collision, shields); not yet *playable* (see F8b) | 1,296 (+21 in F5, +291 static blueprints) | all tests pass, both builds (`test_combat.py` new); Sidewinder + Viper (hull-generated); hit = every ship whose drawn box touches the crosshair; STEPF + CBUPD: 0 / 1 / 2 / 3 attackers 48K / 121K / 175K / 236K T (2-ship dogfight ≈ 6 updates/s, planet off); **M3** |
-| F4e | Small-ship tier (cheap rendering when a ship is only a few pixels) | F4d, P1 | +450 (F4 total 3,210, raised 9 Nov: tiers + orientation cache) | not started | | F4 thread; before F8b's item 2 |
+| F4e | Small-ship tier (cheap rendering when a ship is only a few pixels) | F4d, P1 | +450 (F4 total 3,210, raised 9 Nov: tiers + orientation cache) | done (9 Nov): tiers built; orientation cache measured, **not built** (0% hits in dogfights); emulator team check pending | 3,151 (F4 total; +467) | all suites pass, both builds; blob (< 3 px) 42–68K → 12K and re-projected every update; outline (3–8 px) −12 to −30%, still held; `far` 101K → 87K T (10.4 → 11.9 upd/s), combat ≈ unchanged; see Results |
 | P1 | Performance pass (whole-frame profile, then best T per byte) | F8 | +367 (used; the other 233 moved to F8b) | done (8 Nov), accepted (9 Nov). With `NDUST` 8 (architect, 9 Nov): 2 attackers ≈ 7.1 upd/s, 3 attackers ≈ 5.0 (`test_combat`); emulator team check pending (crosshair steady, no tearing from `FLIPW`) | +367 (F5 +287, F8 +79, F7 +1); 233 left | all suites pass, both builds; 2-ship turning 215K → 184K T (5.1 → 6.2 upd/s), 3 attackers 276K → 239K (4.0 → 4.8), dogfight straight 5.9 → 7.1, start view flying 6.0 → 8.0; `tools/prof.py` |
 | F8b | Handling & feel | P1 | +350 (raised 9 Nov: 2D transform of held ships) | not started | can start now (P1 done); laser beam length is a feel choice here | tuning after P1 |
 | F9 | Galaxy generation & token text | F2 | 600 | not started | | can start after F2 |
@@ -467,6 +467,45 @@ Start view flying: planet 93.7K → 61.8K: with fewer frames per update the plan
 **Bytes:** FLIGHT 1,788 (+287; F5 row raised to 1,790), COMBAT 1,384 (+79; F8 row raised to 1,390 so F8b keeps its +120), PLANET 1,538 (+1). P1 total +367 of +600; 233 left (the code total row is updated). No new tables, no pool memory used.
 
 **Team check (emulator):** `elite81.p`: flight, dogfight, firing (the crosshair must now be steady), the planet start view; FLIPW changes when updates start (they no longer always start on a frame boundary), so watch for tearing or a buffer drawn while shown (there should be none).
+
+### F4e (9 Nov)
+**Measured first.** Drawn ships by projected radius ρ = 256 r / z (`prof.py --radii`, % per update):
+
+| scenario | < 2 | 2–3 | 3–4 | 4–6 | 6–8 | 8–12 | > 12 |
+|---|---|---|---|---|---|---|---|
+| dog | 0 | 0 | 0 | 9 | 12 | 23 | 56 |
+| dogturn | 0 | 0 | 0 | 5 | 25 | 13 | 57 |
+| att3turn | 0 | 0 | 0 | 3 | 29 | 23 | 45 |
+| far | 29 | 17 | 38 | 12 | 4 | 0 | 0 |
+
+(start/startfly: the station only, 8–12 and > 12.)  `DRAWSHIP` cost was flat with radius (`f4e_bands.py`, warm = face cache hits): Cobra 66–73K, Sidewinder 42–48K, Viper 50–56K at every band from 2 to 20 px.
+
+**Built (ship.asm, config.asm):** tier from L = 256 log2 ρ (one `LOG16` of z + `LOGLO/LOGHI[r]`), kept in **`S_TIER` = ship block byte 35** (the last spare; F8 uses +30..+34), hysteresis ×1.125 on every boundary (constants `TOUT1–3`, `THYST` in `config.asm`, to be set by eye):
+- **0 full** (ρ ≥ 8; back in at 9): as before, bit-exact.
+- **1 outline** (3 ≤ ρ < 8; back at 3.375): faces as before (face cache keyed separately), **silhouette edges only** (`OUTSIL`, edge test patched OR → XOR), vertices by an **affine map** set once per ship (`AFSET`): a = 1024 (m − t·m_z) / z per row and column, where t = the centre's screen offset / 256: first-order perspective, which matters for off-centre ships (zeroth order gave 2.1 px errors). XVERT's z row is skipped (patched RET). In range for the inline multiply when 26 ≤ r ≤ 101 (all ships; asserted by the model).
+- **2/3 blob** (ρ < 3; large/small at 2.5): a fixed 6×3 / 4×2 pattern at the projected centre, no rotation (`DSBLOB`, `BLOBP`), drawn through the normal edge/clip loop so box and cache behave.
+- **4 dot**: beyond visdist as before, now staying a dot until z < (visdist − 1)·256.
+
+| px band | Cobra before → after | Sidewinder | Viper |
+|---|---|---|---|
+| 2–3 (blob) | 67.8K → **11.7K** | 42.5K → **11.7K** | 50.6K → **12.2K** |
+| 3–4 (outline) | 66.7K → 47.8K | 42.4K → 37.1K | 52.8K → 39.4K |
+| 4–6 (outline) | 65.6K → 47.9K | 42.3K → 37.3K | 50.9K → 40.5K |
+| 6–8 (outline) | 69.6K → 49.0K | 43.3K → 37.6K | 52.3K → 40.5K |
+
+The outline keeps the fixed costs (prologue ≈ 3.5K, matrix and W ≈ 7K, faces ≈ 4.5K with cache hits, AFSET ≈ 6K); vertices fall from ≈ 3K to ≈ 1.7K each, lines by the dropped interior edges.
+
+**Accuracy** (`f4e_compare.py`, model vs model; the model is bit-exact against the Z80 in `test_ship.py`): outline vertices within **1 px** of the full pipeline's (mean 0.41–0.50); against exact 2.14 geometry max 1.15 px (the full pipeline: 2.06). Pixels differing from the full drawing per pose: affine with every visible edge 6–17 of 14–34; as drawn (silhouette) 8–23; blob 6–9 of 8–11. Crops for eyeballing: `build/f4e_tiers.png` (full | tiered, ρ 10 → 2, Cobra / Sidewinder / Viper).
+
+**Schedule:** tiers ≥ `TRENEW` (= 2: blobs and dots) leave their F4c cache marked full, so F5's loop re-projects them **every update** (no flight.asm change): no distant blob or dot steps any more. Outline ships stay on F5's z-based hold: making them every update (`TRENEW` 1) measured **far 87K → 136K**, dog 152K → 161K, att3turn 223K → 244K, so **F8b's 2D transform still has to cover ships down to 3 px** (outline and full tiers).
+
+**P1 table** (`prof.py --table`, before → after): start 78.3K → 78.6K, startfly 133.1K → 133.2K, dog 153.3K → 152.2K (7.47 → 7.52 upd/s), dogturn 173.3K → 173.2K (6.60), att3turn 227.3K → 223.5K (5.04 → 5.13), **far 101.4K → 86.8K (10.40 → 11.94)**.
+
+**Orientation cache: measured, not built.** Hit rate = full-tier re-projections whose s.6 matrix is unchanged since that slot's last one (`prof.py --ocache`; the s.6 matrix is all the rotated vertices depend on, so this is the exact condition): dog 3%, dogturn 0%, att3turn 0%, start / startfly 12% (the station spins), `midnf` (new: 3 straight traders at z 600–1,500) 50%. At ≈ 10–15K per hit that is ≈ 0 in combat and ≈ 5–7K per mid-range trader (held every 2nd update anyway), against ≈ 100 bytes of code (59 left in F4) and ≈ 1K of pool. **Recommendation: drop it**, or revisit if a later profile is dominated by straight-flying traders. No pool memory requested.
+
+**Not done / for the architect:** (1) the outline still costs ≈ 37–49K: a much cheaper one needs to skip the matrix/W/face work (silhouette as the 2D convex hull of projected hull vertices, or face visibility held across updates); not worth it at 59 bytes. (2) Pre-existing, not tiers: `test_ship.py` with a different random stream found one back-face decision 3.1% edge-on (limit 3%: Cobra at (−431, −268, 1,111)); the suite keeps its old pose stream. (3) `S_TIER` is not cleared on spawn: harmless (the tier settles in one call; hysteresis only). Tests: `test_ship.py` models every tier bit-exact (tier going in drawn at random, tier out, cache count byte), `test_flight.py`'s schedule check follows the tiers; new `tools/f4e_bands.py`, `tools/f4e_compare.py`, `prof.py --radii / --ocache`.
+
+**Team check (emulator):** `elite81.p`: far traders (2,000–7,000 units) and distant attackers while rolling: blobs and dots should now move every update (no stepping); look at the tier boundaries (`TOUT1` 8 px, `TOUT2` 3 px, `TOUT3` 2.5 px, `THYST`) and say where they should be; no ship should flicker between tiers.
 
 ## Feature specs
 

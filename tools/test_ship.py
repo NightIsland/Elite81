@@ -200,8 +200,9 @@ def bres(scr, x0, y0, x1, y1):
             y += sy; err -= dx
             if err < 0: err += dy; x += 1
 
-def ship_bytes(pos, axes, typ=0):
+def ship_bytes(pos, axes, typ=0, tier=0):
     b = bytearray(36)
+    b[sym['S_TIER']] = tier
     for i, p in enumerate(pos):
         b[3 * i:3 * i + 3] = (p & 0xFFFFFF).to_bytes(3, 'little')
     for i, w in enumerate(w for ax in axes for w in ax):
@@ -209,8 +210,30 @@ def ship_bytes(pos, axes, typ=0):
     b[29] = typ
     return b
 
-def model(pos, axes, typ=0):
-    """-> dict(none / dot / verts {i: (x, y, oc)}, vis, box, pixels bytearray)"""
+T_DOT, T_BLOB, TRENEW = sym['T_DOT'], sym['T_BLOB'], sym['TRENEW']
+TOUT = [sym['TOUT1'], sym['TOUT2'], sym['TOUT3']]
+THYST, OUTSIL = sym['THYST'], sym['OUTSIL']
+BLOBS = {T_BLOB: [(-2, 1), (1, 1), (-3, 0), (2, 0), (-2, -1), (1, -1)],
+         T_BLOB + 1: [(-1, 1), (0, 1), (-2, 0), (1, 0)]}
+def next_tier(t, L):
+    """F4e: tier from L = 256 log2(256 r / z) with hysteresis."""
+    t = min(t, T_DOT - 1)
+    while t < T_DOT - 1 and L < TOUT[t]:
+        t += 1
+    while t > 0 and L >= TOUT[t - 1] + THYST:
+        t -= 1
+    return t
+
+def model(pos, axes, typ=0, tier=0, force=None, sil=OUTSIL):
+    """-> dict(none / dot / verts {i: (x, y, oc)}, vis, box, pixels bytearray,
+    tier, nl = the cache's line count byte).  force: draw in that tier (0..3)
+    whatever the distance (F4e comparisons; not bit-exact for the Z80)"""
+    out = model0(pos, axes, typ, tier, force, sil)
+    out.setdefault('tier', tier)
+    out['nl'] = 0xFF if out['nlines'] > sym['CMAXL'] or out['tier'] >= TRENEW else out['nlines']
+    return out
+
+def model0(pos, axes, typ, tier, force=None, sil=OUTSIL):
     V, E, F, r, vd, neh, det = blueprint(typ)
     out = {'box': (255, 0, 255, 0), 'pix': bytearray(SSIZE), 'verts': {}, 'vis': None,
            'nlines': 0}
@@ -221,8 +244,8 @@ def model(pos, axes, typ=0):
     if pz <= 0:
         return out
     neg = lambda v: s16(-v)
-    if s16(abs(px) if px != -32768 else px) - (pz >> 1) - r98 > 0 or \
-       s16(abs(py) if py != -32768 else py) - ((pz >> 2) - (pz >> 5)) - r98 > 0:
+    if s16((abs(px) if px != -32768 else px) - (pz >> 1) - r98) > 0 or \
+       s16((abs(py) if py != -32768 else py) - ((pz >> 2) - (pz >> 5)) - r98) > 0:
         return out
     if pz < 128:                                        # pre-normalisation (D10:
         sh = 1                                          # Zc = 4z >> s' in 256..511)
@@ -244,7 +267,17 @@ def model(pos, axes, typ=0):
         box[0], box[1] = min(box[0], cx), max(box[1], cx)
         box[2], box[3] = min(box[2], cy), max(box[3], cy)
         return sx, sy, 0 if 0 <= sx <= 255 and 0 <= sy < VH else 1
-    if pz >> 8 >= vd:
+    def line(A, B):
+        if not A[2] | B[2]:
+            bres(out['pix'], A[0], A[1], B[0], B[1])
+            out['nlines'] += 1
+        else:
+            c = clip(A[0], A[1], B[0], B[1])
+            if c:
+                bres(out['pix'], *c)
+                out['nlines'] += 1
+    if pz >> 8 >= vd - (tier == T_DOT):
+        out['tier'] = T_DOT
         sx, sy, oc = proj((0, 0, 0))
         if oc:
             return out
@@ -254,7 +287,23 @@ def model(pos, axes, typ=0):
         return out
     if pz < max(2 * r, 64):
         return out
-    if pz >= det * 16:                                  # level of detail
+    L = s16(LOG[r] + 2048 - logm(pz))
+    tier = out['tier'] = next_tier(tier, L) if force is None else force
+    def place(sx, sy):                                  # BOXPT on an AFP point
+        cx = sx if 0 <= sx <= 255 else (0 if sx < 0 else 255)
+        cy = sy if 0 <= sy < VH else (0 if sy < 0 else VH - 1)
+        box[0], box[1] = min(box[0], cx), max(box[1], cx)
+        box[2], box[3] = min(box[2], cy), max(box[3], cy)
+        return sx, sy, 0 if 0 <= sx <= 255 and 0 <= sy < VH else 1
+    if tier >= T_BLOB:                                  # blob: pattern at the centre
+        cx, cy, _ = proj((0, 0, 0))
+        box[:] = [255, 0, 255, 0]
+        P = [place(s16(cx + dx), s16(cy - dy)) for dx, dy in BLOBS[tier]]
+        for k in range(0, len(P), 2):
+            line(P[k], P[k + 1])
+        out['box'], out['blob'] = tuple(box), P
+        return out
+    if pz >= det * 16 or force:                         # level of detail
         E = E[:neh]
     M = [[s8(((axes[c][rr] + 128) >> 8) & 255) for c in range(3)] for rr in range(3)]
     def fit(w, lim):
@@ -266,24 +315,31 @@ def model(pos, axes, typ=0):
     W, j = fit([sum(M[rr][c] * Ps[rr] for rr in range(3)) for c in range(3)], 67)
     e = min(max(k + j - 6, 0), 13)
     vis = [(sum(n[i] * W[i] for i in range(3)) + (d >> e)) < 0 for n, d in F]
+    shown = (lambda f1, f2: vis[f1] != vis[f2]) if tier == 1 and sil else \
+            (lambda f1, f2: vis[f1] or vis[f2])
     need = set()
     for v1, v2, f1, f2 in E:
-        if vis[f1] or vis[f2]:
+        if shown(f1, f2):
             need |= {v1, v2}
+    if tier == 1:                                       # outline: affine (AFSET, AFP)
+        cx, cy, _ = proj((0, 0, 0))
+        box[:] = [255, 0, 255, 0]
+        lz = logm(zc) - 1024
+        d = [s8(((cx - CENX) >> 1) & 255), s8(((CENY - cy) >> 1) & 255)]
+        A = [[s8(logc(s16(256 * M[rr][c] - 2 * d[rr] * M[2][c]) >> sh, zc, lz) & 255)
+              for c in range(3)] for rr in range(2)]
+        assert all(abs(A[rr][c]) + max(abs(x) for v in V for x in v) <= 127 for rr in range(2) for c in range(3)), A
+        out['A'] = A
     for i in sorted(need):
         rv = [sum(M[rr][c] * V[i][c] for c in range(3)) for rr in range(3)]
-        out['verts'][i] = proj(rv) + (rv,)
+        if tier == 1:
+            ra = [s16(sum(A[rr][c] * V[i][c] for c in range(3)) + 128) for rr in range(2)]
+            out['verts'][i] = place(s16(cx + (ra[0] >> 8)), s16(cy - (ra[1] >> 8))) + (rv,)
+        else:
+            out['verts'][i] = proj(rv) + (rv,)
     for v1, v2, f1, f2 in E:
-        if vis[f1] or vis[f2]:
-            A, B = out['verts'][v1], out['verts'][v2]
-            if not A[2] | B[2]:
-                bres(out['pix'], A[0], A[1], B[0], B[1])
-                out['nlines'] += 1
-            else:
-                c = clip(A[0], A[1], B[0], B[1])
-                if c:
-                    bres(out['pix'], *c)
-                    out['nlines'] += 1
+        if shown(f1, f2):
+            line(out['verts'][v1], out['verts'][v2])
     out['vis'], out['box'], out['M'], out['E'] = vis, tuple(box), M, E
     return out
 
@@ -293,10 +349,10 @@ def to_screen(pix):
 def drawbuf():
     return sym['SCREEN'] if m.memory[sym['DRAWBUF']] == sym['SCREEN'] >> 8 else sym['SCREEN_B']
 
-def run_ship(pos, axes, typ=0):
+def run_ship(pos, axes, typ=0, tier=0):
     S = drawbuf()
     m.set_memory_block(S, bytes([BG]) * SSIZE)
-    m.set_memory_block(sym['SHIP'], bytes(ship_bytes(pos, axes, typ)))
+    m.set_memory_block(sym['SHIP'], bytes(ship_bytes(pos, axes, typ, tier)))
     t = call('DRAWSHIP', hl=sym['SHIP'], de=sym['BOXA'])
     return t, mem(S, S + SSIZE), tuple(m.memory[sym['BOXA'] + i] for i in range(4))
 
@@ -318,13 +374,14 @@ stats = {'proj': 0.0, 'pipe': 0.0, 'cull_bad': 0, 'cull_n': 0, 'clipped': 0, 'do
          'none': 0, 'drawn': 0}
 times = []
 pipes = []
+affs = []
 
 cstat = {'cached': 0, 'full': 0, 'full_far': 0, 't': []}
 def check_cache(got, box, want, pos, tag):
     """DRAWCACHE must redraw exactly what DRAWSHIP drew, or report full."""
     nl = m.memory[sym['CACHE0'] + 4]
-    full = want['nlines'] > sym['CMAXL']
-    check('cache full flag', (nl == 0xFF) == full, f"{tag} nl={nl} lines={want['nlines']}")
+    full = nl == 0xFF
+    check('cache line count', nl == want['nl'], f"{tag} nl={nl} want {want['nl']} lines={want['nlines']}")
     if full:
         cstat['full'] += 1
         cstat['full_far'] += pos[2] >= 384
@@ -339,9 +396,15 @@ def check_cache(got, box, want, pos, tag):
     check('DRAWCACHE box', tuple(m.memory[sym['BOXB'] + i] for i in range(4)) == box, tag)
     cstat['t'].append((pos[2], t, nl))
 
-def compare(pos, axes, tag):
-    t, got, box = run_ship(pos, axes, a.type)
-    want = model(pos, axes, a.type)
+tstat = {}
+trnd = random.Random(5)                 # F4e: tier going in (own stream: same poses as before)
+def compare(pos, axes, tag, tier=None):
+    if tier is None:
+        tier = trnd.randrange(T_DOT + 1)
+    t, got, box = run_ship(pos, axes, a.type, tier)
+    want = model(pos, axes, a.type, tier)
+    check('tier', m.memory[sym['SHIP'] + sym['S_TIER']] == want['tier'], f"{tag} pos={pos}")
+    tstat[want['tier']] = tstat.get(want['tier'], 0) + (want['vis'] is not None or 'dot' in want or 'blob' in want)
     check_cache(got, box, want, pos, tag)
     check('pixels', got == to_screen(want['pix']), f"{tag} pos={pos}")
     check('box', box == want['box'], f"{tag} pos={pos} got {box} want {want['box']}")
@@ -355,7 +418,15 @@ def compare(pos, axes, tag):
             check('vertex', (s16(rd16(p)), s16(rd16(p + 2))) == (sx, sy), f"{tag} v{i}")
             X, Y, Z = (pos[c] + rv[c] / 64 for c in range(3))            # s.6 rotated
             ex, ey = CENX + 256 * X / Z, CENY - 256 * Y / Z
-            if oc == 0:
+            if oc == 0 and want['tier'] == 1:               # outline: affine error
+                tx, ty, tz = (pos[c] + sum(axes[k][c] / 16384 * V[i][k] for k in range(3))
+                              for c in range(3))
+                pe = max(abs(CENX + 256 * tx / tz - sx), abs(CENY - 256 * ty / tz - sy))
+                se = max(abs(ex - sx), abs(ey - sy))
+                stats['aff'] = max(stats.get('aff', 0), pe)
+                stats['affs6'] = max(stats.get('affs6', 0), se)
+                affs.append(pe)
+            elif oc == 0:
                 stats['proj'] = max(stats['proj'], abs(ex - sx), abs(ey - sy))
                 tx, ty, tz = (pos[c] + sum(axes[k][c] / 16384 * V[i][k] for k in range(3))
                               for c in range(3))
@@ -373,6 +444,8 @@ def compare(pos, axes, tag):
                 check('cull vs exact', False, f"{tag} face {f} s={s:.0f}")
     elif 'dot' in want:
         stats['dots'] += 1
+    elif 'blob' in want:
+        stats['blobs'] = stats.get('blobs', 0) + 1
     else:
         stats['none'] += 1
         if max(2 * RAD, 64) <= pos[2] < VD * 256:          # culled by the frustum:
@@ -461,6 +534,8 @@ for i in range(40):
     call('GMODE', a=sym['GM_EOR'])
     call('DRAWSHIP', hl=sym['SHIP'], de=sym['BOXA'])
     drew = mem(S, S + SSIZE) != bytes([BG]) * SSIZE
+    if m.memory[sym['CACHE0'] + 4] == 0xFF:            # F4e: small tiers are not cached
+        continue
     call('DRAWCACHE', hl=sym['CACHE0'], de=sym['BOXB'])
     check('EOR redraw erases', mem(S, S + SSIZE) == bytes([BG]) * SSIZE, f"eor{i}")
     eor_ok += drew
@@ -515,6 +590,13 @@ print(f"projection error (vs exact for the s.6 matrix): max {stats['proj']:.3f} 
 pipes.sort()
 print(f"whole pipeline error (vs exact 2.14 axes):      max {stats['pipe']:.3f} px, "
       f"p99 {pipes[int(0.99 * len(pipes))]:.3f} ({len(pipes)} on-screen vertices)")
+affs.sort()
+print(f"F4e tiers drawn (0 full, 1 outline, 2/3 blob, 4 dot): {dict(sorted(tstat.items()))}; "
+      f"{stats.get('blobs', 0)} blobs")
+if affs:
+    print(f"outline (affine) vertex error vs exact 2.14: max {stats['aff']:.3f} px, p99 "
+          f"{affs[int(0.99 * len(affs))]:.3f}; vs exact for the s.6 matrix: max {stats['affs6']:.3f} "
+          f"({len(affs)} on-screen vertices)")
 print(f"cache: {cstat['cached']} redrawn bit-identical, {cstat['full']} over {sym['CMAXL']} lines "
       f"({cstat['full_far']} of them at z >= 384); EOR redraw erased {eor_ok} drawings")
 for lo, hi in ((114, 384), (384, 1000), (1000, 7168)):

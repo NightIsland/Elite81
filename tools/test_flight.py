@@ -469,7 +469,10 @@ def schedule(turn):
     return cnt
 c0, c1 = schedule(False), schedule(True)
 print(f"re-projections in 16 updates, z 300/1000/3000/6000: straight {c0}, rolling {c1}")
-check('schedule', c0 == [16, 8, 4, 4] and c1 == [16, 8, 8, 8], (c0, c1))
+# F4e: Cobra tiers at these z: full, full, outline (rho 4.9), small blob (2.4);
+# tiers >= TRENEW are re-projected every update
+ev = [1 if t >= S['TRENEW'] else e for t, e in zip((0, 0, 1, 3), (1, 2, 4, 4))]
+check('schedule', c0 == [16 // e for e in ev] and c1 == [16 // min(e, 2) for e in ev], (c0, c1))
 
 # ---- timings -------------------------------------------------------------------------
 def timing(nships, turn, fr=4, dz=20):

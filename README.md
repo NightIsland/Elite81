@@ -38,4 +38,7 @@ spinning (EOR).
     python3 tools/test_dash.py --png build/dash.png     # F6 dashboard and scanner (~1 min)
     python3 tools/test_combat.py --png build/combat.png # F8 combat (~2 min)
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
+    python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
+    python3 tools/f4e_compare.py --png build/f4e_tiers.png  # F4e: tiers vs full pipeline (pixels, crops)
+    python3 tools/prof.py --radii   # F4e: drawn ships by projected radius; --ocache: orientation-cache hit rate
     python3 tools/prof.py dogturn --sites   # by phase, call site, label, routine; --cats: categories

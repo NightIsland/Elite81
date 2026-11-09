@@ -39,6 +39,21 @@ CACHE0   equ $AA00                      ; one per slot, CACHESZ apart
 CMAXL    equ 24                         ; lines a cache holds
 CACHESZ  equ 5+4*CMAXL                  ; 101: box, count, lines
 
+; ---- small-ship tiers (F4e) -------------------------------------------------
+; Tier by projected radius rho = 256 r / z px: 0 full pipeline, 1 outline
+; (affine, silhouette), 2/3 blob (large/small pattern), 4 dot (visdist).
+; Boundaries as 256 log2(rho): a ship moves out a tier when rho falls below
+; one, and back in only once rho is THYST above it (x1.125).  Tune by eye.
+T_BLOB   equ 2
+T_DOT    equ 4
+TOUT1    equ 768                        ; full / outline at rho 8 (back at 9)
+TOUT2    equ 406                        ; outline / blob at rho 3 (3.375)
+TOUT3    equ 338                        ; large / small blob at rho 2.5 (2.8)
+THYST    equ 43                         ; 256 log2(1.125)
+TRENEW   equ 2                          ; tiers >= this re-projected every
+                                        ; update (not held from the F4c cache)
+OUTSIL   equ 1                          ; outline: silhouette edges only
+
 ; ---- universe (F5) ----------------------------------------------------------
 FLYWS    equ $A800                      ; ship slots, boxes, flight variables
 DUSTWS   equ $A900                      ; stardust, spawn template
