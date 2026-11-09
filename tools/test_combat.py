@@ -109,6 +109,13 @@ def call(label, guard=True, **regs):
         assert not bad, f"{label} wrote outside its areas at {[hex(x) for x in bad[:5]]}"
     return t - 10
 
+def cb(guard=True):
+    """CBUPD as FLY runs it: CBUPD, then (FLIPW) CBIDLE's tactics (P1)."""
+    t = call('CBUPD', guard)
+    if m.pc != S['DEAD']:
+        t += call('CBIDLE', guard)
+    return t
+
 fails = 0
 def check(name, ok, info=''):
     global fails
@@ -186,6 +193,8 @@ def update(fr=4, fire=False, guard=True):
     t1 = call('STEPF', guard)
     t2 = call('CBUPD', guard)
     dead = m.pc == S['DEAD']
+    if not dead:
+        t2 += call('CBIDLE', guard)     # P1: tactics in FLIPW's wait
     flip()
     return t1, t2, dead
 def reset(planet=False):
@@ -271,7 +280,7 @@ e0 = [get(k, 'S_ENRG') for k in range(4)]
 m.memory[S['UFR']] = 4
 press('M')
 call('STEPF')
-call('CBUPD')
+cb()
 LD = S['LDMG']
 check('hit: centre ship', get(0, 'S_ENRG') == e0[0] - LD, (e0[0], get(0, 'S_ENRG')))
 check('hit: trader turns hostile', get(0, 'S_ROLE') != 0)
@@ -280,15 +289,15 @@ check('miss: off-centre ship', get(1, 'S_ENRG') == e0[1])
 check('miss: station', get(3, 'S_ENRG') == 0 and get(3, 'S_TYPE') == T_COR and get(3, 'S_EXPL') == 0)
 check('laser cooldown', m.memory[S['CLCD']] == S['LASRATE'])
 check('laser flag in its buffer', m.memory[S['CBWS'] + m.memory[S['DRAWBUF']]] == 1)
-call('CBUPD')                                       # cooling down: no second shot
+cb()                                       # cooling down: no second shot
 check('cooldown: no shot', get(0, 'S_ENRG') == e0[0] - LD)
 for k in range(2):                                  # hit until it dies
     m.memory[S['CLCD']] = 0
-    call('CBUPD')
+    cb()
 check('dies at 0 energy', get(0, 'S_ENRG') == 0 and get(0, 'S_EXPL') == 1, (get(0, 'S_ENRG'), get(0, 'S_EXPL')))
 m.memory[S['CLCD']] = 0
 eb = get(0, 'S_EXPL')
-call('CBUPD')
+cb()
 check('exploding ship not hit, counts up', get(0, 'S_EXPL') == eb + 4, get(0, 'S_EXPL'))
 check('exploding ship not hit, ship behind still hit', get(2, 'S_ENRG') <= e0[2] - 2 * LD)
 
@@ -398,11 +407,11 @@ for typ, p, hit in ((T_COBRA, [20, -10, 40], True), (T_COBRA, [0, 0, 113], True)
     m.memory[S['DSHLD']] = 200
     put_ship(0, p, typ=typ, role=0, energy=90)
     m.memory[S['UFR']] = 4
-    call('CBUPD')
+    cb()
     if hit:
         check('collision', get(0, 'S_ENRG') == 0 and m.memory[S['DSHLD']] == 200 - S['CDMG'] + 4,
               (typ, p, get(0, 'S_ENRG'), m.memory[S['DSHLD']]))
-        call('CBUPD')
+        cb()
         check('collision -> explosion', get(0, 'S_EXPL') == 1, (typ, p))
     else:
         check('no collision', get(0, 'S_ENRG') == 90 and m.memory[S['DSHLD']] == 204, (typ, p))
@@ -419,11 +428,12 @@ for sh, en, d in ((100, 200, 24), (10, 100, 24), (0, 30, 12), (5, 3, 64), (255, 
 reset()
 m.memory[S['DSHLD']], m.memory[S['DENRG']] = 250, 254
 m.memory[S['UFR']] = 7
-call('CBUPD')
+cb()
 check('recharge', (m.memory[S['DSHLD']], m.memory[S['DENRG']]) == (255, 255))
 m.memory[S['DSHLD']], m.memory[S['DENRG']] = 10, 1
 put_ship(0, [0, 0, 50], typ=T_SW)
-call('CBUPD')
+cb()                                    # collision in CBIDLE (P1) ...
+call('CBUPD')                           # ... the next CBUPD finds us dead
 check('death -> DEAD', m.pc == S['DEAD'] and m.memory[S['DENRG']] == 0)
 
 # ---- tactics ---------------------------------------------------------------------------------------
@@ -454,7 +464,7 @@ for run in range(n_runs):
     shots = 0
     for k in range(80):
         sh0 = m.memory[S['DSHLD']]
-        call('CBUPD')
+        cb()
         if m.memory[S['DSHLD']] < sh0 + 4 and sh0 + 4 <= 255:
             shots += 1
             ang = angle_to_us(0)
@@ -489,7 +499,7 @@ for case in ('flee', 'trader', 'safe', 'far'):
         if case == 'safe':
             m.memory[S['PLSAFE']] = 1
         m.memory[S['DSHLD']] = 200
-        call('CBUPD')
+        cb()
         shots += m.memory[S['DSHLD']] < 204
     if case == 'flee':
         check('flee: turns away', angle_to_us(0, away=True) < 10, angle_to_us(0, away=True))
@@ -500,6 +510,15 @@ for case in ('flee', 'trader', 'safe', 'far'):
         check('safe zone: no shots', shots == 0 and angle_to_us(0) < 11)
     else:
         check('out of range: no shots', shots == 0 and angle_to_us(0) < 11)
+
+# ---- crosshair: ink in every update (P1 fix: STEPF leaves GMODE at EOR for the dust) ----------
+reset()
+okx = []
+for u in range(6):
+    update()
+    b = 1 - bufidx()
+    okx.append(ink(b, S['CENX'] - 7, S['CENY']) and ink(b, S['CENX'], S['CENY'] - 5))
+check('crosshair drawn (ink) in every update', all(okx), okx)
 
 # ---- T-states: STEPF + CBUPD with 0-3 attackers -------------------------------------------------
 print("T-states per update (4 frames, ships at z 400-1500 attacking, planet off; M held):")

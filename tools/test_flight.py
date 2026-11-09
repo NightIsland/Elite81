@@ -189,6 +189,25 @@ for ush in (0, 0x80):
         call('ROT2', hl=W, de=W + 3)
         check('ROT2', (s16(rd16(W)), s16(rd16(W + 3))) == rot2(u, v, -t, 2 * t, ush))
 m.memory[S['USH']] = 0
+# P1: ROT2Q (inline quarter squares) = ROT2 with USH 0 over its callers' ranges
+# (axes |c| < $4200, |t| <= 28), and its dust mode (two shears, STEPF's dust
+# loop: after the zoom |x| <= 64 x 1.5 < $6000, |y| <= 28 x 1.5 < $2A00, |t| <= 21)
+C2, D2 = S['ROT2Q.c2'], S['ROT2Q.d2']
+def rot2d(u, v, nt):
+    u = s16(u + 2 * nt * rhi(v)); v = s16(v - 2 * nt * rhi(u))
+    return u, v
+for mode, ulim, vlim, tmax in ((0, 0x4200, 0x4200, 28), (1, 0x6000, 0x2A00, 21)):
+    m.memory[C2], m.memory[D2] = (0x01, 0x29) if mode else (0xCD, 0x00)
+    for _ in range(3000):
+        u, v = rnd.randrange(-ulim, ulim), rnd.randrange(-vlim, vlim)
+        t = rnd.randrange(-tmax, tmax + 1)
+        wr16(W, u); wr16(W + 3, v)
+        m.memory[S['UPNT']], m.memory[S['UPNT'] + 1] = (-t) & 255, (2 * t) & 255
+        call('ROT2Q', hl=W, de=W + 3)
+        want = rot2d(u, v, -t) if mode else rot2(u, v, -t, 2 * t, 0)
+        check('ROT2Q dust' if mode else 'ROT2Q', (s16(rd16(W)), s16(rd16(W + 3))) == want, (u, v, t))
+        check('ROT2Q keeps HL', m.hl == W)
+m.memory[C2], m.memory[D2] = 0xCD, 0x00
 
 # ---- DOT, TIDY bit-exact and accuracy -------------------------------------------
 for _ in range(2000):
@@ -211,6 +230,24 @@ for i in range(600):
     worst = [max(worst[0], le), max(worst[1], oe)]
 print(f"TIDY from 0.5% perturbed axes: |len-1| <= {worst[0]:.5f}, |dot| <= {worst[1]:.5f}; ~{tt} T")
 check('TIDY accuracy', worst[0] < 0.002 and worst[1] < 0.003, worst)
+# P1: TIDYW (FLIPW's queue) = TIDY, one step per call; two queued slots in turn
+UTQ, UTC = S['UTQ'], S['UTC']
+tmax = 0
+for i in range(200):
+    ax0, ax2 = rand_axes(rnd, 0.005), rand_axes(rnd, 0.005)
+    put_ship(0, [0, 0, 1000], ax0); put_ship(2, [0, 0, 1000], ax2)
+    m.memory[UTQ], m.memory[UTC] = 0b101, 0
+    n = 0
+    while True:
+        t = call('TIDYW')
+        if m.af & 0x40:                         # Z: nothing queued
+            break
+        n += 1
+        tmax = max(tmax, t)
+    check('TIDYW steps', n == 12 and m.memory[UTQ] == 0 and m.memory[UTC] == 0, (n, m.memory[UTQ]))
+    check('TIDYW = TIDY', get_ship(0)[1] == tidy({k: list(v) for k, v in ax0.items()})
+          and get_ship(2)[1] == tidy({k: list(v) for k, v in ax2.items()}), i)
+print(f"TIDYW: 6 steps per TIDY, bit-exact; <= {tmax} T per step")
 
 # ---- ROTPL bit-exact -----------------------------------------------------------
 for i in range(500):
@@ -250,6 +287,9 @@ def drawing(on): m.memory[DS] = DS0 if on else 0xC9
 def step(fr, guard=True):
     m.memory[S['UFR']] = fr
     t = call('STEPF', guard)
+    call('TIDYW', guard)                # P1: FLIPW's minimum: one TIDY step,
+    if m.memory[S['UTQ']]:              # two while others are queued
+        call('TIDYW', guard)
     m.memory[S['DRAWBUF']] ^= (S['SCREEN'] ^ S['SCREEN_B']) >> 8      # FLIP
     return t
 def reset():

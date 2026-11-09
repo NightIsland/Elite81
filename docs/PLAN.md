@@ -40,12 +40,12 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | X1 | Experiment: line algorithms | F2b, F4 | none (not in the game build) | done (7 Nov) | — (`exp/` only) | A stays fastest on ship lines (B 0.76×, C 0.95×, D 0.81× per pose); A's time is per-line setup (25%) and x-major y-steps (20%): F14 should target those |
 | X2 | Experiment: vertex pipeline | F4c | none (not in the game build) | done (7 Nov) | — (`exp/x2/` only) | baseline is ≈ 4.3K T/vertex (projection 2.4K), not 3.1K; **D10 log projection: −0.8K/vertex, −7 to −14K per ship, accuracy ≥ F4c** (+205 code, 1,280 tables); C mirror pairs −0.3K more, exact; B and E slower: rejected |
 | F4d | Vertex & face speed (X2: log projection, mirror pairs, exact face reuse) | X2 | +860 (F4 total 2,760, raised 7 Nov) | done (7 Nov), accepted: −11% straight, −10% turning on the 2-ship update; emulator check passed (combined build with F6, F7) | 2,684 (F4 total) | all tests bit-exact, both builds, Cobra + Coriolis; accuracy = X2 D10 (1.74 / 0.93 px); 2-ship update 182K → 162K straight, 227K → 205K turning |
-| F5 | Universe & flight model, stardust | F4 | 1,510 (raised 7 Nov; F8 + F7b hooks) | done (7 Nov): **M2 reached**; emulator: flies correctly, jerky (accepted while optimising) | 1,456 | all tests pass, both builds; 10,000 frames of hard turning: axes \|len−1\| ≤ 1.2%, \|dot\| ≤ 0.9%; re-projection every 1st/2nd/4th update by z via F4c; 2 ships at z 400–1,500: 182K T straight, 227K turning |
+| F5 | Universe & flight model, stardust | F4 | 1,790 (raised 7 Nov; F8 + F7b hooks; P1 +280) | done (7 Nov): **M2 reached**; emulator: flies correctly, jerky (accepted while optimising) | 1,456 | all tests pass, both builds; 10,000 frames of hard turning: axes \|len−1\| ≤ 1.2%, \|dot\| ≤ 0.9%; re-projection every 1st/2nd/4th update by z via F4c; 2 ships at z 400–1,500: 182K T straight, 227K turning |
 | F6 | Dashboard & scanner | F5 | 1,050 (raised 7 Nov) | done (7 Nov): emulator check passed | 1,003 (+6 in F5) | all tests pass, both builds; view 112 + dashboard 32; 3 ships moving 7.3K T, 3 still 6.2K (target 4K), none 3.5K; budget request and cuts in Results |
 | F7 | Planet, sun, station, safe zone | F5 | 1,150 (raised 7 Nov) | done (7 Nov), accepted and merged; emulator check passed | 1,139 (+13 in F5, +19 in F2) | all tests pass, both builds (view 112, with F4d and F6); Coriolis blueprint on `main` (`9d1fc4a`); compass → planet; **speed targets missed**: start view (planet r 88) ≈ 127K T, sun r 16 ≈ 43K, r 32 ≈ 87K; options in Results |
 | F7b | Planet & sun speed: hold unchanged bodies, sun span heap, on-screen polygon path | F7 | +390 (F7 total 1,540, raised 7 Nov) | done (7 Nov), accepted: EOR dust and dropped span heap approved; merged; emulator check passed | 1,537 (F7 total; +5 in F5) | all tests pass, both builds; start view still **226K → 74K T**, flying straight 250K → 130K, rolling 238K → 156K; hold = repaint, frame for frame; details in Results |
-| F8 | Combat | F6, F7 | 1,310 (+10 for the laser/planet damage fix at merge) | done (7 Nov), merged: **M3** — works end to end in the emulator (laser, hit, explosion, collision, shields); not yet *playable* (see F8b) | 1,296 (+21 in F5, +291 static blueprints) | all tests pass, both builds (`test_combat.py` new); Sidewinder + Viper (hull-generated); hit = every ship whose drawn box touches the crosshair; STEPF + CBUPD: 0 / 1 / 2 / 3 attackers 48K / 121K / 175K / 236K T (2-ship dogfight ≈ 6 updates/s, planet off); **M3** |
-| P1 | Performance pass (whole-frame profile, then best T per byte) | F8 | +600 | not started | | before F8b; parallel with F9 |
+| F8 | Combat | F6, F7 | 1,390 (+10 for the laser/planet damage fix at merge; P1 +80) | done (7 Nov), merged: **M3** — works end to end in the emulator (laser, hit, explosion, collision, shields); not yet *playable* (see F8b) | 1,296 (+21 in F5, +291 static blueprints) | all tests pass, both builds (`test_combat.py` new); Sidewinder + Viper (hull-generated); hit = every ship whose drawn box touches the crosshair; STEPF + CBUPD: 0 / 1 / 2 / 3 attackers 48K / 121K / 175K / 236K T (2-ship dogfight ≈ 6 updates/s, planet off); **M3** |
+| P1 | Performance pass (whole-frame profile, then best T per byte) | F8 | +600 | done (8 Nov): targets **missed** (2-ship turning 6.2 updates/s of 7, 3 attackers 4.8 of 5); decisions for the architect in Results; **emulator team check needed** | +367 (F5 +287, F8 +79, F7 +1); 233 left | all suites pass, both builds; 2-ship turning 215K → 184K T (5.1 → 6.2 upd/s), 3 attackers 276K → 239K (4.0 → 4.8), dogfight straight 5.9 → 7.1, start view flying 6.0 → 8.0; `tools/prof.py` |
 | F8b | Handling & feel | P1 | +120 | not started | | tuning after P1 |
 | F9 | Galaxy generation & token text | F2 | 600 | not started | | can start after F2 |
 | F10 | Market & cargo | F9 | 400 | not started | | |
@@ -53,7 +53,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
 | F14 | Performance & polish | M4 | headroom | not started | | |
-| | **Total code** | | **≈ 12,630** | | | ceiling 12,600 + review at P1 (ARCHITECTURE §3, revised 7 Nov). Built F0–F8 ≈ 9,370 |
+| | **Total code** | | **≈ 12,630** | | | ceiling 12,600 + review at P1 (ARCHITECTURE §3, revised 7 Nov). Built F0–F8 + P1 ≈ 9,730 |
 
 Milestones: **M1** a Cobra spins (as the prototype does, but EOR single-buffer, 16-bit orientation, inside the 16K map) · **M2** fly among drifting ships · **M3** a playable dogfight · **M4** trade, jump, fight, dock.
 
@@ -399,6 +399,73 @@ Branch `f8`. New `src/combat.asm` (COMBAT 1,296 of 1,300); `mkblue.py` adds **Si
 - **AY:** detected at ZON X / ZXpand+ ports (select $CF, data $0F, read $CF: reg 2 written and read back); silent otherwise (tested with and without a fake AY). Laser zap, explosion and hit noises. **Team check:** whether the real ZXpand+ answers the read; if not, the game is simply silent.
 - **T-states** (4-frame updates, ships at z 400–1,500 attacking, M held, planet off): STEPF + CBUPD (incl. DASH) = 0: 47.7K, 1: 120.7K, 2: 175.1K (7.6 frames, ≈ 6 updates/s), 3: 235.8K (10.3 frames, ≈ 4.5/s). CBUPD ≈ 19K base (DASH, crosshair, laser) + ≈ 14K per attacker. Explosion ≈ 13K per update.
 - **Open / for the architect:** FLIGHT has 4 bytes left; COMBAT 4. `LASOFF` sets paper mode itself, so it still works if F7b's EOR dust lands (merge note: keep `call LASOFF` after the dust erase, before the box clears). Two PLAN commits meant for `main` (642cb4a, 71efa78) were made while `f8` was checked out in the shared folder, so they are on `f8`, not `main`; merging `f8` brings them. Not built: enemy laser lines (only the shield bar shows hits), missiles/ECM (phase 2), police reaction to shooting the station. Emulator team check needed: a playable dogfight.
+
+### P1 (8 Nov)
+On `main`. **Profiler:** `tools/prof.py` runs STEPF + CBUPD (and FLIPW's work) instruction by instruction with a shadow call stack: T by phase, call site, label and routine (`--sites`, `--phase PH[,SITE]`), `--cats` (the categories below), `--table` (before/after). FRAMES ticks with emulated time, so a FLIP that works past the tick, and the frames each update really takes, are modelled. Scenarios (8 random starts each, schedule phase random, 4 measured updates after 3): `start` (start view, still), `startfly` (start view, speed 20), `dog` (2 attackers at z 400–1,500, M held), `dogturn` (the same, P held, ships near the centre so they stay in view), `att3turn` (3 attackers, P held), `far` (3 traders at z 2,000–5,000); `…nf` = the same without firing.
+
+**Before / after** (T per update incl. work in FLIP's wait; frames as shown on screen):
+
+| Scenario | before T | frames | upd/s | after T | frames | upd/s |
+|---|---|---|---|---|---|---|
+| start view, still | 83.6K | 4.53 | 11.0 | 83.1K | 4.50 | 11.1 |
+| start view, flying | 174.7K | 8.38 | 6.0 | 142.2K | 6.29 | **8.0** |
+| 2-ship dogfight, straight | 180.6K | 8.53 | 5.9 | 162.4K | 7.09 | **7.1** |
+| 2-ship dogfight, turning | 215.0K | 9.84 | 5.1 | 183.8K | 8.04 | **6.2** (target 7) |
+| 3 attackers, turning | 275.6K | 12.62 | 4.0 | 238.6K | 10.41 | **4.8** (target 5) |
+| far ships only | 115.0K | 5.44 | 9.2 | 110.4K | 5.22 | 9.6 |
+| 2-ship turning, not firing | 193.7K | 8.91 | 5.6 | 172.9K | 7.56 | 6.6 |
+| 3 attackers turning, not firing | 254.3K | 11.66 | 4.3 | 227.7K | 9.94 | **5.0** |
+
+**Where an update goes** (`prof.py --cats`, T; frames × 22,909):
+
+| T per update | dog before | after | dogturn before | after | att3turn before | after |
+|---|---|---|---|---|---|---|
+| dust | 32.8K | 27.0K | 48.0K | 34.6K | 48.0K | 34.6K |
+| lines (ships, incl. cache redraws) | 28.9K | 28.9K | 29.6K | 29.6K | 39.8K | 39.7K |
+| vertices | 22.8K | 22.7K | 24.8K | 24.8K | 35.2K | 35.2K |
+| faces, edges | 17.5K | 17.5K | 19.8K | 19.8K | 26.2K | 26.2K |
+| ship other (set-up, cache) | 8.4K | 8.4K | 8.9K | 8.9K | 12.6K | 12.6K |
+| flight model, keys | 12.9K | 13.1K | 25.4K | 22.8K | 35.1K | 31.1K |
+| combat: tactics etc. | 27.9K | 22.6K | 26.1K | 21.5K | 37.7K | 30.6K |
+| combat: laser, crosshair lines | 23.0K | 13.0K | 23.0K | 13.0K | 23.0K | 13.0K |
+| DASH | 6.1K | 6.1K | 6.4K | 6.3K | 7.2K | 7.0K |
+| box clears | 3.6K | 3.6K | 3.8K | 3.8K | 4.8K | 4.8K |
+| TIDY (average) | 2.1K | 1.9K | 0 | 0 | 8.5K | 5.5K |
+| FLIP wait (idle) | 14.4K | 0 | 10.5K | 0.8K | 14.1K | 0 |
+| **total** | 200.5K | 165.0K | 226.2K | 185.9K | 292.1K | 240.4K |
+
+Start view flying: planet 93.7K → 61.8K: with fewer frames per update the planet moves less than a pixel more often and F7b holds it.
+
+**Built, in order of T saved per byte:**
+1. **Work in FLIP's wait (F5 `FLIPW`, F8 `CBIDLE`, +~90 bytes):** FLY calls `FLIPW` instead of `FLIP`: it shows the buffer from the next frame as before, then runs logic that draws nothing — **F8's tactics** (`TACT` for the ships CBUPD marked in `CPEND`, `CBWS+40`) and **TIDY steps** — and only then waits for the tick, or carries straight on if it has passed. The half frame FLIP used to waste per update (≈ 10–14K) is now used: ≈ −0.6 to −0.8 frames per combat update. Consequences: damage from enemy fire and collisions shows in the next update's DASH, and a death is found by the next CBUPD (one update later); tests call `CBIDLE` after `CBUPD` (`test_combat.py`'s `cb()`), and the death test runs one more CBUPD.
+2. **TIDY queued and split (F5 `TIDYW`, `TSTEP`; F7's station too):** STEPF and PLMOVE queue a slot bit in `UTQ` (bit 7 = the station) instead of calling TIDY; `TIDYW` does one Gram-Schmidt step (one TTAB pair, ≤ 6.4K) per call, FLIPW at least one per update, two while others wait (so each slot's interval stays as before), more until the tick. **Removes TIDY's 34K spike** (1.5 frames, every 10–16 updates in a turning fight). `TIDY` = 6 × `TSTEP`, bit-exact as before; new test: queued TIDYW = TIDY. New variables `UTQ`, `UTC`, `UTK` = `UVARS+33..35` (FLYWS is now full to $A8FF).
+3. **`ROT2Q` (F5, +~110 bytes):** ROT2 for the rounded-high-byte mode (ship axes in ROTPL, F8's TURN, F7's station spin) with values in the alternate set and inline quarter squares (QMI): ROT2W 1,190 → 720 T, bit-exact (s = 2t for every caller; every product within QMI's exact range, bounds in the header; tested over the callers' ranges). ≈ −13K turning.
+4. **LASOFF keeps the laser when CBUPD fires again (F8, +15 bytes):** with M held and the cooldown done, the paper erase and CBUPD's identical ink redraw were 10.5K of waste (plus a repaint of any held planet); now only the redraw runs, which also restores whatever the box clears and dust cut. −10K per firing update.
+5. **Dust:** zoom inline with MULS (no SHEAR: −6K flying), and the dust roll as **two shears** (area-preserving, a rotation to first order: −2.4K turning; `ROT2Q`'s dust mode, switched by STEPF around the dust loop). Dust outputs other than the roll are unchanged; the dust tests are property tests and pass.
+6. **TACT's dot products by QMI** (exact: |CV| ≤ 63, axis high bytes ≤ 65; −0.5K per attacker).
+
+**Fixed (bug):** STEPF leaves GMODE at EOR (F7b's dust) and CBUPD drew the **laser and crosshair in EOR**: with nothing over the centre the crosshair was on for two updates and off for two. CBUPD now sets ink first; `test_combat.py` checks the crosshair in every update. Also `test_dash.py` lacked `import _vendorpath` (it only ran where z80 was pip-installed).
+
+**Evaluated, not built:**
+- **9-bit quarter squares:** no gain. MULS averages 115 T and is almost always on its fast path; a full-range table multiply is ≈ 116–123 T inline (the 9-bit index costs what the overflow test costs). Inline QMI where operands are provably in range (3, 6 above) is the better tool.
+- **Row-address table for ADDR:** ADDR is 87 T with the rrca trick; a table version with DRAWBUF's base is ≈ 81 T. ≈ 0.3K per update: not worth 288 bytes of table.
+- **x-major y-step inline:** needs 3 SMC stores × 8 blocks per line or a spare register; per-pixel `jr nc` costs more than the `call c` it replaces. No gain (agrees with X1).
+- **PUSH band for wide CLRBOX:** box clears are 2% of a combat update; the ROM NMI pushes below SP while SP points into the buffer, so a band would need guard handling at its ends. Not worth it now (start view: planet box clears ≈ 10K would gain ≈ 5K).
+- **Split WRX dashboard (from ELEET06):** DASH is 3–6% (5.5–7.8K); a fixed dashboard buffer could save only the half drawn twice (≈ 2–3K) against new driver code and a timing re-test. **Not adopted** (the spec's condition: only if the profile says DASH matters).
+- **DASH half-slot scan:** ≤ 1.5K, halves the blip update rate. Not built.
+- **W by QMI with P fitted to 63:** −1.5K but halves the face-normal precision. Not built.
+- **Laser by precompiled stamps/code:** a table of (address, mask) is slower than Bresenham's ≈ 30 T/px here; generated code would need ≈ 1–4K of RAM below $8000. Not built.
+
+**Why the targets are missed, and the options (for the architect / user):** what is left is spread thin: ship drawing (lines 30–40K, vertices 25–35K, faces 20–26K: X1/X2/F4d already took the cheap wins), dust ≈ 35K, tactics ≈ 10K per attacker. Measured options:
+- **NDUST 12 → 8: −12K** (0 bytes; ELEET06 has 8): 2-ship turning → ≈ 6.6 updates/s, 3 attackers ≈ 5.0.
+- **Not firing** saves ≈ 11K (laser draw and crosshair): 3 attackers turning already reach 5.0 without firing; NDUST 8 + not firing ≈ 7 for 2 ships.
+- A **shorter laser beam** (e.g. ¾ length: ≈ −2.5K per firing update) — a look-and-feel choice for F8b.
+- **Bigger:** ship drawing needs a deeper change (affine projection for far ships, held-ship skip when a buffer already holds the same cached picture), or F8b's 2D transform of cached lines.
+- **F8b note:** re-projecting every ship every update while turning (F8b's option 2a) would cost ≈ +50K per update at combat range; option 2b (2D transform of the cache) is the affordable one.
+
+**Bytes:** FLIGHT 1,788 (+287; F5 row raised to 1,790), COMBAT 1,384 (+79; F8 row raised to 1,390 so F8b keeps its +120), PLANET 1,538 (+1). P1 total +367 of +600; 233 left (the code total row is updated). No new tables, no pool memory used.
+
+**Team check (emulator):** `elite81.p`: flight, dogfight, firing (the crosshair must now be steady), the planet start view; FLIPW changes when updates start (they no longer always start on a frame boundary), so watch for tearing or a buffer drawn while shown (there should be none).
 
 ## Feature specs
 

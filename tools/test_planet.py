@@ -548,6 +548,9 @@ def press(*names):
 def step(fr, guard=True):
     m.memory[S['UFR']] = fr
     t = call('STEPF', guard)
+    call('TIDYW', guard)                # P1: FLIPW's minimum: one TIDY step,
+    if m.memory[S['UTQ']]:              # two while others are queued
+        call('TIDYW', guard)
     m.memory[S['DRAWBUF']] ^= (S['SCREEN'] ^ S['SCREEN_B']) >> 8
     return t
 call('FLINIT'); call('PLINIT')

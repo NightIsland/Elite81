@@ -165,15 +165,17 @@ PLMOVE: ld a,(PLON)
         ld a,l
         add a,6
         ld e,a
-        call ROT2
+        call ROT2Q
         inc hl
         inc hl
         pop bc
         djnz .sp
-        ld a,(UCNT)             ; tidy every 32 updates
-        and 31
-        ld hl,(STPTR)
-        call z,TIDY
+        ld a,(UCNT)             ; tidy every 32 updates (queued for
+        and 31                  ; F5's TIDYW, P1)
+        jr nz,.nt
+        ld hl,UTQ
+        set 7,(hl)
+.nt:
         ld hl,(STPTR)           ; ---- station: slot <-> record
         ld a,h
         cp FLYWS>>8

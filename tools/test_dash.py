@@ -13,6 +13,7 @@ DRAWBUF, the F6 workspace, SMC and stack; T-states; a PNG.
 Usage: test_dash.py [--p build/elite81.p] [--sym build/elite81.sym]
                     [--png build/dash.png] [-n 3000]"""
 import argparse, math, random, re
+import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()

@@ -7,8 +7,8 @@
 ; coordinate is exact; the sign bytes are rewritten every update.  Per
 ; update, each ship moves along its nose (S_SPEED), is rotated by our roll
 ; and pitch, moves back by our speed (z), is removed if out of range, has
-; its axes clamped, and is tidied when its turn comes (each slot every 32
-; updates) and it has turned since.
+; its axes clamped, and is queued for TIDY when its turn comes (each slot
+; every 32 updates) and it has turned since (FLIPW tidies it, P1).
 ;
 ; Rotation by angle a in the plane (u,v) is three shears (Paeth):
 ;   u -= t v,  v += s u,  u -= t v,     t = a/2, s = 2t (units 1/256)
@@ -32,13 +32,19 @@
 ; EOR (F7b): an erase restores what was under the dot.
 ;
 ; Entry points (none touch IX, IY or AF'; all clobber everything but RAND)
-;   FLY      program start (M2): init, then STEPF and FLIP forever
+;   FLY      program start (M2): init, then STEPF, CBUPD and FLIPW forever
 ;   FLINIT   empty the slots, boxes and caches, zero the controls, scatter
 ;            the dust
 ;   STEPF    one update of UFR frames (keys, universe, dust), drawn into
 ;            DRAWBUF: old dust erased, old boxes cleared, ships (re-projected
 ;            or redrawn from their F4c caches by distance, see NEARZ), dust
-;   TIDY     re-orthonormalise the axes of the ship block at HL
+;   TIDY     re-orthonormalise the axes of the ship block at HL (6 TSTEPs)
+;   TIDYW    one TIDY step of the queued block (UTQ: slot bits, bit 7 = the
+;            station); Z = nothing queued (P1: STEPF and PLMOVE queue, FLIPW
+;            runs them)
+;   FLIPW    FLIP that first runs F8's CBIDLE and TIDY steps (P1)
+;   ROT2Q    ROT2 for USH 0 by inline quarter squares, bit-exact in its
+;            callers' ranges (P1); keeps HL
 ;   RAND     A = random byte (16-bit xorshift).  Keeps all but A, F
 ;=============================================================================
 
@@ -80,7 +86,10 @@ UCNT    equ UVARS+27            ; update counter
 UBOX    equ UVARS+28            ; this buffer's boxes
 UCP     equ UVARS+30            ; draw loop: slot's cache, slot index
 UIDX    equ UVARS+32
-UEND    equ UVARS+33
+UTQ     equ UVARS+33            ; TIDY queue (P1): slot bits, bit 7 = station
+UTC     equ UVARS+34            ; slot bit being tidied (0 = none), its step
+UTK     equ UVARS+35
+UEND    equ UVARS+36
 DUST    equ DUSTWS
 UT      equ DUSTWS+$80          ; spawn template (a ship block)
         ASSERT UEND <= FLYWS+256 && (FLYWS & $FF) == 0
@@ -122,7 +131,7 @@ FLY:    di
 .f:     ld (UFR),a
         call STEPF
         call CBUPD              ; F8 combat, then F6's DASH
-        call FLIP
+        call FLIPW              ; tactics and TIDY in the wait (P1)
         jr .lp
 
 ;---- FLINIT -----------------------------------------------------------------
@@ -414,9 +423,10 @@ STEPF:  call KEYSCAN
         jr z,.nx
         xor (hl)
         ld (hl),a
-        pop hl
-        push hl
-        call TIDY
+        ld a,(UBIT)             ; queue it: FLIPW tidies in FLIP's wait (P1)
+        ld hl,UTQ
+        or (hl)
+        ld (hl),a
         jr .nx
 .out:   pop hl
         push hl
@@ -447,6 +457,10 @@ STEPF:  call KEYSCAN
         call GMODE              ; under it, so held planets keep, F7b)
         ld hl,(UAX+2)           ; ---- dust: erase, move
         ld (UPNT),hl
+        ld a,$01                ; ROT2Q in dust mode: 2 shears (P1)
+        ld (ROT2Q.c2),a
+        ld a,$29
+        ld (ROT2Q.d2),a
         ld hl,DUST
         ld b,NDUST
 .du:    push bc
@@ -479,11 +493,30 @@ STEPF:  call KEYSCAN
         ld b,h                  ; q = dz*w/16 (1/256)
         pop hl
         push hl
-        ld d,h                  ; x, y, w *= 1 + q
-        ld e,l
-        call V1
-        call V1
-        call V1
+        ld a,3                  ; x, y, w *= 1 + q: word += q rh(word)
+.dz:    push af                 ; (SHEAR's USH 0 sum, inline; P1)
+        ld a,(hl)
+        rla
+        inc l
+        ld a,(hl)
+        adc a,0
+        ld c,a
+        push hl
+        call MULS
+        ex de,hl
+        pop hl
+        dec l
+        ld a,(hl)
+        add a,e
+        ld (hl),a
+        inc l
+        ld a,(hl)
+        adc a,d
+        ld (hl),a
+        inc l
+        pop af
+        dec a
+        jr nz,.dz
 .dr:    pop hl
         push hl
         ld a,(UAX+2)            ; roll
@@ -534,7 +567,12 @@ STEPF:  call KEYSCAN
         add a,DSZ
         ld l,a
         pop bc
-        djnz .du
+        dec b
+        jp nz,.du
+        ld a,$CD                ; ROT2Q back to 3 exact shears
+        ld (ROT2Q.c2),a
+        xor a
+        ld (ROT2Q.d2),a
         call LASOFF             ; F8: our laser, in paper
 
         ld hl,(UBOX)            ; ---- draw: clear every box, then ships
@@ -758,11 +796,70 @@ RPM:    ld a,$80                ; SMC: $81 = 24-bit positions (F7)
         pop hl
         ret
 
-;---- ROT2: rotate words (HL), (DE) by UPNT (three shears).  Keeps HL
+;---- ROT2Q (P1): ROT2 for the rounded-high-byte mode (USH 0: axes, dust,
+; F8's TURN, F7's spin), bit-exact, values in HL', DE', products by QMI:
+;   u -= t rh(v),  v += 2t rh(u),  u -= t rh(v)      (-t = UPNT; s = 2t)
+; Every caller has s = 2t (so v += s rh(u) = v - 2 (-t rh(u)) exactly) and
+; |t| + |rh| <= 128 at every multiply, QMI's exact range: axes (STEPF, TURN,
+; spin) are clamped to +-$4100, so |rh| <= 66, with |t| <= 21 (rate 48 x 7
+; frames; TURN 14, spin 7); dust (2 shears, below) has |rh(y)| <= 42 and
+; |rh(x)| <= 103 (64 x 1.5 zoom + the first shear), |t| <= 21.
+; Dust mode (STEPF's dust loop, P1): two shears, u -= 2t rh(v), v += 2t rh(u)
+; (area-preserving, a rotation to first order; dust needs no more).
+; ROT2W: (HL), (HL+2).  Keeps HL; clobbers A, BC, DE, BC', DE', HL'
 ROT2W:  ld d,h                  ; (HL), (HL+2)
         ld e,l
         inc de
         inc de
+ROT2Q:  ld a,(UPNT)
+        ld b,a                  ; B = -t
+        ld (.lu+1),hl           ; SMC: u, v addresses
+        ld (.su+1),hl
+        ex de,hl
+        ld (.lv+1),hl
+        ld (.sv+1),hl
+        exx
+.lv:    ld hl,(0)               ; SMC
+        ex de,hl                ; DE' = v
+.lu:    ld hl,(0)               ; SMC: HL' = u
+        call .tu                ; u -= t rh(v)
+        ld a,l                  ; v -= 2 (-t rh(u))
+        rla
+        ld a,h
+        adc a,0
+        exx
+        ld c,a
+        QMI
+        add hl,hl
+        push hl
+        exx
+        pop bc
+        ex de,hl
+        or a
+        sbc hl,bc
+        ex de,hl
+.c2:    call .tu                ; u -= t rh(v) (SMC: ld bc,nn = skip)
+.su:    ld (0),hl               ; SMC
+        ex de,hl
+.sv:    ld (0),hl               ; SMC
+        exx
+        ld hl,(.su+1)
+        ret
+.tu:    ld a,e                  ; (alternate set) HL' += B rh(DE')
+        rla
+        ld a,d
+        adc a,0
+        exx
+        ld c,a
+        QMI
+.d2:    nop                     ; SMC: ADD HL,HL doubles (dust mode)
+        push hl
+        exx
+        pop bc
+        add hl,bc
+        ret
+
+;---- ROT2: rotate words (HL), (DE) by UPNT (three shears).  Keeps HL
 ROT2:   push de
         ld a,(UPNT)
         ld b,a
@@ -845,13 +942,27 @@ RHI:    ld a,(hl)
         ret
 
 ;---- TIDY: Gram-Schmidt on the axes of ship HL, one step per TTAB pair
-; (v, w): v += c w, c = (1 - v.v)/2 if v = w (normalise), else -v.w
-TIDY:   ld a,4
+; (v, w): v += c w, c = (1 - v.v)/2 if v = w (normalise), else -v.w.
+; TSTEP: step A (0..5) only (P1: FLIPW runs them one at a time)
+TIDY:   xor a
+.a:     push af
+        push hl
+        call TSTEP
+        pop hl
+        pop af
+        inc a
+        cp 6
+        jr c,.a
+        ret
+TSTEP:  add a,a
+        add a,TTAB&255
+        ld c,a
+        adc a,TTAB>>8
+        sub c
+        ld b,a
+        ld a,4
         ld (USH),a
-        ld bc,TTAB
-.t:     ld a,(bc)
-        or a
-        jr z,.e
+        ld a,(bc)
         inc bc
         push hl
         push bc
@@ -884,13 +995,79 @@ TIDY:   ld a,4
         pop hl
         call AXPY
         pop bc
-        inc bc
         pop hl
-        jr .t
-.e:     ld (USH),a
+        xor a
+        ld (USH),a
         ret
 TTAB    db S_NOSE,S_NOSE, S_ROOF,S_NOSE, S_ROOF,S_ROOF
-        db S_SIDE,S_NOSE, S_SIDE,S_ROOF, S_SIDE,S_SIDE, 0
+        db S_SIDE,S_NOSE, S_SIDE,S_ROOF, S_SIDE,S_SIDE
+
+;---- FLIPW (P1): FLIP that works while it waits.  Shows DRAWBUF from the
+; next frame, then does the logic that draws nothing: F8's tactics for
+; this update (CBIDLE, always), and TIDY steps (TIDYW: at least one if any
+; is queued, two if more are waiting, more until the frame ticks); waits
+; for the tick if it has not
+; come, then draws into the other buffer.  Clobbers all
+FLIPW:  ld a,(DRAWBUF)
+        ld (SHOWBUF+1),a
+        ld a,(SV_FRAMES)
+        ld (.fr+1),a            ; SMC
+        call CBIDLE
+        call TIDYW              ; one step, and a second while others wait
+        jr z,.w                 ; (keeps TIDY's interval as before P1)
+        ld a,(UTQ)
+        or a
+        call nz,TIDYW
+.t:     ld hl,SV_FRAMES
+        ld a,(.fr+1)
+        cp (hl)
+        jr nz,.w                ; the frame has ticked
+        call TIDYW              ; not yet: another step, if any
+        jr nz,.t
+.w:     ld a,(DRAWBUF)          ; FLIP's wait and swap
+        xor (SCREEN^SCREEN_B)>>8
+        ld c,a
+        ld hl,SV_FRAMES
+.fr:    ld a,0                  ; SMC frames at the flip
+        jp FLIP.w
+
+;---- TIDYW: one TIDY step of the queued block (UTC), starting the next one
+; (lowest bit of UTQ; bit 7: the station at STPTR) when none is in hand.
+; Z = nothing queued.  Clobbers all
+TIDYW:  ld a,(UTC)
+        or a
+        jr nz,.go
+        ld a,(UTQ)
+        or a
+        ret z
+        ld b,a                  ; take the lowest bit
+        neg
+        and b
+        ld (UTC),a
+        xor b
+        ld (UTQ),a
+        xor a
+        ld (UTK),a
+        ld a,(UTC)
+.go:    ld hl,(STPTR)
+        cp $80
+        jr z,.st
+        ld hl,SLOTS
+        ld de,SHIPSZ
+.f:     rra
+        jr c,.st
+        add hl,de
+        jr .f
+.st:    ld a,(UTK)
+        call TSTEP
+        ld hl,UTK
+        inc (hl)
+        ld a,(hl)
+        sub 6
+        jr c,.nz
+        ld (UTC),a              ; 0: done
+.nz:    or 1                    ; NZ
+        ret
 
 ; DOT: UACC = vector (HL) . vector (DE), 2.14 words, UACC 1.0 = 2^20.
 ; Each term a*b = a*bh + ah*bl with b = 256 bh + bl, bl the signed low

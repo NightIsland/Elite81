@@ -17,7 +17,8 @@
 ;     loses LDMG and turns hostile (traders fight back)
 ;   each live ship: energy 0 -> explodes (S_EXPL = 1, slot freed after
 ;     EXPLEN frames); nearer than max(2r, 64) in every axis -> collision
-;     (it dies, we take CDMG); hostile ships steer (TACT) and fire
+;     (it dies, we take CDMG); hostile ships steer (TACT) and fire, in
+;     CBIDLE from FLIP's wait (P1: shown and checked the next update)
 ;   we recharge (shields UFR, energy 1 per update); energy 0 -> game over
 ;   crosshair redrawn (ink)
 ; Damage to us (OUCH): DSHLD absorbs, the rest comes off DENRG (F6 shows
@@ -51,10 +52,14 @@
 ; Entry points (none touch IX, IY or AF'; all clobber everything)
 ;   CBINIT   reset combat state, detect the AY, then PLINIT (FLY)
 ;   CBUPD    combat update after STEPF (DRAWBUF still the new picture);
-;            ends with DASH; on death shows GAME OVER and restarts FLY
+;            ends with DASH; on death shows GAME OVER and restarts FLY.
+;            Marks the ships to steer in CPEND; their TACT runs in CBIDLE
+;   CBIDLE   tactics and collisions of the marked ships (F5's FLIPW, after
+;            the picture is complete; P1)
 ;   CBSPN    set the spawn template UT's type and state (F5's spawner)
 ;   LASOFF   erase our laser from DRAWBUF if it is there (STEPF, before the
-;            box clears; leaves GMODE paper if it did)
+;            box clears; leaves GMODE paper if it did), unless CBUPD will
+;            fire and redraw it this update (P1)
 ;   EXPDRAW  HL = S_TYPE of an exploding ship, DE = its box, BC = its F4c
 ;            cache: invalidate the cache, draw the cloud, write the box
 ;=============================================================================
@@ -96,6 +101,7 @@ CFLEE   equ CBWS+35             ; $FF = flee
 CK      equ CBWS+36             ; scaling shifts
 EBOX    equ CBWS+37
 ESEED   equ CBWS+39
+CPEND   equ CBWS+40             ; slots whose TACT CBIDLE runs (P1)
 CLAS    equ CBWS                ; + DRAWBUF: 1 = our laser drawn there
         ASSERT CENX == $80
         ASSERT (CBWS & $FF) == 0 && SCREEN>>8 > 39 && (SCREEN_B>>8) < 256
@@ -147,7 +153,9 @@ CBSPN:  ld a,(PLSAFE)           ; safe zone: 0 = Cobra trader
         ret
 
 ;---- CBUPD ------------------------------------------------------------------
-CBUPD:  ld a,(UFR)              ; ---- our laser
+CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
+        call GMODE              ; crosshair are ink (fix, P1)
+        ld a,(UFR)              ; ---- our laser
         ld b,a
         ld hl,CLCD
         ld a,(hl)
@@ -241,7 +249,10 @@ CBUPD:  ld a,(UFR)              ; ---- our laser
         ld hl,BOOMS
         call SOUND
         jr .nx
-.ok:    call TACT
+.ok:    ld hl,CPEND             ; tactics: in FLIP's wait (CBIDLE, P1)
+        ld a,(CBIT)
+        or (hl)
+        ld (hl),a
 .nx:    ld hl,(CSHIP)
         ld a,l
         add a,SHIPSZ
@@ -284,6 +295,28 @@ DEAD:   ld c,0
         jr z,.w2
         djnz .w
         jp FLY
+
+;---- CBIDLE (P1): TACT for the ships CBUPD marked in CPEND (F5's FLIPW, after
+; the picture is complete: tactics draw nothing; damage to us shows in the
+; next update's DASH, and a death is found by the next CBUPD)
+CBIDLE: ld hl,SLOTS
+        ld a,1
+.l:     ld (CBIT),a
+        ld (CSHIP),hl
+        ld hl,CPEND
+        and (hl)
+        call nz,TACT
+        ld hl,(CSHIP)
+        ld a,l
+        add a,SHIPSZ
+        ld l,a
+        ld a,(CBIT)
+        add a,a
+        cp 1<<NSLOT
+        jr nz,.l
+        xor a
+        ld (CPEND),a
+        ret
 
 ;---- TACT: collision and tactics for the live ship at (CSHIP) ---------------
 TACT:   ld hl,0                 ; CMAX = max |x|, |y|, |z| (low words)
@@ -425,7 +458,7 @@ TACT:   ld hl,0                 ; CMAX = max |x|, |y|, |z| (low words)
         inc hl
         push hl
         push de
-        call MULS
+        QMI                     ; P1: exact, |CV| <= 63, |axis hi| <= 65
         ld de,(TACC)
         add hl,de
         ld (TACC),hl
@@ -568,7 +601,7 @@ TURN:   ld b,a
         sub c
         ld e,a
         ld d,h
-        call ROT2
+        call ROT2Q
         pop hl
         inc l
         inc l
@@ -632,7 +665,15 @@ LASOFF: ld a,(DRAWBUF)
         ld a,(hl)
         or a
         ret z
-        ld (hl),0
+        ld a,(KEYS+7)           ; P1: CBUPD fires again this update (M held,
+        and FIREM               ; cooldown <= UFR)?  Then leave the lines:
+        jr z,.e                 ; its ink redraw restores whatever the box
+        ld a,(CLCD)             ; clears and dust cut, so the picture is the
+        ld b,a                  ; same, without the erase or the repaint of
+        ld a,(UFR)              ; a held planet under them
+        cp b
+        ret nc
+.e:     ld (hl),0
         ld bc,0                 ; F7b: a held planet/sun under the lines
         ld de,$FF00+VIEWH-1     ; must be redrawn: damage the whole view
         call PLDMG              ; (architect, merge of F7b + F8)

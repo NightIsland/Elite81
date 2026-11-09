@@ -37,3 +37,5 @@ spinning (EOR).
     python3 tools/test_flight.py --png build/flight.png # F5 flight model, dust, schedule (~1 min)
     python3 tools/test_dash.py --png build/dash.png     # F6 dashboard and scanner (~1 min)
     python3 tools/test_combat.py --png build/combat.png # F8 combat (~2 min)
+    python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
+    python3 tools/prof.py dogturn --sites   # by phase, call site, label, routine; --cats: categories
