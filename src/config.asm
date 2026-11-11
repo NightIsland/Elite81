@@ -64,6 +64,10 @@ PLWS     equ $AD00                      ; bodies, station block, boxes, work
 ; ---- combat (F8) -----------------------------------------------------------
 CBWS     equ $B700                      ; lasers, tactics, explosion work
 
+; ---- galaxy and text (F9) ------------------------------------------------
+GALWS    equ $B800                      ; seeds, system record, text cursor,
+                                        ; chart row map (51 bytes; provisional)
+
 ; ---- dashboard (F6) ----------------------------------------------------------
 DASHWS   equ $AC00                      ; inputs, per-buffer last-drawn state
 

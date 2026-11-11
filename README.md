@@ -11,6 +11,7 @@ Reference prototype (do not edit): `Resources/TestRenderer`.
                             #    budget overrun; then build/card.p (F2 test card) and
                             #    build/demo.p (M1 demo)
     tools/mkblue.py         # regenerate src/blueprints.asm (ship blueprints)
+    tools/mktext.py         # regenerate src/text.asm (F9 text tokens and name pairs)
     tools/build.sh -DINVERT=0   # black-on-white build
 
 ## Run
@@ -26,6 +27,9 @@ dashboard: SH/EN/SP bars, scanner with a blip per ship, RL/DC markers,
 compass (pointing at slot 0's ship until F7 adds the planet).
 `build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between
 z = 146 and 654, double buffered (screens at $8000/$9200).
+`build/galaxy.p` is the F9 viewer: short-range chart or data screen of the
+current system (starts at Lave); P / O next / previous system (hold to
+repeat), Q chart, A data.
 `build/card.p` is the F2 test card, now at $8000: view frame, a 32-spoke
 star, clipped lines, a span-filled disc, a dotted row, text, one spoke
 spinning (EOR).
@@ -39,6 +43,7 @@ spinning (EOR).
     python3 tools/test_flight.py --png build/flight.png # F5 flight model, dust, schedule (~1 min)
     python3 tools/test_dash.py --png build/dash.png     # F6 dashboard and scanner (~1 min)
     python3 tools/test_combat.py --png build/combat.png # F8 combat (~2 min)
+    python3 tools/test_galaxy.py --png build/galaxy.png  # F9 galaxy 1 vs Elite, chart, data screens (-n 256: all)
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
     python3 tools/f4e_compare.py --png build/f4e_tiers.png  # F4e: tiers vs full pipeline (pixels, crops)

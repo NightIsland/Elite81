@@ -348,4 +348,50 @@ S_DIG   db 28,29,30,31,32,33,34,35,36,37,255
 S_F2TTL db 42,49,46,57,42,36,29,0,43,30,0,44,43,61,255
 S_INV   db 128,170,180,183,128,185,170,189,185,128,255
 
+        IFDEF BUILD_GAL
+; GVIEW: F9 team check (build/galaxy.p).  Chart or data screen of the
+; current system; P / O next / previous system (held: repeats), Q chart,
+; A data.  Reads the rates KEYFR keeps (VSHOOK, every frame).
+GVIEW:  di
+        ld sp,STACKTOP
+        call MKSQ
+        ld c,0
+        ld a,NLINES
+        call CLRLINES
+        call GINIT
+        ld bc,16                ; help line: column 0, text row 16 (dashboard)
+        call TXAT
+        ld hl,GVHELP
+        call TSTR
+        call DISPON
+        xor a
+.m:     ld (GVM),a
+.d:     ld a,(GVM)
+        or a
+        ld a,(CURSYS)
+        jr z,.c
+        call DATA
+        jr .k
+.c:     call CHART
+.k:     ld a,(KR)               ; roll rate: P +, O -
+        or a
+        ld a,(CURSYS)
+        jr z,.q
+        jp m,.o
+        inc a
+        inc a
+.o:     dec a
+        call SETCUR
+        jr .d
+.q:     ld a,(KP)               ; pitch rate: A +, Q -
+        or a
+        jr z,.k
+        ld a,0
+        jp m,.m
+        inc a
+        jr .m
+GVM     db 0
+GVHELP  db 52,24,53,0,56,62,56,57,42,50,0,0,0,54,0,40,45,38,55,57,0,0,0,38,0,41,38,57,38,TEND
+        ENDIF
+
 TEST_END:

@@ -19,7 +19,11 @@
         IFDEF BUILD_DEMO
         OUTPUT  "build/demo.p"          ; tools/build.sh: M1 demo build
         ELSE
+        IFDEF BUILD_GAL
+        OUTPUT  "build/galaxy.p"        ; tools/build.sh: F9 galaxy viewer
+        ELSE
         OUTPUT  "build/elite81.p"       ; M2 flight
+        ENDIF
         ENDIF
         ENDIF
 
@@ -74,7 +78,11 @@ START:
         IFDEF BUILD_DEMO
         jp DEMO                 ; M1: spinning Cobra (demo.asm)
         ELSE
+        IFDEF BUILD_GAL
+        jp GVIEW                ; F9: chart and data screens (test.asm)
+        ELSE
         jp FLY                  ; M2: flight (flight.asm)
+        ENDIF
         ENDIF
         ENDIF
 MAIN_END:
@@ -87,9 +95,11 @@ MAIN_END:
         INCLUDE "planet.asm"
         INCLUDE "dash.asm"
         INCLUDE "combat.asm"
+        INCLUDE "galaxy.asm"
         INCLUDE "test.asm"      ; test card - replaced by the game later
         INCLUDE "demo.asm"      ; M1 demo - replaced by the game later
         INCLUDE "blueprints.asm"
+        INCLUDE "text.asm"      ; F9 tokens (tools/mktext.py)
 
         db $76                  ; end of REM line
 L1END:
