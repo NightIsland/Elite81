@@ -563,17 +563,15 @@ check('schedule', c0 == [16 // e for e in ev] and c1 == c0, (c0, c1))
 
 # ---- F8b item 2: held pictures turn with us (STEPF.xc) ---------------------------------
 def rnd8(p): return (p + 128) >> 8
-CPT = S['C_PT']
 def xc_model(c, nt, sr, sp):
-    """STEPF.xc on cache bytes c (F4f: points); None = marked not cached"""
+    """STEPF.xc on cache bytes c; None = marked full (re-project)"""
     nl = c[4]
     if nl in (0, 0xFF):
         return c
     out, box = bytearray(c), [255, 0, 255, 0]
-    for i in range(c[5]):
-        b = CPT + 4 * i
-        x, y = c[b] | c[b + 1] << 8, c[b + 2] | c[b + 3] << 8
-        if x > 255 or y >= VH:
+    for i in range(2 * nl):
+        x, y = c[5 + 2 * i], c[6 + 2 * i]
+        if x in (0, 255) or y == 0 or y >= VH - 1:
             return None
         X, Y = s8(x - 128), CENY - y
         X += rnd8(2 * nt * Y)
@@ -584,54 +582,37 @@ def xc_model(c, nt, sr, sp):
         if y >= VH:
             return None
         x = (X + 128) & 255
-        out[b], out[b + 2] = x, y
+        out[5 + 2 * i], out[6 + 2 * i] = x, y
         box = [min(box[0], x), max(box[1], x), min(box[2], y), max(box[3], y)]
     out[0:4] = bytes(box)
     return out
 rx = random.Random(81)
-FOFFS = S['FOFF']                                       # the ship cache part of a slot's page
 CT = C0 + 4 * CSZ                                       # slot 4's cache as a scratch
 bad = 0
 for it in range(400):
     nl = rx.choice((0, 0xFF, 1, 3, 8, 12, 24, rx.randint(1, 24)))
-    np_ = rx.choice((1, 2, 6, 12, 14, rx.randint(1, S['NPMAX'])))
-    c = bytearray(rx.randrange(256) for _ in range(FOFFS))
-    c[4], c[5] = nl, np_
-    off = rx.random() < 0.2
-    for i in range(np_):
-        b = CPT + 4 * i
-        x = rx.randrange(256) if rx.random() < 0.3 else rx.randrange(90, 166)
-        y = rx.randrange(VH)
-        xh = yh = 0
-        if off and rx.random() < 0.15:
-            xh, yh, y = rx.choice(((1, 0, y), (0xFF, 0, y), (0, 0, rx.randrange(VH, 256)), (0, 0xFF, y)))
-        c[b:b + 4] = bytes((x, xh, y, yh))
+    c = bytearray(rx.randrange(256) for _ in range(5)) + bytearray(4 * 24)
+    c[4] = nl
+    edge = rx.random() < 0.2
+    for i in range(48):
+        c[5 + 2 * i] = rx.choice((0, 255)) if edge and rx.random() < 0.1 else rx.randrange(1, 255) if rx.random() < 0.3 else rx.randrange(90, 166)
+        c[6 + 2 * i] = rx.randrange(1, VH - 1) if not (edge and rx.random() < 0.1) else rx.choice((0, VH - 1))
     t, tp = rx.randint(-16, 16), rx.randint(-16, 16)
     m.memory[S['UAX'] + 2], m.memory[S['UAX'] + 3] = (-t) & 255, (2 * t) & 255
     m.memory[S['UAX'] + 6], m.memory[S['UAX'] + 7] = (-tp) & 255, (2 * tp) & 255
     m.set_memory_block(CT, bytes(c))
     call(XC, hl=CT)
-    got = mem(CT, CT + FOFFS)
+    got = mem(CT, CT + CSZ)
     want = xc_model(c, -t, 2 * t, 2 * tp)
     ok = (got[4] == 0xFF) if want is None else got == bytes(want)
     bad += not ok
     if not ok and bad < 3:
         print('STEPF.xc mismatch', it, nl, t, tp, got[:12].hex(), want[:12].hex() if want else None)
-check('STEPF.xc model (400 caches of points: shears, shift, off screen, box)', bad == 0, bad)
+check('STEPF.xc model (400 caches: shears, shift, edges, box)', bad == 0, bad)
 
 def endpoints(base):
-    """the line ends a cache draws (F4f: records), or None if not cached"""
     n = m.memory[base + 4]
-    if n > S['CMAXL']:
-        return None
-    pt = lambda k: (rd16(base + CPT + 4 * k), rd16(base + CPT + 4 * k + 2))
-    out, r = [], base + S['C_RC']
-    for _ in range(n):
-        if m.memory[r] == 0xFF:
-            out += [(m.memory[r + 1], m.memory[r + 2]), (m.memory[r + 3], m.memory[r + 4])]; r += 5
-        else:
-            out += [pt(m.memory[r]), pt(m.memory[r + 1])]; r += 2
-    return out
+    return [(m.memory[base + 5 + 2 * i], m.memory[base + 6 + 2 * i]) for i in range(2 * n)] if n <= S['CMAXL'] else None
 def held_error(z, keyset, xform, ups=24):
     """max distance (px) of a held picture's points from a re-projection of the same pose, over
     the held updates of a turn; and the number of held updates measured"""
@@ -666,15 +647,13 @@ for z in (700, 1200, 2500, 4000):
 check('held pictures follow the turn', all(n > 0 and w1 <= 2.5 and w1 < w0 for _, _, w1, w0, n in rows),
       [(z, ks, round(w1, 2), round(w0, 2), n) for z, ks, w1, w0, n in rows])
 t_xc = []
-for np_ in (6, 12, 18):
-    c = bytearray(FOFFS)
-    c[4], c[5] = 20, np_
-    for i in range(np_):
-        c[CPT + 4 * i:CPT + 4 * i + 4] = bytes((rx.randrange(60, 196), 0, rx.randrange(10, 100), 0))
+for nl in (8, 16, 24):
+    c = bytearray([0] * 5 + [rx.randrange(60, 196) if i % 2 == 0 else rx.randrange(10, 100) for i in range(96)])
+    c[4] = nl
     m.memory[S['UAX'] + 2], m.memory[S['UAX'] + 3], m.memory[S['UAX'] + 6], m.memory[S['UAX'] + 7] = 0xFB, 10, 0xFF, 2
     m.set_memory_block(CT, bytes(c))
     t_xc.append(call(XC, hl=CT))
-print(f"STEPF.xc T (roll and pitch): 6 points {t_xc[0]}, 12 points {t_xc[1]}, 18 points {t_xc[2]}")
+print(f"STEPF.xc T (roll and pitch): 8 lines {t_xc[0]}, 16 lines {t_xc[1]}, 24 lines {t_xc[2]}")
 
 # ---- timings -------------------------------------------------------------------------
 def timing(nships, turn, fr=4, dz=20):

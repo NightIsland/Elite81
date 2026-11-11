@@ -35,12 +35,9 @@ CENX     equ 128                        ; projection centre
 CENY     equ VIEWH/2
 
 ; ---- projection caches (F4c) ------------------------------------------------
-CACHE0   equ $B900                      ; F4f: one page per slot ($B900-$BDFF):
-CACHESZ  equ 256                        ; ship cache at +0, face cache at +FOFF
+CACHE0   equ $AA00                      ; one per slot, CACHESZ apart
 CMAXL    equ 24                         ; lines a cache holds
-NPMAX    equ 18                         ; points it holds
-C_RC     equ 7                          ; +0 box, +4 lines, +5 points, +6 next
-C_PT     equ 155-4*NPMAX                ; record; +7 records; +83 points
+CACHESZ  equ 5+4*CMAXL                  ; 101: box, count, lines
 
 ; ---- small-ship tiers (F4e) -------------------------------------------------
 ; Tier by projected radius rho = 256 r / z px: 0 full pipeline, 1 outline

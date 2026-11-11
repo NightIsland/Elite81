@@ -230,16 +230,13 @@ def model(pos, axes, typ=0, tier=0, force=None, sil=OUTSIL):
     whatever the distance (F4e comparisons; not bit-exact for the Z80)"""
     out = model0(pos, axes, typ, tier, force, sil)
     out.setdefault('tier', tier)
-    # F4f: a record per line drawn (2 bytes whole, 5 clipped) and the
-    # distinct points of every edge tried; too many: not cached
-    out['nl'] = 0xFF if out['nlines'] > sym['CMAXL'] or len(out['pts']) > sym['NPMAX'] \
-        or out['rbytes'] > sym['C_PT'] - sym['C_RC'] or out['tier'] >= TRENEW else out['nlines']
+    out['nl'] = 0xFF if out['nlines'] > sym['CMAXL'] or out['tier'] >= TRENEW else out['nlines']
     return out
 
 def model0(pos, axes, typ, tier, force=None, sil=OUTSIL):
     V, E, F, r, vd, neh, det = blueprint(typ)
     out = {'box': (255, 0, 255, 0), 'pix': bytearray(SSIZE), 'verts': {}, 'vis': None,
-           'nlines': 0, 'rbytes': 0, 'pts': set()}
+           'nlines': 0}
     if any(not -32768 <= p <= 32767 for p in pos):
         return out
     px, py, pz = pos
@@ -271,17 +268,14 @@ def model0(pos, axes, typ, tier, force=None, sil=OUTSIL):
         box[2], box[3] = min(box[2], cy), max(box[3], cy)
         return sx, sy, 0 if 0 <= sx <= 255 and 0 <= sy < VH else 1
     def line(A, B):
-        out['pts'].update((id(A), id(B)))
         if not A[2] | B[2]:
             bres(out['pix'], A[0], A[1], B[0], B[1])
             out['nlines'] += 1
-            out['rbytes'] += 2
         else:
             c = clip(A[0], A[1], B[0], B[1])
             if c:
                 bres(out['pix'], *c)
                 out['nlines'] += 1
-                out['rbytes'] += 5
     if pz >> 8 >= vd - (tier == T_DOT):
         out['tier'] = T_DOT
         sx, sy, oc = proj((0, 0, 0))
@@ -411,9 +405,7 @@ def compare(pos, axes, tag, tier=None):
     want = model(pos, axes, a.type, tier)
     check('tier', m.memory[sym['SHIP'] + sym['S_TIER']] == want['tier'], f"{tag} pos={pos}")
     tstat[want['tier']] = tstat.get(want['tier'], 0) + (want['vis'] is not None or 'dot' in want or 'blob' in want)
-    ws = mem(sym['SHIPWS'], sym['SHIPWS'] + 256)        # F4f: DRAWCACHE uses PV as scratch
     check_cache(got, box, want, pos, tag)
-    m.set_memory_block(sym['SHIPWS'], ws)
     check('pixels', got == to_screen(want['pix']), f"{tag} pos={pos}")
     check('box', box == want['box'], f"{tag} pos={pos} got {box} want {want['box']}")
     if want['vis'] is not None:
