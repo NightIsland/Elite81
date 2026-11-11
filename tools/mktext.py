@@ -24,7 +24,7 @@ PAIRS = ['AL', 'LE', 'XE', 'GE', 'ZA', 'CE', 'BI', 'SO', 'US', 'ES', 'AR', 'MA',
          'IN', 'DI', 'RE', 'A', 'ER', 'AT', 'EN', 'BE', 'RA', 'LA', 'VE', 'TI',
          'ED', 'OR', 'QU', 'AN', 'TE', 'IS', 'RI', 'ON']      # 'A' = "A?"
 CTRL = ['END', 'NL', 'NAME', 'DIST', 'ECO', 'GOV', 'TECH', 'POP', 'SPEC',
-        'PROD', 'RAD']
+        'PROD', 'RAD', 'NL2']
 
 TOKENS = [
     ('INDUS', 'INDUSTRIAL'), ('AGRI', 'AGRICULTURAL'),
@@ -44,9 +44,9 @@ TOKENS = [
     ('', 'HUMANOIDS'), ('', 'FELINES'), ('', 'INSECTS'),
     ('SRC', 'SHORT RANGE CHART'),
     ('DATA', 'DATA ON {NAME}{NL}{NL}DISTANCE: {DIST} LIGHT YEARS{NL}{NL}'
-             'ECONOMY: {ECO}{NL}GOVERNMENT: {GOV}{NL}TECH.LEVEL: {TECH}{NL}'
-             'POPULATION: {POP} BILLION{NL}({SPEC}){NL}'
-             'GROSS PRODUCTIVITY: {PROD} M CR{NL}AVERAGE RADIUS: {RAD} KM'),
+             'ECONOMY: {ECO}{NL2}GOVERNMENT: {GOV}{NL2}TECH.LEVEL: {TECH}{NL2}'
+             'POPULATION: {POP} BILLION{NL2}({SPEC}){NL2}'
+             'GROSS PRODUCTIVITY: {PROD} M CR{NL2}AVERAGE RADIUS: {RAD} KM'),
 ]
 NAMES = {n: i for i, (n, _) in enumerate(TOKENS) if n}
 END = 96

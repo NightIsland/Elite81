@@ -48,7 +48,8 @@ SCL     equ GALWS+35            ; 4x5 font cursor: line start address,
 SCPX     equ GALWS+37            ; pixel x
 CLP     equ GALWS+38            ; chart list: end, current name
 CNP     equ GALWS+40
-GALWSZ  equ 42
+TXOFF   equ GALWS+42            ; MSX text: extra lines x 32 below the row
+GALWSZ  equ 43
 MX0     equ 2                   ; MSX text: x = MX0 + 6 column (42 columns)
         ASSERT (CLIST & $FF) + 7*21 <= $100
         ASSERT (TOKIX & $FF) == 0 && NTOK <= 128
@@ -369,6 +370,8 @@ TXAT:   ld a,(DRAWBUF)
         ld l,b
         ld (TXCUR),hl
         ld (SCL),hl             ; (4x5 font: x 0 on its first line if B = 0)
+        xor a
+        ld (TXOFF),a
 TRET:   ret
 
 CECO:   ld a,(SECO)
@@ -469,8 +472,18 @@ TCTL:   add a,a                 ; A = byte - 128 (-32..-1): entry 2*(byte-96)
         ld l,a
         jp (hl)
 
-CTAB:   dw TRET,TNL,CNAME,CDIST,CECO,CGOV,CTECH,CPOP,CSPEC,CPROD,CRAD
-        ASSERT CC_END == 96 && CC_RAD == 106
+CTAB:   dw TRET,TNL,CNAME,CDIST,CECO,CGOV,CTECH,CPOP,CSPEC,CPROD,CRAD,CNL2
+        ASSERT CC_END == 96 && CC_RAD == 106 && CC_NL2 == 107
+
+CNL2:   call TNL                ; new line, then 2 lines lower (MCHR rows
+        ld hl,TXOFF             ; 10 apart: data screen)
+        ld a,(hl)
+        add a,64
+        ld (hl),a
+        ret nc
+        ld hl,TXCUR+1
+        inc (hl)
+        ret
 
 CNAME:  ld hl,SNAME
         jr TSTR
@@ -578,12 +591,14 @@ MCHR:   ld hl,TXCUR
         add hl,de
         ex de,hl
         ld hl,(TXCUR)
-        ld a,l
+        ld a,(TXOFF)            ; line start: row page + TXOFF lines
+        ld c,l
+        ld l,a
+        ld a,c
         add a,a
-        add a,l
+        add a,c
         add a,a
         add a,MX0
-        ld l,0
         ld b,7
         call DRAWG
         ld hl,TXCUR

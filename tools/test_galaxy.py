@@ -231,17 +231,19 @@ if a.scom:                          # the glyphs as X3 showed them
 # ---- 5. screens: pixel models --------------------------------------------------
 ZX = mktext.ZX
 def blank(): return [[0] * 256 for _ in range(VH)]
-def text(px, col, row, s):          # MSX 6x8, 42 columns (MCHR)
+def text(px, col, row, s):          # MSX 6x8, 42 columns (MCHR); \v = NL2
+    off = 0
     for ch in s:
-        if ch == '\n':
+        if ch in '\n\v':
             col, row = 0, row + 1
+            off += 2 if ch == '\v' else 0
             continue
         x0 = S['MX0'] + 6 * col
         if ch != ' ':
             for yy, b in enumerate(fontdata.MSX[ch][:7]):
                 for xx in range(6):
                     if b & (0x80 >> xx):
-                        px[row * 8 + yy][x0 + xx] ^= 1
+                        px[row * 8 + off + yy][x0 + xx] ^= 1
         col += 1
         assert col <= 42, s
 def small(px, cell, y, s):          # 4x5 in 4-pixel cells (SCHR)
@@ -263,9 +265,10 @@ def tobytes(px):
             out.append(v ^ BG)
     return bytes(out)
 MGLY = {tuple(g[:7]): c for c, g in fontdata.MSX.items() if c in mktext.glyphs()}
-def ocr(buf):                       # read MSX text back from the screen
+DATAY = [0, 16, 32, 42, 52, 62, 72, 82, 92]     # data screen text lines (NL2: 10 apart)
+def ocr(buf, ys=DATAY):             # read MSX text back from the screen
     lines = []
-    for row in range(VH // 8):
+    for top in ys:
         s = ''
         for col in range(42):
             x0, g = S['MX0'] + 6 * col, []
@@ -273,7 +276,7 @@ def ocr(buf):                       # read MSX text back from the screen
                 v = 0
                 for k in range(6):
                     x = x0 + k
-                    if (m.memory[SCR[buf] + (row * 8 + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
+                    if (m.memory[SCR[buf] + (top + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
                         v |= 0x80 >> k
                 g.append(v)
             s += ' ' if not any(g) else MGLY.get(tuple(g), '#')
@@ -283,9 +286,9 @@ def ocr(buf):                       # read MSX text back from the screen
 def data_text(n, cur):
     g, d = G[n], dist(G[n], G[cur])
     return (f"DATA ON {g['name']}\n\nDISTANCE: {d // 10}.{d % 10} LIGHT YEARS\n\n"
-            f"ECONOMY: {ECO[g['eco']]}\nGOVERNMENT: {GOV[g['gov']]}\n"
-            f"TECH.LEVEL: {g['tech'] + 1}\nPOPULATION: {g['pop'] // 10}.{g['pop'] % 10} BILLION\n"
-            f"({g['species']})\nGROSS PRODUCTIVITY: {g['prod']} M CR\n"
+            f"ECONOMY: {ECO[g['eco']]}\vGOVERNMENT: {GOV[g['gov']]}\v"
+            f"TECH.LEVEL: {g['tech'] + 1}\vPOPULATION: {g['pop'] // 10}.{g['pop'] % 10} BILLION\v"
+            f"({g['species']})\vGROSS PRODUCTIVITY: {g['prod']} M CR\v"
             f"AVERAGE RADIUS: {g['rad']} KM")
 
 def chart_model(cur):
@@ -314,7 +317,7 @@ def chart_model(cur):
 LAVE = ['DATA ON LAVE', '', 'DISTANCE: 0.0 LIGHT YEARS', '', 'ECONOMY: RICH AGRICULTURAL',
         'GOVERNMENT: DICTATORSHIP', 'TECH.LEVEL: 5', 'POPULATION: 2.5 BILLION',
         '(HUMAN COLONIALS)', 'GROSS PRODUCTIVITY: 7000 M CR', 'AVERAGE RADIUS: 4116 KM']
-check('Lave text model', data_text(7, 7).split('\n') == LAVE)
+check('Lave text model', data_text(7, 7).replace('\v', '\n').split('\n') == LAVE)
 
 td, tc = [], []
 cases = [(7, 7, 0), (7, 7, 1)] + [(rnd.randrange(256), rnd.randrange(256), rnd.randrange(2))
@@ -332,7 +335,7 @@ for n, cur, b in cases:
     check(f'DATA {n} other buffer', other == mem(SCR[1 - b], SCR[1 - b] + NL * 32))
     if (n, cur) == (7, 7):
         r = ocr(b)
-        check('Lave screen read back', [r[0]] + r[2:11] == [LAVE[0]] + LAVE[2:], r)
+        check('Lave screen read back', r == [l for l in LAVE if l], r)
 curs = [7, 0, 255] + [rnd.randrange(256) for _ in range(max(1, a.n // 4))]
 for k, cur in enumerate(curs):
     call('SETCUR', a=cur)
