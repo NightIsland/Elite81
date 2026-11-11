@@ -117,13 +117,13 @@ $A600-$A6FF  reciprocal table (F4)
 $A700-$A7FF  SHIPWS: ship-drawing scratch (F4, confirmed 6 Nov)
 $A800-$A8FF  F5: ship slots $A800 (5 x 36), boxes $A8B4 (2 x 5 x 4), flight variables $A8DC-$A8FC
 $A900-$A9FF  F5: stardust $A900 (12 x 10), spawn template $A980
-$AA00-$ABFF  pool once F4f lands (old F4c caches)
+$AA00-$ABFF  pool (old F4c caches, freed by F4f)
 $AC00-$ACFF  F6: dashboard ($AC00 DENRG, $AC01 DSHLD, $AC02 DCPTR, per-buffer state to $AC7F)
 $AD00-$ADFF  F7: planet, sun, station state
 $AE00-$AFFF  F4d: LOGLO (log table low bytes, 1..511)
 $B000-$B1FF  F4d: LOGHI (= LOGLO + 512)
 $B200-$B2FF  F4d: ALOG (antilog)
-$B300-$B4FF  pool once F4f lands (face caches move into F4f's slot pages)
+$B300-$B4FF  pool (old face caches, now in F4f's slot pages)
 $B500-$B6FF  F7b: sun span heap (2 buffers x 112 rows x 2 bytes)
 $B700-$B7FF  F8: combat state (explosions, lasers, tactics)
 $B800-$B83F  F9: GALWS (galaxy seeds, system record, current system, text cursor, chart row map)
@@ -132,7 +132,7 @@ $B880-$B8FF  pool (128)
 $B900-$BDFF  F4f: one page per slot: ship cache (points + edge pairs, <= 155) at +0, face cache at +155
 $BE00-$BEFF  F9b: chart star list (placement of names)
 $BF00-$BFFF  F9b: token address table (built by GINIT)
-(pool: $B880-$B8FF; $AA00-$ABFF and $B300-$B4FF once F4f lands)
+(pool: $B880-$B8FF, $AA00-$ABFF, $B300-$B4FF — freed by F4f, 11 Nov)
 ```
 
 ## 5a. 32K memory rules (6 Nov)
