@@ -11,6 +11,8 @@ Read `docs/ARCHITECTURE.md` first. Last revised: 2026-11-06 (v3.1 — F0/F1 pass
 
 ## Parallel threads in one folder
 
+**The architect merges a feature branch or removes a worktree only after the user confirms that feature's thread has finished** (11 Nov: F9 was merged and its worktree folder removed while its thread was still polishing). After a merge, a thread that is still running carries on on `main`.
+
 **The shared folder always stays on `main`** (7 Nov: a `git checkout f8` there silently put other threads' commits on `f8`). Never `git checkout`/`switch` in `~/Desktop/Projects/Elite81`. If your work must go on a branch (e.g. over budget), use a worktree inside the folder: `git worktree add .worktrees/<name> -b <name>`, build and test there, and say so in your report; `.worktrees/` is ignored.
 
 
