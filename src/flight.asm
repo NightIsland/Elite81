@@ -62,7 +62,7 @@ SPMAX   equ 40                  ; our top speed (10 units per frame)
 RLIM    equ 24                  ; roll: top rate (24 = 0.59 rad/s); was 48
 RUP     equ 1                   ;  ramp while the rate grows (per frame)
 RDN     equ 8                   ;  ramp while it shrinks or reverses
-PLIM    equ 24                  ; pitch: the same (was 24, ramp 4)
+PLIM    equ 8                   ; pitch: 1/3 of roll (11 Nov: pitch moves the whole view, roll only spins it; Elite: pitch max 8 vs roll 31)
 PUP     equ 1
 PDN     equ 8
 DMAX    equ 256                 ; summed rates per update kept below this
