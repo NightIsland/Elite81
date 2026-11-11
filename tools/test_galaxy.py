@@ -259,7 +259,8 @@ def data_text(n, cur):
 def chart_model(cur):
     px = blank()
     screen(px, 'SHORT RANGE CHART')
-    used = [0] * 16
+    span_ = [[32, 0] for _ in range(14)]
+    span_[1] = [0, 31]
     c = G[cur]
     for g in G:
         dx, dy = g['x'] - c['x'], g['y'] - c['y']
@@ -271,13 +272,13 @@ def chart_model(cur):
         col = (x >> 3) + 1
         if col >= 25:
             col -= 9
-        row = y >> 3
-        if used[row]:
-            row += 1
-            if used[row]:
-                continue
-        used[row] = 1
-        text(px, col, row, g['name'])
+        end = col - 1 + 2 * len(g['pairs'])
+        for row in (y >> 3, (y >> 3) + 1, (y >> 3) - 1):
+            f, l = span_[row]
+            if end < f or l < col:
+                span_[row] = [min(f, col), max(l, end)]
+                text(px, col, row, g['name'])
+                break
     return tobytes(px)
 
 LAVE = ['DATA ON LAVE', '', 'DISTANCE: 0.0 LIGHT YEARS', '', 'ECONOMY: RICH AGRICULTURAL',

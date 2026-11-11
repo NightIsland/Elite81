@@ -42,9 +42,9 @@ CURSYS  equ GALWS+30
 CURX    equ GALWS+31            ; CURX, CURY: current system's coordinates
 CURY    equ GALWS+32
 TXCUR   equ GALWS+33            ; text cursor (screen address of the cell)
-CMAP    equ GALWS+35            ; chart: text rows with a name (16)
-GALWSZ  equ 51
-        ASSERT (CMAP & $FF) + 16 <= $100
+CMAP    equ GALWS+35            ; chart: first, last name column per text row (14 x 2)
+GALWSZ  equ 63
+        ASSERT (CMAP & $FF) + 28 <= $100
 
 CHCY    equ 64                  ; chart centre line (x: CENX)
 
@@ -154,11 +154,15 @@ TWIST:  ld hl,(SEED)
 ;---- screens ------------------------------------------------------------------
 CHART:  ld a,TK_SRC
         call SCRN
-        ld hl,CMAP              ; no names on text rows 2..13 yet
-        ld b,14
-.z:     ld (hl),0
+        ld hl,CMAP              ; per text row the columns its names use,
+        ld b,14                 ; first..last: none yet (32..0)
+.z:     ld (hl),32
+        inc hl
+        ld (hl),0
         inc hl
         djnz .z
+        ld hl,31*256+0          ; row 1 (title rule) full
+        ld (CMAP+2),hl
         call GFIRST
         xor a
 .sys:   push af
@@ -209,31 +213,65 @@ CHART:  ld a,TK_SRC
         jr c,.c
         sub 9
 .c:     ld b,a
-        ld a,c                  ; on row y/8 (2..12), else the row below
-        rrca
+        ld d,b                  ; D = last column: 2 per pair (an "A?"
+        dec d                   ; pair is 1: estimate never short)
+        ld hl,SNAME
+.l:     ld a,(hl)
+        cp TEND
+        jr z,.e
+        inc d
+        inc d
+        inc hl
+        jr .l
+.e:     ld a,c                  ; row y/8 (2..12), else below, else above,
+        rrca                    ; wherever columns B..D are still free
         rrca
         rrca
         and 31
+        add a,a
         add a,CMAP&255
         ld l,a
         ld h,CMAP>>8
-        ld a,(hl)
-        or a
-        jr z,.r
+        call .fit
+        jr c,.r
         inc hl
-        ld a,(hl)
-        or a
-        jr nz,.nx
-.r:     inc (hl)
+        inc hl
+        call .fit
+        jr c,.r
+        dec hl
+        dec hl
+        dec hl
+        dec hl
+        call .fit
+        jr nc,.nx
+.r:     ld a,b                  ; row's span takes in B..D
+        cp (hl)
+        jr nc,.r1
+        ld (hl),a
+.r1:    inc hl
+        ld a,d
+        cp (hl)
+        jr c,.r2
+        ld (hl),a
+.r2:    dec hl
         ld a,l
         sub CMAP&255
+        rra
         ld c,a
         call TXAT
         ld hl,SNAME
         call TSTR
 .nx:    pop af
         dec a
-        jr nz,.sys
+        jp nz,.sys
+        ret
+.fit:   ld a,d                  ; Carry if B..D is clear of the row's span:
+        cp (hl)                 ; D < first
+        ret c
+        inc hl                  ; or last < B
+        ld a,(hl)
+        dec hl
+        cp b
         ret
 
 DATA:   call GSYS
