@@ -92,15 +92,15 @@ FCHG    equ LMV                 ; faces: a re-tested face changed side
 FE      equ SHIPWS+$FF          ; faces: e (bit 7: outline tier, F4e)
 TV      equ VIS+15              ; F4e: its tier (S_TIER; VIS holds <= 14 faces)
 
-; Face cache (exact face reuse, F4d), one per slot at DSCACHE + FOFF, so F5's
-; slot stride (CACHESZ) carries over: +0 blueprint (2), +2 NE (1), +3 e (1),
+; Face cache (exact face reuse, F4d), one per slot at DSCACHE + FOFF (F4f:
+; in the slot's page; the caches are page-aligned, so just L = FOFF + n): +0 blueprint (2), +2 NE (1), +3 e (1),
 ; +4 W xor $80 (3), +7 per face (14): side (bit 7) and slack |n.W + d>>e|
 ; in 64ths (capped 127), +21 NEED and EDL (80).  If blueprint, NE and e match,
 ; a face whose slack exceeds 60 (|dWx|+|dWy|+|dWz|) keeps its side (exact);
 ; the rest are re-tested.  If none changes side, NEED and the edge list are
 ; reused; otherwise the cache is marked stale and the next
 ; re-projection tests every face and refreshes it.
-FOFF    equ C_PT+4*NPMAX+1      ; F4f: in the slot's page, after the ship cache
+FOFF    equ C_PT+4*NPMAX        ; F4f: in the slot's page, after the ship cache
 FCACHE0 equ CACHE0+FOFF
 FCSZ    equ 7+14+32+48
         ASSERT FCSZ+FOFF <= CACHESZ && EDL == NEED+32 && CACHESZ == 256
@@ -113,11 +113,15 @@ LOGHI   equ LOGLO+LOGN*256      ; $B000
 ALOG    equ $B200
 
 ; Projection cache (F4f; one page per slot from CACHE0, config.asm):
-;   +0 box (4), +4 NL lines ($FF = not cached: more than CMAXL lines or
-;   NPMAX points, or a small tier), +5 NP points, +C_PR NL pairs of point
-;   numbers, +C_PT NP points: x, y words as projected (before clipping).
-;   DSDRAW puts a vertex in on its first line: its POC byte becomes $80 +
-;   point number, + $40 if off screen (VPROJ leaves POC 0 or $40).
+;   +0 box (4), +4 NL lines ($FF = not cached: more than CMAXL lines, NPMAX
+;   points or the record space, or a small tier), +5 NP points, +6 low byte
+;   of the next record, +C_RC NL records: a line drawn whole is 2 bytes, its
+;   ends' point numbers; a clipped line is $FF and its clipped ends x0, y0,
+;   x1, y1 (bytes, as drawn), so DRAWCACHE never clips.  +C_PT NP points:
+;   x, y words as projected (before clipping; a clipped line's off-screen
+;   end stays among them, so STEPF.xc sees it and re-projects).  DSDRAW puts
+;   a vertex in on its first edge: its POC byte becomes $80 + point number,
+;   + $40 if off screen (VPROJ leaves POC 0 or $40).
         ASSERT (SHIPWS & $FF) == 0 && PV == SHIPWS && (CACHE0 & $FF) == 0
         ASSERT VIEWH == 112             ; DRAWSHIP's y frustum test is 7z/32
 
@@ -184,11 +188,13 @@ DRAWSHIP:
         add hl,de
         ld a,(hl)
         ld (TV),a
-        ld a,4                  ; cache: no lines, no points yet
-        call CPTR
+        ld hl,(DSCACHE)         ; cache: no lines, no points yet
+        ld l,4
         ld (hl),0
-        inc hl
+        inc l
         ld (hl),0
+        inc l
+        ld (hl),C_RC
         ld hl,(DSHIP+1)
         ld de,$00FF
         ld (SBOX),de
@@ -578,8 +584,7 @@ DSHIP:  ld hl,0                 ; SMC ship -> matrix M[r][c] = axis_c[r]
         ld a,DSNF.cf-DSNF.md-2  ; faces: full test unless the cache allows
         ld b,DSNF.fs-DSNF.m2-2
         ld hl,(DSCACHE)         ; face reuse: same blueprint, NE and e?
-        ld de,FOFF
-        add hl,de
+        ld l,FOFF
         ld de,(BP)
         ld c,a
         ld a,(hl)
@@ -643,8 +648,7 @@ DSHIP:  ld hl,0                 ; SMC ship -> matrix M[r][c] = axis_c[r]
         ld (DSNF.m2+1),a
 DSF:    exx                     ; HL' -> this slot's face bytes
         ld hl,(DSCACHE)
-        ld de,FOFF+7
-        add hl,de
+        ld l,FOFF+7
         exx
 .fp:    ld hl,0                 ; SMC faces
         ld de,VIS
@@ -764,15 +768,13 @@ DSNF:   ld b,0                  ; SMC NF
         or a
         jr nz,.redo
         ld hl,(DSCACHE)         ; nothing changed side: NEED, EDL back
-        ld de,FOFF+21
-        add hl,de
+        ld l,FOFF+21
         ld de,NEED
         ld bc,80
         ldir
         jp DSVL
 .redo:  ld hl,(DSCACHE)         ; a face changed side: VIS is right, but
-        ld de,FOFF              ; the cache is stale (full test next time)
-        add hl,de
+        ld l,FOFF               ; the cache is stale (full test next time)
         inc hl
         xor a
         ld (hl),a               ; blueprint hi 0: never a match
@@ -833,8 +835,7 @@ DSST:   ld a,0                  ; SMC: store?
         or a
         jr z,DSVL
         ld hl,(DSCACHE)         ; face cache: key, W, slack, NEED + EDL
-        ld de,FOFF
-        add hl,de
+        ld l,FOFF
         ld de,(BP)
         ld (hl),e
         inc hl
@@ -949,29 +950,12 @@ DSE2:   ld de,0                 ; SMC edges
         call DSPT
         pop bc                  ; B = first end's POC, A = second's
         ld c,a
-        ld a,4                  ; the pair (or not cached: more than CMAXL)
-        call CPTR
-        ld a,(hl)
-        cp CMAXL                ; also stops at $FF
-        jr nc,.lf
-        inc (hl)
-        add a,a
-        add a,C_PR
-        call CPTR
-        ld a,b
-        and $3F
-        ld (hl),a
-        inc hl
-        ld a,c
-        and $3F
-        ld (hl),a
-        jr .dr
-.lf:    ld (hl),$FF
-.dr:    ld a,b
-        or c
+        or b
         and $40
         ld h,SHIPWS>>8
         jr nz,.cl
+        call DSPR               ; the pair
+        ld h,SHIPWS>>8
         ld a,e                  ; both ends on screen
         add a,a
         add a,a
@@ -1005,7 +989,21 @@ DSE2:   ld de,0                 ; SMC edges
         ld de,CX1
         ld c,4
         ldir
-        call LINE16
+        call CLIP
+        jr c,.en                ; nothing left: no record
+        ld a,5                  ; a clipped line: its ends as drawn
+        call DSRQ
+        jr c,.ln
+        ld (hl),$FF
+        inc l
+        ld (hl),b
+        inc l
+        ld (hl),c
+        inc l
+        ld (hl),d
+        inc l
+        ld (hl),e
+.ln:    call LINE
 .en:    pop hl
         jr DSDRAW
 DSOUT:  ld hl,(DSHIP+1)         ; F4e: keep the tier; small tiers are not
@@ -1015,8 +1013,8 @@ DSOUT:  ld hl,(DSHIP+1)         ; F4e: keep the tier; small tiers are not
         ld (hl),a
         cp TRENEW
         jr c,.k
-        ld a,4
-        call CPTR
+        ld hl,(DSCACHE)
+        ld l,4
         ld (hl),$FF
 .k:     ld hl,SBOX
 DSBOX:  ld de,0                 ; SMC box
@@ -1229,8 +1227,8 @@ AFP:    ld hl,(RVY)
 
 ; DSPT (F4f): A = vertex -> A = its POC byte once it is in the cache: $80 +
 ; point number, + $40 if off screen.  On its first use its PV entry is
-; copied in (more than NPMAX points: the cache is marked not cached).
-; Keeps DE.  Clobbers BC, HL
+; copied in (more than NPMAX points: the cache is marked not cached).  The
+; caches are page-aligned (DSCACHE low byte 0).  Keeps DE.  Clobbers BC, HL
 DSPT:   ld b,a
         add a,POC&255
         ld l,a
@@ -1239,8 +1237,8 @@ DSPT:   ld b,a
         or a
         ret m                   ; already in
         push hl
-        ld a,5
-        call CPTR
+        ld hl,(DSCACHE)
+        ld l,5
         ld a,(hl)               ; NP
         cp NPMAX
         jr nc,.full
@@ -1250,8 +1248,8 @@ DSPT:   ld b,a
         add a,a
         add a,a
         add a,C_PT
-        call CPTR
-        ex de,hl
+        ld e,a
+        ld d,h
         ld a,b
         add a,a
         add a,a
@@ -1268,73 +1266,118 @@ DSPT:   ld b,a
         or $80
         ld (hl),a
         ret
-.full:  dec hl
+.full:  dec l
         ld (hl),$FF
         jr .mk
 
-; CPTR: HL = (DSCACHE) + A.  Clobbers A
-CPTR:   ld hl,(DSCACHE)
-        add a,l
-        ld l,a
-        ret nc
-        inc h
+; DSPR (F4f): add the record of a whole line, the point numbers in B, C (POC
+; bytes).  Clobbers A, HL
+DSPR:   ld a,2
+        call DSRQ
+        ret c
+        ld a,b
+        and $3F
+        ld (hl),a
+        inc l
+        ld a,c
+        and $3F
+        ld (hl),a
+        ret
+
+; DSRQ (F4f): A = record size: NC, HL -> where it goes; or C: no room (more
+; than CMAXL lines or past C_PT), the cache is marked not cached.  Clobbers A
+DSRQ:   ld hl,(DSCACHE)
+        ld l,6
+        push de
+        ld e,(hl)               ; next record
+        add a,e
+        cp C_PT+1
+        jr nc,.f
+        ld d,a
+        ld l,4
+        ld a,(hl)
+        cp CMAXL                ; also stops at $FF
+        jr nc,.f
+        inc (hl)
+        ld l,6
+        ld (hl),d
+        ld l,e
+        pop de
+        or a
+        ret
+.f:     ld l,4
+        ld (hl),$FF
+        pop de
+        scf
         ret
 
 ;---- DRAWCACHE ----------------------------------------------------------------
-; F4f: each pair as DSDRAW drew it: LINE on the points' low bytes when both
-; are on screen, else LINE16 on their words
+; F4f: the points' low bytes to PV, then each record: LINE on its two points,
+; or on the clipped ends it holds.  The caches are page-aligned
 DRAWCACHE:
         ld (DSCACHE),hl
         push de
-        ld a,4
-        call CPTR
+        ld l,4
         ld a,(hl)               ; NL
         inc a
         jr nz,.ok
         pop de
         scf
         ret
-.ok:    ld b,a                  ; NL+1
-        ld l,C_PR
+.ok:    push af
+        inc l
+        ld b,(hl)               ; NP
+        ld l,C_PT
+        ld de,PV
+        inc b
+        jr .pn
+.p:     ld a,(hl)               ; x, y low bytes
+        ld (de),a
+        inc e
+        inc l
+        inc l
+        ld a,(hl)
+        ld (de),a
+        inc e
+        inc l
+        inc l
+.pn:    djnz .p
+        pop bc                  ; B = NL+1
+        ld l,C_RC
         jr .n
 .l:     push bc
-        ld c,(hl)               ; C, B = the pair
+        ld a,(hl)
         inc l
+        inc a
+        jr z,.lc
+        dec a                   ; two points
+        ld e,(hl)
+        inc l
+        push hl
+        ld h,PV>>8
+        add a,a
+        ld l,a
         ld b,(hl)
         inc l
+        ld c,(hl)
+        ld a,e
+        add a,a
+        ld l,a
+        ld d,(hl)
+        inc l
+        ld e,(hl)
+        jr .dl
+.lc:    ld b,(hl)               ; a clipped line
+        inc l
+        ld c,(hl)
+        inc l
+        ld d,(hl)
+        inc l
+        ld e,(hl)
+        inc l
         push hl
-        push bc
-        ld a,b
-        call .pt
-        ld d,b                  ; D, E = second point
-        ld e,c
+.dl:    call LINE
         pop hl
-        push hl
-        push af
-        ld a,l
-        call .pt                ; B, C = first point
-        pop hl
-        or h                    ; both on screen?
-        pop hl                  ; L, H = the pair
-        jr nz,.cl
-        call LINE
-        jr .nx
-.cl:    push hl
-        ld a,l
-        call .pa
-        ld de,CX0               ; CX0, CY0, CX1, CY1 follow each other
-        ldi
-        ldi
-        ldi
-        ldi
-        pop af
-        call .pa
-        ldi
-        ldi
-        ldi
-        ldi
-        call LINE16
-.nx:    pop hl
         pop bc
 .n:     djnz .l
         ld hl,(DSCACHE)         ; box
@@ -1342,26 +1385,6 @@ DRAWCACHE:
         ld bc,4
         ldir
         or a
-        ret
-.pa:    add a,a                 ; HL -> point A
-        add a,a
-        add a,C_PT
-        ld hl,(DSCACHE)
-        ld l,a
-        ret
-.pt:    call .pa                ; B, C = point A's low bytes; A = 0 if on
-        ld b,(hl)               ; screen.  Keeps DE
-        inc l
-        ld a,(hl)
-        inc l
-        ld c,(hl)
-        inc l
-        or (hl)
-        ret nz
-        ld a,c
-        cp VIEWH
-        ccf
-        sbc a,a
         ret
 
 ; FRUST: HL = |HL| - DE - BC (flags S, Z of the result).  Clobbers A

@@ -38,9 +38,9 @@ CENY     equ VIEWH/2
 CACHE0   equ $B900                      ; F4f: one page per slot ($B900-$BDFF):
 CACHESZ  equ 256                        ; ship cache at +0, face cache at +FOFF
 CMAXL    equ 24                         ; lines a cache holds
-NPMAX    equ 25                         ; points it holds
-C_PR     equ 6                          ; +0 box, +4 lines, +5 points, +6 pairs,
-C_PT     equ C_PR+2*CMAXL               ; +54 points (x, y words: pre-clip)
+NPMAX    equ 18                         ; points it holds
+C_RC     equ 7                          ; +0 box, +4 lines, +5 points, +6 next
+C_PT     equ 155-4*NPMAX                ; record; +7 records; +83 points
 
 ; ---- small-ship tiers (F4e) -------------------------------------------------
 ; Tier by projected radius rho = 256 r / z px: 0 full pipeline, 1 outline

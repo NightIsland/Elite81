@@ -563,7 +563,7 @@ check('schedule', c0 == [16 // e for e in ev] and c1 == c0, (c0, c1))
 
 # ---- F8b item 2: held pictures turn with us (STEPF.xc) ---------------------------------
 def rnd8(p): return (p + 128) >> 8
-CPT, CPR = S['C_PT'], S['C_PR']
+CPT = S['C_PT']
 def xc_model(c, nt, sr, sp):
     """STEPF.xc on cache bytes c (F4f: points); None = marked not cached"""
     nl = c[4]
@@ -620,12 +620,18 @@ for it in range(400):
 check('STEPF.xc model (400 caches of points: shears, shift, off screen, box)', bad == 0, bad)
 
 def endpoints(base):
-    """the line ends a cache draws (F4f: pairs of points), or None if not cached"""
+    """the line ends a cache draws (F4f: records), or None if not cached"""
     n = m.memory[base + 4]
     if n > S['CMAXL']:
         return None
     pt = lambda k: (rd16(base + CPT + 4 * k), rd16(base + CPT + 4 * k + 2))
-    return [pt(m.memory[base + CPR + 2 * i + j]) for i in range(n) for j in (0, 1)]
+    out, r = [], base + S['C_RC']
+    for _ in range(n):
+        if m.memory[r] == 0xFF:
+            out += [(m.memory[r + 1], m.memory[r + 2]), (m.memory[r + 3], m.memory[r + 4])]; r += 5
+        else:
+            out += [pt(m.memory[r]), pt(m.memory[r + 1])]; r += 2
+    return out
 def held_error(z, keyset, xform, ups=24):
     """max distance (px) of a held picture's points from a re-projection of the same pose, over
     the held updates of a turn; and the number of held updates measured"""
