@@ -13,14 +13,14 @@ recharge, death -> DEAD; tactics: hostile ships turn to face us (and away
 when fleeing), fire only when aligned, in range and outside the safe zone,
 traders fly straight; AY detection and silence without one; writes outside
 the allowed areas; T-states of STEPF + CBUPD with 0-3 attackers.
-Usage: test_combat.py [--p build/elite81.p] [--sym build/elite81.sym] [--png out.png]"""
+Usage: test_combat.py [--p build/test.p] [--sym build/test.sym] [--png out.png]"""
 import argparse, math, random, re
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('--png')
 a = ap.parse_args()
 

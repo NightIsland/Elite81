@@ -2,14 +2,14 @@
 """F3 maths tests: run each routine in the Z80 emulator against Python.
 Exhaustive where the input space is 16 bits, random (fixed seed) beyond that.
 Prints a T-state table (min / mean / max per call, excluding CALL).
-Usage: test_maths.py [--p build/elite81.p] [--sym build/elite81.sym] [-n 20000]"""
+Usage: test_maths.py [--p build/test.p] [--sym build/test.sym] [-n 20000]"""
 import argparse, math, random, re, sys
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('-n', type=int, default=20000, help='random cases per 16/32-bit test')
 a = ap.parse_args()
 

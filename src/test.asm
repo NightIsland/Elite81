@@ -349,21 +349,24 @@ S_F2TTL db 42,49,46,57,42,36,29,0,43,30,0,44,43,61,255
 S_INV   db 128,170,180,183,128,185,170,189,185,128,255
 
         IFDEF BUILD_GAL
-; GVIEW: F9 team check (build/galaxy.p).  Chart or data screen of the
+; GVIEW: F9/F10 team check (build/galaxy.p).  Chart or data screen of the
 ; current system; P / O next / previous system (held: repeats), Q chart,
-; A data.  Reads the rates KEYFR keeps (VSHOOK, every frame).
+; A data, M market (F10: Q / A cursor, P buy, O sell, SPACE back; the
+; market is made afresh at MFLUCT 0 each time, cash and hold are kept).
+; Reads the rates KEYFR keeps (VSHOOK, every frame).
 GVIEW:  di
         ld sp,STACKTOP
         call MKSQ
-        ld c,0
+        call GINIT
+        call MINIT
+        call DISPON
+.h:     ld c,0
         ld a,NLINES
         call CLRLINES
-        call GINIT
         ld bc,16                ; help line: column 0, text row 16 (dashboard)
         call TXAT
         ld hl,GVHELP
         call TSTR
-        call DISPON
         xor a
 .m:     ld (GVM),a
 .d:     ld a,(GVM)
@@ -373,7 +376,18 @@ GVIEW:  di
         call DATA
         jr .k
 .c:     call CHART
-.k:     ld a,(KR)               ; roll rate: P +, O -
+.k:     ld hl,FIREL             ; M: market
+        ld a,(hl)
+        or a
+        jr z,.k0
+        ld a,(CURSYS)
+        call SETCUR
+        call MKMKT
+        call MARKET
+        xor a                   ; M stays latched while held as the market
+        ld (FIREL),a            ; opens: clear it after, not before
+        jr .h
+.k0:    ld a,(KR)               ; roll rate: P +, O -
         or a
         ld a,(CURSYS)
         jr z,.q
@@ -391,7 +405,7 @@ GVIEW:  di
         inc a
         jr .m
 GVM     db 0
-GVHELP  db 52,24,53,0,56,62,56,57,42,50,0,0,0,54,0,40,45,38,55,57,0,0,0,38,0,41,38,57,38,TEND
+GVHELP  db 53,24,52,14,56,62,56,57,42,50,0,54,14,40,45,38,55,57,0,38,14,41,38,57,38,0,50,14,50,48,57,TEND
         ENDIF
 
 TEST_END:

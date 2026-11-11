@@ -8,7 +8,7 @@ check the integer pipeline: projection error against the exact projection of
 the s.6-rotated vertex, whole-pipeline error against the 2.14 axes, and
 back-face decisions against exact geometry.  Also: RECIP table, writes outside
 the allowed areas, T-states, and a PNG sequence of the spinning Cobra.
-Usage: test_ship.py [--p build/elite81.p] [--sym build/elite81.sym]
+Usage: test_ship.py [--p build/test.p] [--sym build/test.sym]
                     [--png build/ship_seq.png] [-n 1500] [--type 1]
 --type picks the blueprint for the pose and cache tests (1 = Coriolis);
 the demo STEP and edge-mix sections always use the Cobra."""
@@ -17,8 +17,8 @@ import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('--png')
 ap.add_argument('-n', type=int, default=1500, help='random cases')
 ap.add_argument('--type', type=int, default=0, help='blueprint (S_TYPE) for the pose tests')

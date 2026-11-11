@@ -10,15 +10,15 @@ range, perspective and exact pixels in both buffers; F8b's per-frame input
 (KEYFR: rates, sums, speed, fire latch, joystick) against a Python model, taps
 shorter than an update, and STEPF's angle from the sums; writes outside the F5,
 F4 and screen areas; T-states; a PNG of a few updates.
-Usage: test_flight.py [--p build/elite81.p] [--sym build/elite81.sym]
+Usage: test_flight.py [--p build/test.p] [--sym build/test.sym]
                       [--png build/flight.png] [--frames 10000]"""
 import argparse, math, random, re
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('--png')
 ap.add_argument('--frames', type=int, default=10000)
 a = ap.parse_args()

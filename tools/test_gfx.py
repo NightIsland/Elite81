@@ -6,15 +6,15 @@ outside the screen untouched (bar the module's own SMC/work bytes and the
 stack).  Prints T-states and can write a PNG of the test card.
 The ROM font is needed for real glyphs: without --rom, PCHAR is checked
 against random 'font' bytes and the PNG uses a stand-in font.
-Usage: test_gfx.py [--p build/elite81.p] [--sym build/elite81.sym]
+Usage: test_gfx.py [--p build/test.p] [--sym build/test.sym]
                    [--rom zx81.rom] [--png build/gfxcard.png] [-n 2000]"""
 import argparse, math, random, re, sys
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('--rom')
 ap.add_argument('--png')
 ap.add_argument('-n', type=int, default=2000, help='random cases per test')

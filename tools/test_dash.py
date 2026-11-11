@@ -10,15 +10,15 @@ and out-of-range positions, empty slots and the compass target switching;
 placement table for ships at known positions; STEPF + DASH integration
 (flight never writes into the dashboard); no writes outside the dashboard of
 DRAWBUF, the F6 workspace, SMC and stack; T-states; a PNG.
-Usage: test_dash.py [--p build/elite81.p] [--sym build/elite81.sym]
+Usage: test_dash.py [--p build/test.p] [--sym build/test.sym]
                     [--png build/dash.png] [-n 3000]"""
 import argparse, math, random, re
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('--png')
 ap.add_argument('-n', type=int, default=3000)
 a = ap.parse_args()

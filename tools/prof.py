@@ -35,8 +35,8 @@ ap.add_argument('--cats', action='store_true', help='breakdown by category, one 
 ap.add_argument('--phase', help='PHASE[,SITE]: exclusive labels inside it')
 ap.add_argument('--ocache', action='store_true', help='F4e: orientation-cache hit rate (s.6 matrix unchanged since the slot\'s last full-tier DRAWSHIP)')
 ap.add_argument('--radii', action='store_true', help='F4e: projected radius (256 r / z) of live ships per band')
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 a = ap.parse_args()
 FREE = 22909                                    # T per frame left by WRX (F1)
 

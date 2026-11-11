@@ -66,7 +66,15 @@ CBWS     equ $B700                      ; lasers, tactics, explosion work
 
 ; ---- galaxy and text (F9) ------------------------------------------------
 GALWS    equ $B800                      ; seeds, system record, text cursor,
-                                        ; chart row map (51 bytes; provisional)
+                                        ; chart cursors (42 bytes; provisional)
+CLIST    equ $BE00                      ; F9b chart: visible systems, 7 bytes
+                                        ; each (<= 21; provisional, sec. 6b)
+TOKIX    equ $BF00                      ; F9b: token addresses (2 x NTOK;
+                                        ; built by GINIT; provisional)
+
+; ---- market and cargo (F10) ------------------------------------------------
+MKTWS    equ $B840                      ; fluctuation, cash, cargo, market,
+                                        ; cursor, keys (63 bytes; provisional)
 
 ; ---- dashboard (F6) ----------------------------------------------------------
 DASHWS   equ $AC00                      ; inputs, per-buffer last-drawn state
