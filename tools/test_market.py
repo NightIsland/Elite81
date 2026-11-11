@@ -63,7 +63,7 @@ def setbuf(b): m.memory[S['DRAWBUF']] = SCR[b] >> 8
 ALLOWED = set(range(WS, WS + S['MKTWSZ'])) | set(range(GWS, GWS + S['GALWSZ'])) \
     | set(range(S['STACKTOP'] - 64, S['STACKTOP'])) | {S['SV_FRAMES']} | set(range(S['SQLO'], S['SQLO'] + 512))
 ALLOWED |= set(range(S['TOKIX'], S['TOKIX'] + 2 * S['NTOK']))
-for mod in ('GFX', 'MATHS', 'GALAXY'):          # SMC (GMODE, DRAWG), work bytes
+for mod in ('GFX', 'MATHS', 'GALAXY', 'MARKET'):          # SMC (GMODE, DRAWG), work bytes
     ALLOWED |= set(range(S[mod + '_START'], S[mod + '_END']))
 LOW = (0x4009, 0xC000)
 
@@ -167,16 +167,24 @@ check('MKMKT Lave f 0', mem(MKT, MKT + 34) == bytes(b for pq in mk for b in pq))
 # ---- 3. screen model -------------------------------------------------------------
 ZX = mktext.ZX
 def blank(): return [[0] * 256 for _ in range(NL)]
-def text(px, col, row, s):          # MSX 6x8, 42 columns (F9b's MCHR)
+SMALL, RH = S['MSMALL'], S['MRH']   # F10c: 4x5 font build (-DSMALLMKT) or MSX
+NCOL, NROW = (64 if SMALL else 42), 18
+AREA = NROW * RH * 32                    # bytes of screen the market owns
+def text(px, col, row, s):          # MSX 6x8, 42 columns (MCHR) / 4x5, 64 (SCHR)
     for ch in s:
-        x0 = S['MX0'] + 6 * col
         if ch != ' ':
-            for yy, b in enumerate(fontdata.MSX[ch][:7]):
-                for xx in range(6):
-                    if b & (0x80 >> xx):
-                        px[row * 8 + yy][x0 + xx] ^= 1
+            if SMALL:
+                for yy, b in enumerate(fontdata.SMALL[ch]):
+                    for xx in range(3):
+                        if b & (0x80 >> xx):
+                            px[row * RH + yy][4 * col + xx] ^= 1
+            else:
+                for yy, b in enumerate(fontdata.MSX[ch][:7]):
+                    for xx in range(6):
+                        if b & (0x80 >> xx):
+                            px[row * RH + yy][S['MX0'] + 6 * col + xx] ^= 1
         col += 1
-        assert col <= 42, s
+        assert col <= NCOL, s
 def rtext(px, end, row, s): text(px, end - len(s), row, s)
 def tenths(v): return f'{v // 10}.{v % 10}'
 def tobytes(px):
@@ -187,21 +195,24 @@ def tobytes(px):
             for k in range(8): v |= row[xb * 8 + k] << (7 - k)
             out.append(v ^ BG)
     return bytes(out)
-MGLY = {tuple(g[:7]): c for c, g in fontdata.MSX.items() if c in mktext.glyphs()}
-def ocr(buf, rows=NL // 8):         # read MSX text back from the screen
+GL = mktext.glyphs()
+MGLY = {tuple(g[:7]): c for c, g in fontdata.MSX.items() if c in GL}
+SGLY = {tuple(g): c for c, g in fontdata.SMALL.items() if c in GL}
+def ocr(buf, rows=NROW):            # read the text back from the screen
     lines = []
     for row in range(rows):
         s = ''
-        for col in range(42):
-            x0, g = S['MX0'] + 6 * col, []
-            for y in range(7):
+        for col in range(NCOL):
+            x0, w, h = (4 * col, 3, 5) if SMALL else (S['MX0'] + 6 * col, 6, 7)
+            g = []
+            for y in range(h):
                 v = 0
-                for k in range(6):
+                for k in range(w):
                     x = x0 + k
-                    if (m.memory[SCR[buf] + (row * 8 + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
+                    if (m.memory[SCR[buf] + (row * RH + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
                         v |= 0x80 >> k
                 g.append(v)
-            s += ' ' if not any(g) else MGLY.get(tuple(g), '#')
+            s += ' ' if not any(g) else (SGLY if SMALL else MGLY).get(tuple(g), '#')
         lines.append(s.rstrip())
     return lines
 def sysname():
@@ -212,7 +223,12 @@ def sysname():
     return out
 
 C_NAM, C_UNI, C_PRI, C_SAL, C_HLD = (S[k] for k in ('MCNAM', 'MCUNI', 'MCPRI', 'MCSAL', 'MCHLD'))
-check('F10b columns', (C_NAM, C_UNI, C_PRI, C_SAL, C_HLD) == (2, 15, 24, 31, 38))
+check('columns', (C_NAM, C_UNI, C_PRI, C_SAL, C_HLD) == ((2, 16, 30, 42, 54) if SMALL else (2, 15, 24, 31, 38)))
+def textrow(parts):                 # expected read-back: (column, text) pairs
+    r = [' '] * NCOL
+    for c, t in parts:
+        r[c:c + len(t)] = t
+    return ''.join(r).rstrip()
 def screen_model(st, cursor):
     px = blank()
     text(px, 0, 0, st['name'])
@@ -229,7 +245,7 @@ def screen_model(st, cursor):
         rtext(px, C_HLD, i + 1, str(st['cargo'][i]))
     if cursor:
         text(px, 0, st['cur'] + 1, '>')
-    return tobytes(px)
+    return tobytes(px)[:AREA]
 
 def state():
     return dict(name=sysname(), cash=int.from_bytes(mem(CASH, CASH + 4), 'little', signed=True),
@@ -238,16 +254,19 @@ def state():
 
 # ---- 4. MNUM / MNUMC ---------------------------------------------------------------
 def mnum_case(v, dec, col, cash=False):
-    m.set_memory_block(SCR[0], bytes([BG]) * 256)
-    call('TXAT', b=0, c=0)
+    m.set_memory_block(SCR[0], bytes([BG]) * 32 * RH)
+    call('MRSET', c=0)
+    tchr = S['SCHR'] if SMALL else S['MCHR']        # (MARKET itself switches it)
+    m.memory[S['TCHR'] + 1], m.memory[S['TCHR'] + 2] = tchr & 255, tchr >> 8
     if cash:
         m.set_memory_block(CASH, v.to_bytes(4, 'little'))
-        t = call('MNUMC', b=col, e=dec)
+        t = call('MNUMC', a=col, e=dec)
     else:
-        t = call('MNUM', h=v >> 8, l=v & 255, b=col, e=dec)
+        t = call('MNUM', h=v >> 8, l=v & 255, a=col, e=dec)
     s = tenths(v) if dec else str(v)
     want = ' ' * (col - len(s)) + s
     got = ocr(0, 1)[0]
+    m.memory[S['TCHR'] + 1], m.memory[S['TCHR'] + 2] = S['MCHR'] & 255, S['MCHR'] >> 8
     check(f'MNUM {v} {dec} {col} {cash}', got == want, (got, want))
     return t
 tn = []
@@ -305,14 +324,15 @@ for run, (sysn, f, cash, cargo) in enumerate([
     def hook():
         k = pos[0]
         if k:                                            # screen after the previous key
-            got = mem(SCR[buf], SCR[buf] + NL * 32)
+            got = mem(SCR[buf], SCR[buf] + AREA)
             check(f'MARKET run {run} key {k} screen', got == screen_model(model, True), ocr(buf)[:4])
             check(f'MARKET run {run} key {k} state', state() == model, (state(), model))
         if run == 0 and k == 0 and not a.rom:
             r = ocr(buf)
-            check('Lave read back', r[:3] == ['LAVE               100.0 CR         20T',
-                                              '  FOOD         T     3.6     16      0',
-                                              '  TEXTILES     T     6.0     15      0'], r[:3])
+            want = [textrow([(0, 'LAVE'), (C_PRI - 5, '100.0'), (C_PRI, ' CR'), (C_HLD - 2, '20'), (C_HLD, 'T')]),
+                    textrow([(C_NAM, 'FOOD'), (C_UNI, 'T'), (C_PRI - 3, '3.6'), (C_SAL - 2, '16'), (C_HLD - 1, '0')]),
+                    textrow([(C_NAM, 'TEXTILES'), (C_UNI, 'T'), (C_PRI - 3, '6.0'), (C_SAL - 2, '15'), (C_HLD - 1, '0')])]
+            check('Lave read back', r[:3] == want, (r[:3], want))
         mask = seq[k]
         low = mask & -mask                               # MARKET acts on the lowest bit
         if k < len(seq) - 1:
@@ -320,9 +340,12 @@ for run, (sysn, f, cash, cargo) in enumerate([
         pos[0] += 1
         return mask
     other = mem(SCR[1 - buf], SCR[1 - buf] + NL * 32)
+    below = mem(SCR[buf] + AREA, SCR[buf] + NL * 32)
     tk.append(call('MARKET', buf=buf, keys=hook))
     check(f'MARKET run {run} exit', pos[0] == len(seq))
-    check(f'MARKET run {run} final screen', mem(SCR[buf], SCR[buf] + NL * 32) == screen_model(model, False))
+    check(f'MARKET run {run} final screen', mem(SCR[buf], SCR[buf] + AREA) == screen_model(model, False))
+    check(f'MARKET run {run} below the market', below == mem(SCR[buf] + AREA, SCR[buf] + NL * 32))
+    check(f'MARKET run {run} TCHR back to MCHR', m.memory[S['TCHR'] + 1] | m.memory[S['TCHR'] + 2] << 8 == S['MCHR'])
     check(f'MARKET run {run} other buffer', other == mem(SCR[1 - buf], SCR[1 - buf] + NL * 32))
 # draw time alone: the whole screen, then one row + header (a trade)
 call('SETCUR', a=7); call('MINIT')

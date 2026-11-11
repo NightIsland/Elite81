@@ -10,11 +10,14 @@
 ; alien items 200 each (Elite's tnpr).  One unit per trade, as Elite's
 ; later versions.
 ;
-; Screen (MARKET): all NLINES lines, 18 text rows of 42 MSX columns (F10b).
-; Row 0: system name, cash (ending under the prices) " CR", free hold
-; (ending under "held") "T"; rows 1..17 the items: name (column 2), unit
-; (15), price (ends 23), for sale (ends 30), held (ends 37).  Columns are
-; the low byte of TXCUR (F9b).
+; Screen (MARKET): 18 text rows.  Row 0: system name, cash (ending under the
+; prices) " CR", free hold (ending under "held") "T"; rows 1..17 the items:
+; name, unit, price, for sale, held (numbers right-aligned).  Two fonts
+; (F10c), chosen at build time by -DSMALLMKT: MSX 6x8 (default: 42 columns,
+; 8-line rows over all NLINES lines; column = low byte of TXCUR, F9b) or the
+; 4x5 font (64 columns, 6-line rows: 108 lines, inside the view; TCHR is
+; switched to SCHR while MARKET runs, as CHART does).  The screen is drawn
+; once; a trade redraws its row and row 0.
 ; Keys (read from the ports every frame; held keys repeat): Q / A cursor up
 ; / down, P buy, O sell, SPACE done.  The cursor is an EOR ">" in column 0.
 ;
@@ -23,8 +26,10 @@
 ;   MKMKT    market of the system in SYS (SECO) at MFLUCT -> MKT        all
 ;   MARKET   market screen and trading until SPACE; needs SYS = the
 ;            current system (after CHART call SETCUR again)  all but IX,IY
-;   MNUM     HL = number, E = 1 if in tenths (one decimal), B = column after
-;            its last character on TXCUR's row: printed right-aligned   all
+;   MNUM     HL = number, E = 1 if in tenths (one decimal), A = column after
+;            its last character on the current row: printed right-aligned
+;            by subtracting powers of ten (F10c)       all but IX,IY,AF'
+;   MNUMB    the same for the byte at HL (E = 0)
 ;   MNUMC    the same for CASH (32-bit)
 ; F11: on arrival set MFLUCT (random) and SETCUR, then MKMKT.
 ;=============================================================================
@@ -36,16 +41,36 @@ MKT     equ MKTWS+22            ; per item: price, quantity for sale (34)
 MCUR    equ MKTWS+56            ; cursor (item)
 MKOLD   equ MKTWS+57            ; keys down last frame
 MKRPT   equ MKTWS+58            ; frames to the next repeat
-MWK     equ MKTWS+59            ; MNUM: 4-byte number
 MKTWSZ  equ 63
 NITEM   equ 17
 NTON    equ 13                  ; items 0..12 count against the hold
 HOLD    equ 20
-MCNAM   equ 2                   ; columns (MSX, 0..41): name, unit, and one
-MCUNI   equ 15                  ; past the last character of price, for
-MCPRI   equ 24                  ; sale and held (right-aligned)
+        IFDEF SMALLMKT
+MSMALL  equ 1                   ; 4x5 font, 64 columns
+MRH     equ 6                   ; lines per text row
+MCNAM   equ 2                   ; columns: name, unit, and one past the last
+MCUNI   equ 16                  ; character of price, for sale and held
+MCPRI   equ 30                  ; (right-aligned)
+MCSAL   equ 42
+MCHLD   equ 54
+        ELSE
+MSMALL  equ 0                   ; MSX 6x8, 42 columns
+MRH     equ 8
+MCNAM   equ 2
+MCUNI   equ 15
+MCPRI   equ 24
 MCSAL   equ 31
 MCHLD   equ 38
+        ENDIF
+        MACRO MCOL              ; A = column on the current row
+        IF MSMALL
+        add a,a
+        add a,a
+        ld (SCPX),a
+        ELSE
+        ld (TXCUR),a
+        ENDIF
+        ENDM
         ASSERT (MKTWS & $FF) + MKTWSZ <= $100
 
 MARKET_START:
@@ -92,13 +117,18 @@ MKMKT:  ld hl,MTAB
         ld (MKT+2*NITEM-1),a    ; alien items: none for sale
         ret
 
-MARKET: ld a,NITEM-1            ; all item rows, then the header
+MARKET:
+        IF MSMALL
+        ld hl,SCHR              ; 4x5 font while the market runs
+        ld (TCHR+1),hl
+        ENDIF
+        ld a,NITEM-1            ; all item rows, then the header
 .s:     push af
         call MROW
         pop af
         sub 1
         jr nc,.s
-.t:     call MHEAD
+        call MHEAD
 .k:     call MCURS
         call MKEY
         push af
@@ -112,7 +142,7 @@ MARKET: ld a,NITEM-1            ; all item rows, then the header
         rra
         jr c,.dn
         rra
-        ret nc                  ; SPACE
+        jr nc,.x                ; SPACE
         dec (hl)                ; Q: up
         jp p,.k
         ld (hl),NITEM-1
@@ -139,7 +169,7 @@ MARKET: ld a,NITEM-1            ; all item rows, then the header
         call CRSUB
         jp p,.b2
         call CRSUB              ; can't afford it: give it back
-        jr .k
+        jr .r
 .b2:    dec (hl)
         ex de,hl
         inc (hl)
@@ -157,7 +187,14 @@ MARKET: ld a,NITEM-1            ; all item rows, then the header
         dec (hl)                ; for sale stays <= 255
 .r:     ld a,(MCUR)
         call MROW
-        jr .t
+        call MHEAD
+        jr .k
+.x:
+        IF MSMALL
+        ld hl,MCHR
+        ld (TCHR+1),hl
+        ENDIF
+        ret
 
 ; MKEY: wait for a key: A = bit 0 P, 1 O, 2 A, 3 Q, 4 SPACE (1 = down),
 ; on a new press, or every 4th frame once held for 20
@@ -203,8 +240,7 @@ MKROWS: db $7F,$FB,$FD          ; SPACE, Q, A (bit 0 of each row)
 MCURS:  ld a,(MCUR)             ; ">" at column 0 of the cursor's row (EOR)
         inc a
         ld c,a
-        ld b,0
-        call TXAT
+        call MRSET
         ld a,18
         jp TCHR
 
@@ -271,42 +307,74 @@ CRADD:  push hl
 
 MCLR:   push bc                 ; clear text row C, cursor to its column 0
         ld a,c
+        IF MSMALL
+        add a,a
+        add a,c
+        add a,a
+        ELSE
         add a,a
         add a,a
         add a,a
+        ENDIF
         ld c,a
-        ld a,8
+        ld a,MRH
         call CLRLINES
         pop bc
+MRSET:                          ; cursor to column 0 of text row C
+        IF MSMALL
+        ld a,c                  ; SCL = DRAWBUF page + 6 C lines, SCPX 0
+        add a,a
+        add a,c
+        add a,a
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld a,(DRAWBUF)
+        add a,h
+        ld h,a
+        ld (SCL),hl
+        xor a
+        ld (SCPX),a
+        ret
+        ELSE
         ld b,0
         jp TXAT
+        ENDIF
 
-MHEAD:  ld c,0                  ; row 0: name, cash, free hold
+MHEAD:  ld c,0                  ; row 0: name, " CR", "T", cash, free hold
         call MCLR
         ld a,CC_NAME
         call TPRINT
-        ld e,1
-        ld b,MCPRI
-        call MNUMC
+        ld a,MCPRI
+        MCOL
         ld a,TK_CR
         call TPRINT
+        ld a,MCHLD
+        MCOL
+        ld a,TK_T
+        call TPRINT
+MHNUM:  ld e,1
+        ld a,MCPRI
+        call MNUMC
         call MUSED
         neg
         add a,HOLD
         ld l,a
         ld h,0
         ld e,h
-        ld b,MCHLD
-        call MNUM
-        ld a,TK_T
-        jp TPRINT
+        ld a,MCHLD
+        jr MNUM
 
 MROW:   ld c,a                  ; item A on row A+1
         inc c
         push af
         call MCLR
         ld a,MCNAM
-        ld (TXCUR),a
+        MCOL
         pop af
         push af
         add a,a
@@ -314,7 +382,7 @@ MROW:   ld c,a                  ; item A on row A+1
         push af
         call TPRINT
         ld a,MCUNI
-        ld (TXCUR),a
+        MCOL
         pop af
         inc a
         call TPRINT
@@ -325,65 +393,104 @@ MROW:   ld c,a                  ; item A on row A+1
         ld h,b
         ld l,c
         ld e,1
-        ld b,MCPRI
+        ld a,MCPRI
         call MNUM
         pop hl
-        ld b,MCSAL
+        ld a,MCSAL
         call MNUMB
         pop hl
-        ld b,MCHLD
+        ld a,MCHLD
 MNUMB:  ld l,(hl)               ; the byte at HL
         ld h,0
         ld e,h
-MNUM:   xor a
-        ld (MWK+2),a
-        ld (MWK+3),a
-.w:     ld (MWK),hl
-        ld a,$FF                ; end mark for TNUM.p
-        push af
-        ld d,0                  ; D = characters
-.d:     xor a                   ; MWK /= 10, A = remainder
-        ld c,32
-.s:     ld hl,MWK
-        sla (hl)
-        inc hl
-        rl (hl)
-        inc hl
-        rl (hl)
-        inc hl
-        rl (hl)
-        rla
-        cp 10
-        jr c,.n
-        sub 10
-        ld hl,MWK
-        inc (hl)
-.n:     dec c
-        jr nz,.s
-        add a,28                ; "0"
-        push af
-        inc d
-        dec e
-        jr nz,.z
-        ld a,27                 ; "." after the first digit; then at least
-        push af                 ; one more digit
-        inc d
-        jr .d
-.z:     ld hl,(MWK)
-        ld a,h
-        or l
-        ld hl,(MWK+2)
-        or h
-        or l
-        jr nz,.d
+MNUM:   exx
+        ld hl,0
+        ld bc,PTAB+20           ; 16 bits: from 10^4
+        exx
+        ld b,5
+; Value HL (low), HL' (high), A = column, E = 1: tenths; B = powers to try,
+; BC' -> the first.  Leading powers above the value are skipped (keeping
+; E+1 digits), then each digit counts the subtractions of its power (DE,
+; DE'); C = E
+.w:     ld (.c+1),a             ; SMC: column after the number
+        ld c,e
+.z:     call .lp
         ld a,b
-        sub d
-        ld (TXCUR),a
-        jp TNUM.p
-MNUMC:  ld hl,(CASH+2)
-        ld (MWK+2),hl
+        dec a
+        cp c
+        jr z,.c                 ; E+1 digits left: no more skipping
+        or a
+        sbc hl,de               ; value < power?
+        exx
+        sbc hl,de
+        exx
+        push af
+        add hl,de
+        exx
+        adc hl,de
+        exx
+        pop af
+        jr nc,.c
+        djnz .z                 ; (B >= 2 here)
+.c:     ld a,0                  ; SMC: column - digits - "."
+        sub b
+        sub c
+        MCOL
+.dg:    ld a,b                  ; last digit of tenths: "." first
+        cp c
+        ld a,27
+        call z,.pr
+        ld a,27
+.s:     inc a                   ; A = "0" + times the power goes
+        or a
+        sbc hl,de
+        exx
+        sbc hl,de
+        exx
+        jr nc,.s
+        add hl,de
+        exx
+        adc hl,de
+        exx
+        call .pr
+        dec b
+        ret z
+        call .lp
+        jr .dg
+.lp:    exx                     ; DE = low word, DE' = high word; BC' += 4
+        ld a,(bc)
+        ld e,a
+        inc bc
+        ld a,(bc)
+        ld d,a
+        inc bc
+        push de
+        ld a,(bc)
+        ld e,a
+        inc bc
+        ld a,(bc)
+        ld d,a
+        inc bc
+        exx
+        pop de
+        ret
+.pr:    push hl                 ; TCHR (MCHR, SCHR) keep the alternate set
+        push de
+        push bc
+        call TCHR
+        pop bc
+        pop de
+        pop hl
+        ret
+MNUMC:  exx
+        ld hl,(CASH+2)
+        ld bc,PTAB
+        exx
         ld hl,(CASH)
+        ld b,10
         jr MNUM.w
+PTAB:   dd 1000000000,100000000,10000000,1000000,100000
+        dd 10000,1000,100,10,1
 
 ; QQ23: factor, mask, base price, base quantity (units: tokens TK_ITEM+2i+1)
 MTAB:   db -2,$01,19,6          ; food

@@ -56,6 +56,8 @@ there, so it takes no room from the game (harness only; T1).
     python3 tools/test_combat.py --png build/combat.png # F8 combat (~2 min)
     python3 tools/test_galaxy.py --png build/galaxy.png  # F9/F9b galaxy 1 vs Elite, chart, data screens, fonts (-n 256: all; --scom scom32.asm: glyphs vs X3)
     python3 tools/test_market.py --png build/market.png  # F10 market vs Elite's formula, trading rules, screen
+    # F10c: 4x5-font market build: assemble with -DBUILD_TEST -DSMALLMKT, copy build/test.p and
+    #   build/test_ext.bin to test_small.p / test_small_ext.bin, then: test_market.py --p build/test_small.p --sym <its .sym>
     python3 tools/test_hyper.py --png build/hyper.png    # F11 chart target, range, fuel, jump, arrival, flight picture after the chart
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
