@@ -56,7 +56,8 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F9 | Galaxy generation & token text | F2 | 770 (raised 11 Nov; F9 reported 710, but GALAXY measures 768 on its own branch too) | done (11 Nov), accepted and merged; team check pending (`build/f9_galaxy.p`) | 770 (+502 static text, `TEXT` budget 1,200) | all suites pass, both builds; galaxy 1 = Elite (Tibedied, Qube, Leleer … Lave 7th; Lave's data screen word for word); all 256 systems bit-exact against an independent model; DATA ≈ 0.44M T (≈ 19 frames), CHART ≈ 0.53M T (≈ 23 frames); **request F9 = 720**, or cuts in Results; 11 Nov: names placed beside their star (left of it when they would pass column 31, ending at the star), chart window dy −20…19 |
 | F9b | Fonts: 4×5 for charts, MSX 6×8 for text screens | F9, X3 | +260 (F9 total 1,030: option 1 +240, data-screen spacing +25 accepted 11 Nov) + `FONT` static 600 | done (11 Nov), accepted and merged; **emulator check passed** (11 Nov) | GALAXY 1,030 (with the data-screen spacing below: +25, **over 1,010**); FONT 530 | glyphs = X3 exactly; 259 data screens and 67 charts pixel-exact; chart names never cover a star or another name; DATA ≈ 0.61M T, CHART ≈ 0.62M T; results below |
 | F10 | Market & cargo | F9 | 620 (raised 11 Nov; the 68-byte QQ23 table stays in the module) | done (11 Nov), merged after F9b; `test_market`'s screen checks fail until **F10b** (written for the old 32-column printer); team check pending | 614 (68 of it the QQ23 table; +163 static text) | all suites pass, both builds; every system's market bit-exact against Elite's formula at 4 fluctuation bytes (Lave by hand too); trading rules and the whole screen checked after every key; whole screen ≈ 1.31M T (≈ 1.1 s), one trade ≈ 124K T (≈ 5 frames); **request F10 = 620**, or cuts in Results; `MKTWS` $B840–$B87E taken provisionally |
-| F10b | Market screen re-laid out for 42-column MSX text | F9b, F10 | +20 | done (11 Nov); team check pending (`build/f10b_market.p`) | MARKET 615 (+1 of 640); FONT +7 (`>`) | `test_market` passes, both builds: whole screen pixel-exact (MSX model) after every key; whole screen ≈ 1.06M T (≈ 0.9 s; F9b's token index), one trade ≈ 105K T |
+| F10b | Market screen re-laid out for 42-column MSX text | F9b, F10 | +20 | done (11 Nov), accepted; team check pending (`build/f10b_market.p`); speed follow-up **F10c** | MARKET 615 (+1 of 640); FONT +7 (`>`) | `test_market` passes, both builds: whole screen pixel-exact (MSX model) after every key; whole screen ≈ 1.06M T (≈ 0.9 s; F9b's token index), one trade ≈ 105K T |
+| F10c | Market drawing speed + 4×5-font comparison build | F10b | +60 | not started | | F10 thread; add your own fix list to the spec |
 | F11 | Hyperspace & fuel | F8, F9 | 250 | not started | | |
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
@@ -788,6 +789,12 @@ On `main`. MARKET **615** (+1), FONT 554 (+7: the cursor's `>` glyph, added to `
 
 ### F10b — Market for 42 columns (11 Nov)
 - After F9b: spread the market screen over 42 MSX columns (F10 laid it out for 32: name / unit / price / for sale / held), keeping its redraw-one-row rule. Accept: `test_market.py`'s whole-screen model updated, pixel-exact; emulator team check.
+
+### F10c — Market drawing speed, small-font comparison (11 Nov)
+- **Why (user questioned the speed):** whole screen ≈ 1.06M T (≈ 0.9 s), a trade ≈ 105K T; most of it is `MNUM`, ≈ 23K per number (32 shift steps per digit) × ≈ 51 numbers.
+- **1. Faster numbers:** convert by subtracting powers of ten (as F1's `PNUM`; for the 32-bit cash, 10⁹…10 with 32-bit subtraction), right-alignment unchanged. Target ≈ 1–1.5K per 16-bit number: whole screen ≈ 0.2–0.3 s, a trade ≈ 30K. Add any other fixes F10b found (the F10 thread lists them here).
+- **2. Small-font comparison (user):** a build of the market in F9b's **4×5 font** (64 columns, 6-line rows: switch `TCHR` to `SCHR` around `MARKET` as `CHART` does), laid out for 64 columns, as `build/f10c_market_small.p` beside the MSX one, so the user can choose; keep the switch to a few bytes (an equate or a byte) so either can be the default afterwards. Both must pass `test_market` (model per font).
+- Accept: `test_market` pixel-exact in both fonts and both INVERT builds; T table before/after (whole screen, one trade); emulator team check of both.
 
 ### F11 — Hyperspace & fuel
 - **From F10 (11 Nov):** on arrival set `MFLUCT` (Elite: random), call `SETCUR`, then `MKMKT`.
