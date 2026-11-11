@@ -10,8 +10,11 @@
 ; alien items 200 each (Elite's tnpr).  One unit per trade, as Elite's
 ; later versions.
 ;
-; Screen (MARKET): all NLINES lines, 18 text rows.  Row 0: system name,
-; cash, free hold; rows 1..17 the items: name, unit, price, for sale, held.
+; Screen (MARKET): all NLINES lines, 18 text rows of 42 MSX columns (F10b).
+; Row 0: system name, cash (ending under the prices) " CR", free hold
+; (ending under "held") "T"; rows 1..17 the items: name (column 2), unit
+; (15), price (ends 23), for sale (ends 30), held (ends 37).  Columns are
+; the low byte of TXCUR (F9b).
 ; Keys (read from the ports every frame; held keys repeat): Q / A cursor up
 ; / down, P buy, O sell, SPACE done.  The cursor is an EOR ">" in column 0.
 ;
@@ -38,6 +41,11 @@ MKTWSZ  equ 63
 NITEM   equ 17
 NTON    equ 13                  ; items 0..12 count against the hold
 HOLD    equ 20
+MCNAM   equ 2                   ; columns (MSX, 0..41): name, unit, and one
+MCUNI   equ 15                  ; past the last character of price, for
+MCPRI   equ 24                  ; sale and held (right-aligned)
+MCSAL   equ 31
+MCHLD   equ 38
         ASSERT (MKTWS & $FF) + MKTWSZ <= $100
 
 MARKET_START:
@@ -278,7 +286,7 @@ MHEAD:  ld c,0                  ; row 0: name, cash, free hold
         ld a,CC_NAME
         call TPRINT
         ld e,1
-        ld b,21
+        ld b,MCPRI
         call MNUMC
         ld a,TK_CR
         call TPRINT
@@ -288,7 +296,7 @@ MHEAD:  ld c,0                  ; row 0: name, cash, free hold
         ld l,a
         ld h,0
         ld e,h
-        ld b,30
+        ld b,MCHLD
         call MNUM
         ld a,TK_T
         jp TPRINT
@@ -297,15 +305,15 @@ MROW:   ld c,a                  ; item A on row A+1
         inc c
         push af
         call MCLR
-        ld hl,TXCUR
-        inc (hl)                ; column 1: name
+        ld a,MCNAM
+        ld (TXCUR),a
         pop af
         push af
         add a,a
         add a,TK_ITEM
         push af
         call TPRINT
-        ld a,14                 ; column 14: unit
+        ld a,MCUNI
         ld (TXCUR),a
         pop af
         inc a
@@ -317,13 +325,13 @@ MROW:   ld c,a                  ; item A on row A+1
         ld h,b
         ld l,c
         ld e,1
-        ld b,21                 ; price, columns ..20
+        ld b,MCPRI
         call MNUM
         pop hl
-        ld b,25                 ; for sale, ..24
+        ld b,MCSAL
         call MNUMB
         pop hl
-        ld b,30                 ; held, ..29
+        ld b,MCHLD
 MNUMB:  ld l,(hl)               ; the byte at HL
         ld h,0
         ld e,h

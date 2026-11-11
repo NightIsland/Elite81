@@ -18,7 +18,7 @@ import argparse, os, random, re, sys
 import _vendorpath  # noqa: F401
 import z80
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mktext
+import mktext, fontdata
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--p', default='build/test.p')
@@ -65,7 +65,8 @@ def mem(lo, hi): return bytes(m.memory[lo:hi])
 def setbuf(b): m.memory[S['DRAWBUF']] = SCR[b] >> 8
 ALLOWED = set(range(WS, WS + S['MKTWSZ'])) | set(range(GWS, GWS + S['GALWSZ'])) \
     | set(range(S['STACKTOP'] - 64, S['STACKTOP'])) | {S['SV_FRAMES']} | set(range(S['SQLO'], S['SQLO'] + 512))
-for mod in ('GFX', 'MATHS'):
+ALLOWED |= set(range(S['TOKIX'], S['TOKIX'] + 2 * S['NTOK']))
+for mod in ('GFX', 'MATHS', 'GALAXY'):          # SMC (GMODE, DRAWG), work bytes
     ALLOWED |= set(range(S[mod + '_START'], S[mod + '_END']))
 LOW = (0x4009, 0xC000)
 
@@ -169,15 +170,16 @@ check('MKMKT Lave f 0', mem(MKT, MKT + 34) == bytes(b for pq in mk for b in pq))
 # ---- 3. screen model -------------------------------------------------------------
 ZX = mktext.ZX
 def blank(): return [[0] * 256 for _ in range(NL)]
-def text(px, col, row, s):
+def text(px, col, row, s):          # MSX 6x8, 42 columns (F9b's MCHR)
     for ch in s:
-        g = FONT[ZX[ch] * 8:ZX[ch] * 8 + 8]
-        for yy in range(8):
-            for xx in range(8):
-                if g[yy] & (0x80 >> xx):
-                    px[row * 8 + yy][col * 8 + xx] ^= 1
+        x0 = S['MX0'] + 6 * col
+        if ch != ' ':
+            for yy, b in enumerate(fontdata.MSX[ch][:7]):
+                for xx in range(6):
+                    if b & (0x80 >> xx):
+                        px[row * 8 + yy][x0 + xx] ^= 1
         col += 1
-        assert col <= 32, s
+        assert col <= 42, s
 def rtext(px, end, row, s): text(px, end - len(s), row, s)
 def tenths(v): return f'{v // 10}.{v % 10}'
 def tobytes(px):
@@ -188,13 +190,21 @@ def tobytes(px):
             for k in range(8): v |= row[xb * 8 + k] << (7 - k)
             out.append(v ^ BG)
     return bytes(out)
-def ocr(buf, rows=NL // 8):
+MGLY = {tuple(g[:7]): c for c, g in fontdata.MSX.items() if c in mktext.glyphs()}
+def ocr(buf, rows=NL // 8):         # read MSX text back from the screen
     lines = []
     for row in range(rows):
         s = ''
-        for col in range(32):
-            g = bytes((m.memory[SCR[buf] + (row * 8 + y) * 32 + col] ^ BG) for y in range(8))
-            s += mktext.CHR[GLYPH[g]] if g in GLYPH else '#'
+        for col in range(42):
+            x0, g = S['MX0'] + 6 * col, []
+            for y in range(7):
+                v = 0
+                for k in range(6):
+                    x = x0 + k
+                    if (m.memory[SCR[buf] + (row * 8 + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
+                        v |= 0x80 >> k
+                g.append(v)
+            s += ' ' if not any(g) else MGLY.get(tuple(g), '#')
         lines.append(s.rstrip())
     return lines
 def sysname():
@@ -204,20 +214,22 @@ def sysname():
         ad += 1
     return out
 
+C_NAM, C_UNI, C_PRI, C_SAL, C_HLD = (S[k] for k in ('MCNAM', 'MCUNI', 'MCPRI', 'MCSAL', 'MCHLD'))
+check('F10b columns', (C_NAM, C_UNI, C_PRI, C_SAL, C_HLD) == (2, 15, 24, 31, 38))
 def screen_model(st, cursor):
     px = blank()
     text(px, 0, 0, st['name'])
-    rtext(px, 21, 0, tenths(st['cash']))
-    text(px, 21, 0, ' CR')
-    rtext(px, 30, 0, str(20 - sum(st['cargo'][:13])))
-    text(px, 30, 0, 'T')
+    rtext(px, C_PRI, 0, tenths(st['cash']))
+    text(px, C_PRI, 0, ' CR')
+    rtext(px, C_HLD, 0, str(20 - sum(st['cargo'][:13])))
+    text(px, C_HLD, 0, 'T')
     for i, (nm, *_r) in enumerate(QQ23):
         p, q = st['mkt'][i]
-        text(px, 1, i + 1, nm)
-        text(px, 14, i + 1, QQ23[i][3])
-        rtext(px, 21, i + 1, tenths(4 * p))
-        rtext(px, 25, i + 1, str(q))
-        rtext(px, 30, i + 1, str(st['cargo'][i]))
+        text(px, C_NAM, i + 1, nm)
+        text(px, C_UNI, i + 1, QQ23[i][3])
+        rtext(px, C_PRI, i + 1, tenths(4 * p))
+        rtext(px, C_SAL, i + 1, str(q))
+        rtext(px, C_HLD, i + 1, str(st['cargo'][i]))
     if cursor:
         text(px, 0, st['cur'] + 1, '>')
     return tobytes(px)
@@ -247,8 +259,8 @@ for v in (0, 1, 9, 10, 99, 100, 1020, 65535):
         tn.append(mnum_case(v, dec, 21))
 for _ in range(60):
     v = rnd.choice([rnd.randrange(65536), rnd.randrange(1000)])
-    tn.append(mnum_case(v, rnd.randrange(2), rnd.randrange(11, 32)))
-tc = [mnum_case(v, 1, 21, True) for v in (0, 1000, 99999, 123456789, 2**31 - 1,
+    tn.append(mnum_case(v, rnd.randrange(2), rnd.randrange(11, 43)))
+tc = [mnum_case(v, 1, 24, True) for v in (0, 1000, 99999, 123456789, 2**31 - 1,
                                          rnd.randrange(2**24), rnd.randrange(2**31))]
 
 # ---- 5. MARKET: random trading against the rules --------------------------------
@@ -301,8 +313,9 @@ for run, (sysn, f, cash, cargo) in enumerate([
             check(f'MARKET run {run} key {k} state', state() == model, (state(), model))
         if run == 0 and k == 0 and not a.rom:
             r = ocr(buf)
-            check('Lave read back', r[0] == 'LAVE            100.0 CR    20T' and
-                  r[1:3] == [' FOOD         T   3.6  16    0', ' TEXTILES     T   6.0  15    0'], r[:3])
+            check('Lave read back', r[:3] == ['LAVE               100.0 CR         20T',
+                                              '  FOOD         T     3.6     16      0',
+                                              '  TEXTILES     T     6.0     15      0'], r[:3])
         mask = seq[k]
         low = mask & -mask                               # MARKET acts on the lowest bit
         if k < len(seq) - 1:
@@ -362,15 +375,7 @@ print(f"MKMKT {sum(tm) / len(tm):,.0f} T mean (max {max(tm):,}); MNUM {sum(tn) /
       f" (max {max(tn):,}); MNUMC {sum(tc) / len(tc):,.0f} T mean (max {max(tc):,})")
 print(f"MARKET whole screen {tdraw[0]:,} T, one trade (row + header) {tdraw[1]:,} T")
 if a.png:
-    from PIL import Image, ImageDraw, ImageFont
-    if not a.rom:
-        f, fb = ImageFont.load_default(), bytearray(512)
-        for ch, code in ZX.items():
-            im = Image.new('1', (8, 8))
-            ImageDraw.Draw(im).text((1, -2), ch, font=f, fill=1)
-            for y in range(8):
-                fb[code * 8 + y] = sum(im.getpixel((x, y)) << (7 - x) for x in range(8))
-        m.set_memory_block(0x1E00, bytes(fb))
+    from PIL import Image
     call('SETCUR', a=7); call('MINIT')
     seqs = iter([KA, KP, KP, KP, KA, KA, KA, KA, KP, KP, KQ, KSP][::1])
     hold = [None]

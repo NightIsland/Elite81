@@ -101,7 +101,7 @@ def pairbytes():
 def glyphs():
     """F9b: the characters the text can print (token text, name pairs, numbers),
     sorted by ZX81 code, space excluded (the printers skip it)."""
-    cs = set('0123456789.')
+    cs = set('0123456789.>')       # '>': F10's market cursor
     for p in PAIRS:
         cs |= set(p)
     for _, t in TOKENS:
