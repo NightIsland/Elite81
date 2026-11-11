@@ -133,7 +133,8 @@ FLY:    di
         call CLRLINES
         call FLINIT
         call DINIT              ; F6 dashboard
-        call CBINIT             ; F8 (then F7's PLINIT: planet, sun, station)
+        call HINIT              ; F11: new game or arrival, then F8's CBINIT
+                                ; (then F7's PLINIT: planet, sun, station)
         ld a,r
         ld (USEED),a
         call DISPON
@@ -151,7 +152,8 @@ FLY:    di
 .f:     ld (UFR),a
         call STEPF
         call CBUPD              ; F8 combat, then F6's DASH
-        call FLIPW              ; tactics and TIDY in the wait (P1)
+        call HUPD               ; FLIPW: tactics and TIDY in the wait (P1),
+                                ; then F11's chart if C is down
         jr .lp
 
 ;---- FLINIT -----------------------------------------------------------------

@@ -76,6 +76,10 @@ TOKIX    equ $BF00                      ; F9b: token addresses (2 x NTOK;
 MKTWS    equ $B840                      ; fluctuation, cash, cargo, market,
                                         ; cursor, keys (63 bytes; provisional)
 
+; ---- hyperspace and fuel (F11) ---------------------------------------------
+HYPWS    equ $B880                      ; fuel, chart cursor, target (8 bytes;
+                                        ; provisional, from the pool)
+
 ; ---- dashboard (F6) ----------------------------------------------------------
 DASHWS   equ $AC00                      ; inputs, per-buffer last-drawn state
 

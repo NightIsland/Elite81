@@ -116,6 +116,7 @@ MAIN_END:
         INCLUDE "combat.asm"
         INCLUDE "galaxy.asm"
         INCLUDE "market.asm"
+        INCLUDE "hyper.asm"
         IFDEF WITH_TEST
         INCLUDE "test.asm"      ; test card and viewers (not in the game build)
         ENDIF
