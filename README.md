@@ -22,7 +22,12 @@ Load `build/elite81.p` in an emulator set to **32K RAM with WRX hi-res enabled**
 slower, M fire (keys read every frame; ZXpand+ joystick too; roll/pitch
 rates and ramps: the HANDLING constants in `src/flight.asm`); up to three
 ships (Cobra traders and pirates, Sidewinders, Vipers) attack or trade,
-stardust streams past; GAME OVER restarts.  The bottom 32 lines are the F6
+stardust streams past; GAME OVER restarts.  F11: C opens the short-range
+chart (flight pauses): O / P pick a star, row 0 shows "NAME d.d/f.f"
+(distance / fuel in light years), SPACE jumps there if it is in range (fuel
+falls by the distance; 7.0 LY at the start, no refuelling until F12), Q or
+A goes back to flight.  After a jump the new system starts with its planet
+ahead and the station 34,768 units out (outside the safe zone).  The bottom 32 lines are the F6
 dashboard: SH/EN/SP bars, scanner with a blip per ship, RL/DC markers,
 compass (pointing at slot 0's ship until F7 adds the planet).
 `build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between
@@ -46,6 +51,7 @@ spinning (EOR).
     python3 tools/test_combat.py --png build/combat.png # F8 combat (~2 min)
     python3 tools/test_galaxy.py --png build/galaxy.png  # F9/F9b galaxy 1 vs Elite, chart, data screens, fonts (-n 256: all; --scom scom32.asm: glyphs vs X3)
     python3 tools/test_market.py --png build/market.png  # F10 market vs Elite's formula, trading rules, screen
+    python3 tools/test_hyper.py --png build/hyper.png    # F11 chart target, range, fuel, jump, arrival, flight picture after the chart
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
     python3 tools/f4e_compare.py --png build/f4e_tiers.png  # F4e: tiers vs full pipeline (pixels, crops)
