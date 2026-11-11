@@ -68,6 +68,10 @@ CBWS     equ $B700                      ; lasers, tactics, explosion work
 GALWS    equ $B800                      ; seeds, system record, text cursor,
                                         ; chart row map (51 bytes; provisional)
 
+; ---- market and cargo (F10) ------------------------------------------------
+MKTWS    equ $B840                      ; fluctuation, cash, cargo, market,
+                                        ; cursor, keys (63 bytes; provisional)
+
 ; ---- dashboard (F6) ----------------------------------------------------------
 DASHWS   equ $AC00                      ; inputs, per-buffer last-drawn state
 

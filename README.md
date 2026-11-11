@@ -29,7 +29,8 @@ compass (pointing at slot 0's ship until F7 adds the planet).
 z = 146 and 654, double buffered (screens at $8000/$9200).
 `build/galaxy.p` is the F9 viewer: short-range chart or data screen of the
 current system (starts at Lave); P / O next / previous system (hold to
-repeat), Q chart, A data.
+repeat), Q chart, A data, M market (F10: Q / A cursor, P buy, O sell, held
+keys repeat, SPACE back; 100.0 Cr and an empty 20 t hold at the start).
 `build/card.p` is the F2 test card, now at $8000: view frame, a 32-spoke
 star, clipped lines, a span-filled disc, a dotted row, text, one spoke
 spinning (EOR).
@@ -44,6 +45,7 @@ spinning (EOR).
     python3 tools/test_dash.py --png build/dash.png     # F6 dashboard and scanner (~1 min)
     python3 tools/test_combat.py --png build/combat.png # F8 combat (~2 min)
     python3 tools/test_galaxy.py --png build/galaxy.png  # F9 galaxy 1 vs Elite, chart, data screens (-n 256: all)
+    python3 tools/test_market.py --png build/market.png  # F10 market vs Elite's formula, trading rules, screen
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
     python3 tools/f4e_compare.py --png build/f4e_tiers.png  # F4e: tiers vs full pipeline (pixels, crops)

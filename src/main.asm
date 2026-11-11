@@ -96,6 +96,7 @@ MAIN_END:
         INCLUDE "dash.asm"
         INCLUDE "combat.asm"
         INCLUDE "galaxy.asm"
+        INCLUDE "market.asm"
         INCLUDE "test.asm"      ; test card - replaced by the game later
         INCLUDE "demo.asm"      ; M1 demo - replaced by the game later
         INCLUDE "blueprints.asm"
