@@ -168,6 +168,10 @@ Measured: one Cobra update (orient + clear + draw) ≈ 165K T = 7.2 frames ≈ 7
 - **Method: update distant ships less often, without jitter.** Each slot keeps its last projection (2D points + visible-edge list) in a cache (F4c). Near ships are re-projected every update, mid-range every 2nd, far every 4th; in between the cached lines are redrawn into the back buffer (lines only: ≈ 10K far). Both buffers then show the same image, so a held ship doesn't flicker between two poses. Thresholds are F5's to tune.
 - **Held in reserve** (F14, from a whole-frame profile): affine projection for far ships (≈ −20K far, +150 bytes), cheaper exact projection (≈ −0.5K per vertex at ≈ 2 px), cached face visibility for slowly turning ships (≈ −5K), faster lines (20–35% of an update, more when close), 128 instead of 144 display lines (≈ +14% CPU, smaller view).
 
+## 6a-bis. Memory reserves (11 Nov)
+
+If phase 2 runs out of room below $8000, these can be reclaimed, in order of least loss: the MSX 6×8 text font (user, 11 Nov: text screens fall back to the 4×5 font or the ROM font; ≈ 360–400 static + part of F9b's ≈ 115 drawing code), then F9's species and productivity lines (≈ −100). The test card and M1 demo (≈ 1,180) are already counted as removed at the end.
+
 ## 6b. Memory for speed (user principle, 7 Nov)
 
 **Spend memory to save time wherever it pays** (the "Doom" principle). In our map that means:
