@@ -47,6 +47,14 @@ TOKENS = [
              'ECONOMY: {ECO}{NL2}GOVERNMENT: {GOV}{NL2}TECH.LEVEL: {TECH}{NL2}'
              'POPULATION: {POP} BILLION{NL2}({SPEC}){NL2}'
              'GROSS PRODUCTIVITY: {PROD} M CR{NL2}AVERAGE RADIUS: {RAD} KM'),
+    # F10 market: units, then each item's name followed by its unit (TK_ITEM + 2i, + 1)
+    ('T', 'T'), ('KG', 'KG'), ('G', 'G'), ('CR', ' CR'),
+    ('ITEM', 'FOOD'), ('', '[T]'), ('', 'TEXTILES'), ('', '[T]'), ('', 'RADIOACTIVES'), ('', '[T]'),
+    ('', 'SLAVES'), ('', '[T]'), ('', 'LIQUOR/WINES'), ('', '[T]'), ('', 'LUXURIES'), ('', '[T]'),
+    ('', 'NARCOTICS'), ('', '[T]'), ('', 'COMPUTERS'), ('', '[T]'), ('', 'MACHINERY'), ('', '[T]'),
+    ('', 'ALLOYS'), ('', '[T]'), ('', 'FIREARMS'), ('', '[T]'), ('', 'FURS'), ('', '[T]'),
+    ('', 'MINERALS'), ('', '[T]'), ('', 'GOLD'), ('', '[KG]'), ('', 'PLATINUM'), ('', '[KG]'),
+    ('', 'GEM-STONES'), ('', '[G]'), ('', 'ALIEN ITEMS'), ('', '[T]'),
 ]
 NAMES = {n: i for i, (n, _) in enumerate(TOKENS) if n}
 END = 96

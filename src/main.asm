@@ -22,9 +22,28 @@
         IFDEF BUILD_GAL
         OUTPUT  "build/galaxy.p"        ; tools/build.sh: F9 galaxy viewer
         ELSE
-        OUTPUT  "build/elite81.p"       ; M2 flight
+        IFDEF BUILD_TEST
+        OUTPUT  "build/test.p"          ; the game + test card, demo, viewers: what the tests load
+        ELSE
+        OUTPUT  "build/elite81.p"       ; the game alone (sizes and free RAM are measured on this)
         ENDIF
         ENDIF
+        ENDIF
+        ENDIF
+; test.asm (card, viewers, KEYSCAN) and demo.asm (M1) are left out of the
+; game build (architect, 11 Nov): they cost ~1.2K below $8000.
+        IFDEF BUILD_CARD
+        DEFINE WITH_TEST
+        ENDIF
+        IFDEF BUILD_GAL
+        DEFINE WITH_TEST
+        ENDIF
+        IFDEF BUILD_TEST
+        DEFINE WITH_TEST
+        DEFINE WITH_DEMO
+        ENDIF
+        IFDEF BUILD_DEMO
+        DEFINE WITH_DEMO
         ENDIF
 
 ;---- system variables from $4009 (saved in the .P) --------------------------
@@ -96,8 +115,13 @@ MAIN_END:
         INCLUDE "dash.asm"
         INCLUDE "combat.asm"
         INCLUDE "galaxy.asm"
-        INCLUDE "test.asm"      ; test card - replaced by the game later
-        INCLUDE "demo.asm"      ; M1 demo - replaced by the game later
+        INCLUDE "market.asm"
+        IFDEF WITH_TEST
+        INCLUDE "test.asm"      ; test card and viewers (not in the game build)
+        ENDIF
+        IFDEF WITH_DEMO
+        INCLUDE "demo.asm"      ; M1 demo (not in the game build)
+        ENDIF
         INCLUDE "blueprints.asm"
         INCLUDE "text.asm"      ; F9 tokens (tools/mktext.py)
 

@@ -75,6 +75,10 @@ CLIST    equ $BE00                      ; F9b chart: visible systems, 7 bytes
 TOKIX    equ $BF00                      ; F9b: token addresses (2 x NTOK;
                                         ; built by GINIT; provisional)
 
+; ---- market and cargo (F10) ------------------------------------------------
+MKTWS    equ $B840                      ; fluctuation, cash, cargo, market,
+                                        ; cursor, keys (63 bytes; provisional)
+
 ; ---- dashboard (F6) ----------------------------------------------------------
 DASHWS   equ $AC00                      ; inputs, per-buffer last-drawn state
 

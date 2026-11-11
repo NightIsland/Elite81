@@ -7,7 +7,7 @@ There is no ULA: no display NMI, so call routines, not INIT/DISPON.
 
 Usage:
   run.py LABEL [--png out.png] [--rom zx81.rom] [--keys ROWMASK=BITS ...]
-         [--p build/elite81.p] [--sym build/elite81.sym]
+         [--p build/test.p] [--sym build/test.sym]
   --dump KEYS:8  hex-dump memory after the run
   --keys FE=01   presses SHIFT (half-row $FE, bit 0), may be repeated
 Prints the T-states taken and the registers on return.
@@ -18,8 +18,8 @@ import z80
 
 ap = argparse.ArgumentParser()
 ap.add_argument('label')
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('--rom')
 ap.add_argument('--png')
 ap.add_argument('--keys', action='append', default=[])

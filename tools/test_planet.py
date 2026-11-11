@@ -14,15 +14,15 @@ only the second drawing (the box covers everything drawn).  Station hand-off
 between its record and a ship slot (entry, cache invalidated, exit with sign
 bytes, re-entry), PLSAFE, and a long STEPF run with spawning and turning
 (writes outside the allowed areas, axes stay unit).  T-states; PNGs.
-Usage: test_planet.py [--p build/elite81.p] [--sym build/elite81.sym]
+Usage: test_planet.py [--p build/test.p] [--sym build/test.sym]
                       [--png build/planet.png] [--frames 10000]"""
 import argparse, math, random, re, sys
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('--png')
 ap.add_argument('--frames', type=int, default=10000)
 a = ap.parse_args()

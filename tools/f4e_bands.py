@@ -6,14 +6,14 @@ each band (x, y within the view, random orientation); each pose is drawn
 twice in a row: 'cold' = face cache cleared before the call (every face
 tested), 'warm' = the same pose again (face cache hits, tier settled).  The
 tier byte (S_TIER, if built) is primed by a call at the same pose first.
-Usage: f4e_bands.py [--p build/elite81.p] [--sym build/elite81.sym] [-n 40]"""
+Usage: f4e_bands.py [--p build/test.p] [--sym build/test.sym] [-n 40]"""
 import argparse, math, random, re
 import _vendorpath  # noqa: F401
 import z80
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('-n', type=int, default=40)
 a = ap.parse_args()
 S = {}

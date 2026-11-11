@@ -10,7 +10,7 @@ DATA screens and CHARTs pixel-exact against a model (stand-in font with
 unique glyphs, so the data screen is also read back as text and compared
 with Elite's own wording); both buffers; no writes outside GALWS, the view
 of DRAWBUF, SMC/work bytes and the stack; T-states; a PNG.
-Usage: test_galaxy.py [--p build/elite81.p] [--sym build/elite81.sym]
+Usage: test_galaxy.py [--p build/test.p] [--sym build/test.sym]
                       [--png build/galaxy.png] [--rom zx81.rom] [-n 48]"""
 import argparse, math, os, random, re, sys
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
@@ -19,8 +19,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mktext
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--p', default='build/elite81.p')
-ap.add_argument('--sym', default='build/elite81.sym')
+ap.add_argument('--p', default='build/test.p')
+ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('--png')
 ap.add_argument('--scom', help="scom32.asm: also check the glyphs against exp/x3/fonts.py's")
 ap.add_argument('-n', type=int, default=48, help='data screens and charts to check')
