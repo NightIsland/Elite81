@@ -260,19 +260,18 @@ def chart_model(cur):
     px = blank()
     screen(px, 'SHORT RANGE CHART')
     span_ = [[32, 0] for _ in range(14)]
-    span_[1] = [0, 31]
     c = G[cur]
     for g in G:
         dx, dy = g['x'] - c['x'], g['y'] - c['y']
-        if not (-32 <= dx <= 31 and -24 <= dy <= 19):
+        if not (-32 <= dx <= 31 and -20 <= dy <= 19):
             continue
         x, y = 128 + 4 * dx, S['CHCY'] + 2 * dy
         span(px, x, x + 1, y)
         span(px, x, x + 1, y + 1)
-        col = (x >> 3) + 1
-        if col >= 25:
-            col -= 9
-        end = col - 1 + 2 * len(g['pairs'])
+        e, w = x >> 3, 2 * len(g['pairs'])
+        col, end = e + 1, e + w
+        if end >= 32:
+            col, end = e - w, e - 1
         for row in (y >> 3, (y >> 3) + 1, (y >> 3) - 1):
             f, l = span_[row]
             if end < f or l < col:

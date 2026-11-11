@@ -161,8 +161,6 @@ CHART:  ld a,TK_SRC
         ld (hl),0
         inc hl
         djnz .z
-        ld hl,31*256+0          ; row 1 (title rule) full
-        ld (CMAP+2),hl
         call GFIRST
         xor a
 .sys:   push af
@@ -174,15 +172,15 @@ CHART:  ld a,TK_SRC
         rra                     ; dx/2, the borrow as its sign
         add a,16
         cp 32
-        jr nc,.nx               ; dx in -32..31
+        jp nc,.nx               ; dx in -32..31
         inc hl
         ld a,(SYSY)
         sub (hl)
         ld e,a
         rra
-        add a,12
-        cp 22
-        jr nc,.nx               ; dy in -24..19
+        add a,10
+        cp 20
+        jr nc,.nx               ; dy in -20..19 (rows 3..12: above >= 2)
         ld a,d                  ; x = CENX + 4 dx, y = CHCY + 2 dy
         add a,a
         add a,a
@@ -203,27 +201,34 @@ CHART:  ld a,TK_SRC
         inc d
         call HSPAN
         pop bc
-        ld a,b                  ; name from column x/8 + 1, or left of the
-        rrca                    ; star if it would pass column 31
+        ld a,b                  ; E = the star's column
+        rrca
         rrca
         rrca
         and 31
-        inc a
-        cp 25
-        jr c,.c
-        sub 9
-.c:     ld b,a
-        ld d,b                  ; D = last column: 2 per pair (an "A?"
-        dec d                   ; pair is 1: estimate never short)
-        ld hl,SNAME
+        ld e,a
+        ld d,0                  ; D = width: 2 per pair (an "A?" pair is
+        ld hl,SNAME             ; 1: the estimate is never short)
 .l:     ld a,(hl)
         cp TEND
-        jr z,.e
+        jr z,.w
         inc d
         inc d
         inc hl
         jr .l
-.e:     ld a,c                  ; row y/8 (2..12), else below, else above,
+.w:     ld a,e                  ; columns E+1..E+D, or if that passes
+        add a,d                 ; column 31, E-D..E-1 (ending by the star)
+        ld b,e
+        inc b
+        cp 32
+        jr c,.k
+        ld a,e
+        sub d
+        ld b,a
+        ld a,e
+        dec a
+.k:     ld d,a                  ; B..D
+.e:     ld a,c                  ; row y/8 (3..12), else below, else above,
         rrca                    ; wherever columns B..D are still free
         rrca
         rrca
