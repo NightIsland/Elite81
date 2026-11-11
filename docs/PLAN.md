@@ -53,7 +53,8 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F4f | Ship cache as points + edge pairs (for F8b's turning transform) | F8b | +150 (F4 total 3,360) | **layout A chosen** (11 Nov): one page per slot; building | | F8b thread (knows `.xc`); approved 11 Nov |
 | F9 | Galaxy generation & token text | F2 | 770 (raised 11 Nov; F9 reported 710, but GALAXY measures 768 on its own branch too) | done (11 Nov), accepted and merged; team check pending (`build/f9_galaxy.p`) | 770 (+502 static text, `TEXT` budget 1,200) | all suites pass, both builds; galaxy 1 = Elite (Tibedied, Qube, Leleer … Lave 7th; Lave's data screen word for word); all 256 systems bit-exact against an independent model; DATA ≈ 0.44M T (≈ 19 frames), CHART ≈ 0.53M T (≈ 23 frames); **request F9 = 720**, or cuts in Results; 11 Nov: names placed beside their star (left of it when they would pass column 31, ending at the star), chart window dy −20…19 |
 | F9b | Fonts: 4×5 for charts, MSX 6×8 for text screens | F9, X3 | +60 (F9 total 830) + `FONT` static 600 | not started | | F9 thread; user's decision (X3) |
-| F10 | Market & cargo | F9 | 400 | built (11 Nov) on branch **`f10`**, **over budget**: waiting for the architect; team check pending (`build/f10_market.p`) | 614 (68 of it the QQ23 table; +163 static text) | all suites pass, both builds; every system's market bit-exact against Elite's formula at 4 fluctuation bytes (Lave by hand too); trading rules and the whole screen checked after every key; whole screen ≈ 1.31M T (≈ 1.1 s), one trade ≈ 124K T (≈ 5 frames); **request F10 = 620**, or cuts in Results; `MKTWS` $B840–$B87E taken provisionally |
+| F10 | Market & cargo | F9 | 620 (raised 11 Nov; the 68-byte QQ23 table stays in the module) | built (11 Nov), **accepted**; merge when the user confirms the thread is finished; team check pending (`build/f10_market.p`); 42-column re-layout = F10b after F9b | 614 (68 of it the QQ23 table; +163 static text) | all suites pass, both builds; every system's market bit-exact against Elite's formula at 4 fluctuation bytes (Lave by hand too); trading rules and the whole screen checked after every key; whole screen ≈ 1.31M T (≈ 1.1 s), one trade ≈ 124K T (≈ 5 frames); **request F10 = 620**, or cuts in Results; `MKTWS` $B840–$B87E taken provisionally |
+| F10b | Market screen re-laid out for 42-column MSX text | F9b, F10 | +20 | not started | | after F9b lands |
 | F11 | Hyperspace & fuel | F8, F9 | 250 | not started | | |
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
@@ -739,14 +740,21 @@ The outline keeps the fixed costs (prologue ≈ 3.5K, matrix and W ≈ 7K, faces
 - **Budget:** F9 total 830 (+60 code net of the simpler name placement); new static budget `FONT` 600 in `sizes.py`. Space check (architect, 11 Nov): 1,980 free below $8000 + test card 821 + demo 362 removable at the end = 3,163, against F4f, F9b, F10–F13 and their text ≈ 2,460, leaving ≈ 700 for phase 2.
 - Accept: glyph tables pixel-exact against `exp/x3/fonts.py`'s, both fonts in both buffers and both INVERT builds; chart and data screens re-checked against the model with the real glyphs; emulator team check (readability, crowded charts such as Zaatxe's).
 - **For F10–F12:** text screens are 42 columns of MSX 6×8; charts and anything crowded use the 4×5 font.
+- **Interface for F10 (11 Nov):** keep "column = low byte of `TXCUR`" (F10's `MROW`/`MHEAD`/`MNUM` set columns that way), with columns now 0–41 in MSX text; `TXAT` keeps working.
+- **Speed (from F10):** a market row spends about half its time in the printer's `CPIR` token search (item tokens are 52+ deep): build a **token address table at start** in upper RAM (memory for speed, ≤ 256 bytes; ask for the address) so `TPRINT` indexes instead of scanning — it speeds every text screen (market ≈ 1.1 s whole screen today).
 
 ### F10 — Market & cargo
 - Price/availability formula, buy/sell screen, credits, 20 t hold. Accept: Lave prices match Elite at the same fluctuation byte.
 
+### F10b — Market for 42 columns (11 Nov)
+- After F9b: spread the market screen over 42 MSX columns (F10 laid it out for 32: name / unit / price / for sale / held), keeping its redraw-one-row rule. Accept: `test_market.py`'s whole-screen model updated, pixel-exact; emulator team check.
+
 ### F11 — Hyperspace & fuel
+- **From F10 (11 Nov):** on arrival set `MFLUCT` (Elite: random), call `SETCUR`, then `MKMKT`.
 - Target selection on the chart, range check, fuel, jump effect, arrival.
 
 ### F12 — Docking, launch, docked menu
+- **From F10 (11 Nov):** `MINIT` at a new game; `MARKET` from the docked menu (it uses all 144 lines, so redraw the dashboard after it); `MKEY` is there for the menu (repeat after 20 frames, then every 4th); `KEYFR` keeps latching `FIREL` while M is held, so a screen opened by M must clear `FIREL` **after** it returns.
 - **Note from F7 (7 Nov):** `DRAWSHIP` does not draw the station within 2r = 176 units; docking must handle that range (approach checks before it, then the docking sequence).
 - Approach checks, docked loop with menu (market, chart, data, launch), launch tunnel. Accept: M4 loop end to end (team check).
 

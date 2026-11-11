@@ -127,7 +127,8 @@ $B300-$B4FF  pool once F4f lands (face caches move into F4f's slot pages)
 $B500-$B6FF  F7b: sun span heap (2 buffers x 112 rows x 2 bytes)
 $B700-$B7FF  F8: combat state (explosions, lasers, tactics)
 $B800-$B83F  F9: GALWS (galaxy seeds, system record, current system, text cursor, chart row map)
-$B840-$B8FF  pool (192)
+$B840-$B87F  F10: MKTWS (MFLUCT, CASH, CARGO contiguous for F13; market, cursor, key state)
+$B880-$B8FF  pool (128)
 $B900-$BDFF  F4f: one page per slot: ship cache (points + edge pairs, <= 155) at +0, face cache at +155
 $BE00-$BFFF  speed tables and workspaces (512): allocated by the architect on request (§6b); also $AA00-$ABFF and $B300-$B4FF once F4f lands
 ```
