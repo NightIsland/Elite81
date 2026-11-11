@@ -232,6 +232,7 @@ SCEN = {
     'dogturnnf': dict(planet=False, n=2, keys=('P',), speed=10, z=(400, 1500), role=1, spread=12),
     'att3turnnf': dict(planet=False, n=3, keys=('P',), speed=10, z=(400, 1500), role=1, spread=12),
     'far':      dict(planet=False, n=3, keys=(), speed=10, z=(2000, 5000), role=0),
+    'farturnnf': dict(planet=False, n=3, keys=('P',), speed=10, z=(2000, 5000), role=0),
     'midnf':    dict(planet=False, n=3, keys=(), speed=10, z=(600, 1500), role=0),   # F4e: traders at full tier, straight
 }
 ORDER = [k for k in SCEN if not k.endswith('nf')]

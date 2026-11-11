@@ -533,10 +533,14 @@ print(f"dust: radial step within {100 * err:.1f}% of exact perspective (first or
 check('dust perspective', err < 0.35, err)
 
 # ---- re-projection schedule ------------------------------------------------------
+XC = S['STEPF.xc']
+XCS = S['STEPF'] + mem(S['STEPF'], XC).index(bytes([0xC4, XC & 255, XC >> 8]))
+def xcall(on): m.set_memory_block(XCS, bytes([0xC4, XC & 255, XC >> 8]) if on else b'\x00\x00\x00')
 def schedule(turn):
     reset(); spawning(False); drawing(True)
     for i, z in enumerate((300, 1000, 3000, 6000)):
         put_ship(i, [0, 0, z], rand_axes(rnd))
+    xcall(not turn)                     # F8b's held-picture turn off: count re-projections
     press(*(('P',) if turn else ()))
     for _ in range(3 + 24 * turn):      # F8b: up to the top roll rate first
         step(1)
@@ -549,11 +553,107 @@ def schedule(turn):
         cnt = [c + (mem(C0 + i * CSZ, C0 + i * CSZ + 4) != b'\xAA' * 4) for i, c in enumerate(cnt)]
     return cnt
 c0, c1 = schedule(False), schedule(True)
+xcall(True)
 print(f"re-projections in 16 updates, z 300/1000/3000/6000: straight {c0}, rolling {c1}")
 # F4e: Cobra tiers at these z: full, full, outline (rho 4.9), small blob (2.4);
 # tiers >= TRENEW are re-projected every update
 ev = [1 if t >= S['TRENEW'] else e for t, e in zip((0, 0, 1, 3), (1, 2, 4, 4))]
-check('schedule', c0 == [16 // e for e in ev] and c1 == [16 // min(e, 2) for e in ev], (c0, c1))
+# F8b: far ships stay at every 4th while turning (STEPF.xc turns their held picture)
+check('schedule', c0 == [16 // e for e in ev] and c1 == c0, (c0, c1))
+
+# ---- F8b item 2: held pictures turn with us (STEPF.xc) ---------------------------------
+def rnd8(p): return (p + 128) >> 8
+def xc_model(c, nt, sr, sp):
+    """STEPF.xc on cache bytes c; None = marked full (re-project)"""
+    nl = c[4]
+    if nl in (0, 0xFF):
+        return c
+    out, box = bytearray(c), [255, 0, 255, 0]
+    for i in range(2 * nl):
+        x, y = c[5 + 2 * i], c[6 + 2 * i]
+        if x in (0, 255) or y == 0 or y >= VH - 1:
+            return None
+        X, Y = s8(x - 128), CENY - y
+        X += rnd8(2 * nt * Y)
+        if not -128 <= X <= 127:
+            return None
+        Y = s8(Y + rnd8(2 * sr * (X >> 1)) - sp)
+        y = (CENY - Y) & 255
+        if y >= VH:
+            return None
+        x = (X + 128) & 255
+        out[5 + 2 * i], out[6 + 2 * i] = x, y
+        box = [min(box[0], x), max(box[1], x), min(box[2], y), max(box[3], y)]
+    out[0:4] = bytes(box)
+    return out
+rx = random.Random(81)
+CT = C0 + 4 * CSZ                                       # slot 4's cache as a scratch
+bad = 0
+for it in range(400):
+    nl = rx.choice((0, 0xFF, 1, 3, 8, 12, 24, rx.randint(1, 24)))
+    c = bytearray(rx.randrange(256) for _ in range(5)) + bytearray(4 * 24)
+    c[4] = nl
+    edge = rx.random() < 0.2
+    for i in range(48):
+        c[5 + 2 * i] = rx.choice((0, 255)) if edge and rx.random() < 0.1 else rx.randrange(1, 255) if rx.random() < 0.3 else rx.randrange(90, 166)
+        c[6 + 2 * i] = rx.randrange(1, VH - 1) if not (edge and rx.random() < 0.1) else rx.choice((0, VH - 1))
+    t, tp = rx.randint(-16, 16), rx.randint(-16, 16)
+    m.memory[S['UAX'] + 2], m.memory[S['UAX'] + 3] = (-t) & 255, (2 * t) & 255
+    m.memory[S['UAX'] + 6], m.memory[S['UAX'] + 7] = (-tp) & 255, (2 * tp) & 255
+    m.set_memory_block(CT, bytes(c))
+    call(XC, hl=CT)
+    got = mem(CT, CT + CSZ)
+    want = xc_model(c, -t, 2 * t, 2 * tp)
+    ok = (got[4] == 0xFF) if want is None else got == bytes(want)
+    bad += not ok
+    if not ok and bad < 3:
+        print('STEPF.xc mismatch', it, nl, t, tp, got[:12].hex(), want[:12].hex() if want else None)
+check('STEPF.xc model (400 caches: shears, shift, edges, box)', bad == 0, bad)
+
+def endpoints(base):
+    n = m.memory[base + 4]
+    return [(m.memory[base + 5 + 2 * i], m.memory[base + 6 + 2 * i]) for i in range(2 * n)] if n <= S['CMAXL'] else None
+def held_error(z, keyset, xform, ups=24):
+    """max distance (px) of a held picture's points from a re-projection of the same pose, over
+    the held updates of a turn; and the number of held updates measured"""
+    reset(); spawning(False); drawing(True)
+    r2 = random.Random(z)
+    put_ship(0, [z // 5, z // 12, z], rand_axes(r2))
+    m.memory[S['USPEED']] = 0
+    xcall(xform)
+    press(*keyset)
+    for _ in range(6): step(5)                         # up to full rate
+    worst, n = 0.0, 0
+    for _ in range(ups):
+        step(5)
+        own = endpoints(C0)
+        wr16(S['DSCACHE'], CT)
+        call('DRAWSHIP', hl=slot(0), de=S['BOXES'] + 16)  # slot 4's box: scratch
+        ref = endpoints(CT)
+        if own is None or ref is None or not own or not ref or own == ref:
+            continue                                    # re-projected this update
+        n += 1
+        worst = max(worst, max(min(math.hypot(x - u, y - v) for u, v in ref) for x, y in own))
+    xcall(True)
+    return worst, n
+print("held pictures while turning: worst point vs re-projection (px), with / without F8b's turn (held updates)")
+rows = []
+for z in (700, 1200, 2500, 4000):
+    for ks in (('P',), ('A',), ('P', 'A')):
+        w1, n1 = held_error(z, ks, True)
+        w0, n0 = held_error(z, ks, False)
+        rows.append((z, ks, w1, w0, n1))
+        print(f"  z {z:5}  {'+'.join(ks):4}: {w1:5.2f} / {w0:6.2f}   ({n1} held)")
+check('held pictures follow the turn', all(n > 0 and w1 <= 2.5 and w1 < w0 for _, _, w1, w0, n in rows),
+      [(z, ks, round(w1, 2), round(w0, 2), n) for z, ks, w1, w0, n in rows])
+t_xc = []
+for nl in (8, 16, 24):
+    c = bytearray([0] * 5 + [rx.randrange(60, 196) if i % 2 == 0 else rx.randrange(10, 100) for i in range(96)])
+    c[4] = nl
+    m.memory[S['UAX'] + 2], m.memory[S['UAX'] + 3], m.memory[S['UAX'] + 6], m.memory[S['UAX'] + 7] = 0xFB, 10, 0xFF, 2
+    m.set_memory_block(CT, bytes(c))
+    t_xc.append(call(XC, hl=CT))
+print(f"STEPF.xc T (roll and pitch): 8 lines {t_xc[0]}, 16 lines {t_xc[1]}, 24 lines {t_xc[2]}")
 
 # ---- timings -------------------------------------------------------------------------
 def timing(nships, turn, fr=4, dz=20):

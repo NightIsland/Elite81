@@ -76,6 +76,12 @@ YMSK    equ 63                  ; band within +-YLIM (RNDV masks): all of
 YMSK    equ 31                  ; +-32 lines at 64 <= VIEWH < 128
         ENDIF
 DSZ     equ 10                  ; dust: x, y, w words, then old x,y in A, B
+XX      equ PW                  ; F8b: held-picture point (SHIPWS scratch,
+YY      equ PW+1                ; free outside DRAWSHIP)
+XHALF   equ PW+2                ; F8b: H, the centre before the turn
+XX0     equ PW+3
+YY0     equ PW+4
+XCEN    equ PW+5
 
 SLOTS   equ FLYWS
 BOXES   equ SLOTS+NSLOT*SHIPSZ  ; [buffer][slot]: minx, maxx, miny, maxy
@@ -616,13 +622,7 @@ STEPF:  ld a,(UFR)
         inc e
         cp MIDZ>>8
         jr c,.ph
-        ld e,3
-        ld a,(UAX+2)            ; far: every 2nd update while turning
-        ld hl,UAX+6
-        or (hl)
-        jr z,.ph
-        dec e
-        dec e
+        ld e,3                  ; far: every 4th, turning too (F8b: .xc)
 .ph:    ld a,(UCNT)
         ld hl,UIDX
         add a,(hl)
@@ -635,6 +635,13 @@ STEPF:  ld a,(UFR)
         push hl
         ld h,b
         ld l,c
+        ld a,(UAX+2)            ; F8b: held, and we turned this update: turn
+        ld c,a                  ; the cached picture with us first (.xc)
+        ld a,(UAX+6)
+        or c
+        push de
+        call nz,.xc
+        pop de
         call DRAWCACHE
         pop hl
         pop de
@@ -712,6 +719,134 @@ STEPF:  ld a,(UFR)
         ld l,a
         pop bc
         djnz .dp
+        ret
+
+;---- STEPF.xc (F8b): turn the held picture in the cache at HL with us, in
+; place, about the view centre, on X = x - CENX, Y = CENY - y: roll by two
+; shears, X -= s Y, then Y += s X (as 2s (X >> 1), within the 8-bit
+; quarter squares), each rounded (as the dust: a rotation to first order,
+; s = 2t = the angle in 1/256 rad); pitch
+; as a shift, Y -= s (angle 2t/256 at 256 px per radian).  The cache box
+; becomes the new points' box.  A clipped line (an end on the view's edge)
+; or a point leaving the view: the cache is marked full, so DRAWCACHE
+; returns carry and STEPF re-projects.  Keeps HL; uses the alternate set
+.xq:    ld c,a                  ; A = round(A B / 256) (|A| + |B| <= 128)
+        add a,b
+        ld e,a
+        ld a,c
+        sub b
+        ld l,a
+        SQDIFF
+        ld a,l
+        rla
+        ld a,h
+        adc a,0
+        ret
+.xg:    exx                     ; not done: re-project
+        pop hl
+        push hl
+        ld de,4
+        add hl,de
+        ld (hl),$FF
+.xe:    pop hl
+        ret
+.xc:    push hl
+        ld de,4
+        add hl,de
+        ld a,(hl)               ; NL: 0 nothing drawn, $FF not cached
+        inc a
+        cp 2
+        jr c,.xe
+        dec a
+        add a,a
+        add a,a
+        inc a
+        add a,l
+        ld (.xn+1),a            ; SMC: low byte of the lines' end
+        ld a,(UAX+7)
+        ld (.x3+1),a            ; SMC: s (pitch)
+        ld de,$00FF
+        ld (SBOX+2),de          ; miny, maxy
+        inc hl
+        push hl
+        exx
+        pop hl                  ; HL' -> point
+        ld bc,$00FF             ; C' = min x, B' = max x
+        exx
+.xp:    exx
+        ld a,(hl)               ; X = x - CENX
+        inc a
+        cp 2
+        jr c,.xg                ; on the edge: a clipped line
+        add a,$7F
+        ld d,a
+        inc hl
+        ld a,(hl)               ; Y = CENY - y
+        dec a
+        cp VIEWH-2
+        jr nc,.xg
+        cpl
+        add a,CENY
+        ld e,a
+        exx
+        ld b,a
+        ld a,(UAX+2)            ; -2t Y
+        add a,a
+        call .xq
+        exx
+        add a,d                 ; X += -t Y
+        jp pe,.xg
+        ld d,a
+        sra a
+        exx
+        ld b,a
+        ld a,(UAX+3)            ; 2s (X >> 1)
+        add a,a
+        call .xq
+        exx
+        add a,e                 ; Y += s X
+.x3:    sub 0                   ; SMC s: Y -= s (pitch)
+        cpl
+        add a,CENY+1            ; y = CENY - Y
+        cp VIEWH
+        jp nc,.xg
+        ld (hl),a
+        ld e,a
+        ld a,(SBOX+2)
+        cp e
+        jr c,$+6
+        ld a,e
+        ld (SBOX+2),a
+        ld a,(SBOX+3)
+        cp e
+        jr nc,$+6
+        ld a,e
+        ld (SBOX+3),a
+        dec hl
+        ld a,d
+        xor $80                 ; x
+        ld (hl),a
+        cp c
+        jr nc,$+3
+        ld c,a
+        cp b
+        jr c,$+3
+        ld b,a
+        inc hl
+        inc hl
+        ld a,l
+.xn:    cp 0                    ; SMC end
+        exx
+        jp nz,.xp
+        exx
+        ld (SBOX),bc            ; min x, max x
+        exx
+        pop de                  ; cache box = the new points' box
+        push de
+        ld hl,SBOX
+        ld bc,4
+        ldir
+        pop hl
         ret
 
 ;---- KEYFR (F8b): per-frame input.  VSHOOK calls it every TV frame (top
