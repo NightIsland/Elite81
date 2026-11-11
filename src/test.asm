@@ -380,11 +380,12 @@ GVIEW:  di
         ld a,(hl)
         or a
         jr z,.k0
-        ld (hl),0
         ld a,(CURSYS)
         call SETCUR
         call MKMKT
         call MARKET
+        xor a                   ; M stays latched while held as the market
+        ld (FIREL),a            ; opens: clear it after, not before
         jr .h
 .k0:    ld a,(KR)               ; roll rate: P +, O -
         or a
