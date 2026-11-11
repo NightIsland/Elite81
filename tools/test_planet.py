@@ -19,6 +19,7 @@ Usage: test_planet.py [--p build/test.p] [--sym build/test.sym]
 import argparse, math, random, re, sys
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
+import z81                      # T1: shared loader (.P + test extension)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--p', default='build/test.p')
@@ -27,11 +28,7 @@ ap.add_argument('--png')
 ap.add_argument('--frames', type=int, default=10000)
 a = ap.parse_args()
 
-S = {}
-for line in open(a.sym):
-    mm = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
-    if mm:
-        S[mm.group(1)] = int(mm.group(2), 16)
+S = z81.symbols(a.sym)
 s8 = lambda x: (x & 255) - 256 if x & 0x80 else x & 255
 s16 = lambda x: (x & 0xFFFF) - 65536 if x & 0x8000 else x & 0xFFFF
 s24 = lambda x: (x & 0xFFFFFF) - (1 << 24) if x & 0x800000 else x & 0xFFFFFF
@@ -42,7 +39,7 @@ O_SIDE, O_ROOF, O_NOSE, O_TYPE = S['S_SIDE'], S['S_ROOF'], S['S_NOSE'], S['S_TYP
 TCOR = S['T_CORIOLIS']
 
 m = z80.Z80Machine()
-m.set_memory_block(0x4009, open(a.p, 'rb').read())
+z81.load(m, a.p, S)
 TRAP = 0x3FF0
 m.memory[TRAP] = 0x76
 m.set_breakpoint(TRAP)

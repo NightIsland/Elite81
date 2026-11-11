@@ -17,6 +17,7 @@ Usage: test_market.py [--p build/test.p] [--sym build/test.sym]
 import argparse, os, random, re, sys
 import _vendorpath  # noqa: F401
 import z80
+import z81                      # T1: shared loader (.P + test extension)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mktext, fontdata
 
@@ -28,18 +29,14 @@ ap.add_argument('--rom')
 ap.add_argument('-n', type=int, default=300, help='random keys in the trading test')
 a = ap.parse_args()
 
-S = {}
-for line in open(a.sym):
-    mm = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
-    if mm:
-        S[mm.group(1)] = int(mm.group(2), 16)
+S = z81.symbols(a.sym)
 NL, BG = S['NLINES'], S['BG']
 SCR = (S['SCREEN'], S['SCREEN_B'])
 WS, GWS = S['MKTWS'], S['GALWS']
 CASH, CARGO, MKT, MCUR, MFL = S['CASH'], S['CARGO'], S['MKT'], S['MCUR'], S['MFLUCT']
 
 m = z80.Z80Machine()
-m.set_memory_block(0x4009, open(a.p, 'rb').read())
+z81.load(m, a.p, S)
 rnd = random.Random(10)
 while True:
     FONT = bytes(8) + bytes(rnd.randrange(256) for _ in range(504))

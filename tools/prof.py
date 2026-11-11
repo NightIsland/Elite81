@@ -22,6 +22,7 @@ Usage: prof.py [scenario ...] [-n N] [--top K] [--sites] [--p .p] [--sym .sym]
 import argparse, bisect, collections, math, random, re, sys
 import _vendorpath  # noqa: F401
 import z80
+import z81                      # T1: shared loader (.P + test extension)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('scen', nargs='*')
@@ -40,11 +41,7 @@ ap.add_argument('--sym', default='build/test.sym')
 a = ap.parse_args()
 FREE = 22909                                    # T per frame left by WRX (F1)
 
-S = {}
-for line in open(a.sym):
-    mm = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
-    if mm:
-        S[mm.group(1)] = int(mm.group(2), 16)
+S = z81.symbols(a.sym)
 labs = sorted((v, k) for k, v in S.items() if 0x4082 <= v < 0x8000 and not k.endswith(('_START', '_END')))
 addrs = [v for v, k in labs]
 def lab(pc):
@@ -53,7 +50,7 @@ def lab(pc):
 def top(name): return name.split('.')[0]
 
 m = z80.Z80Machine()
-m.set_memory_block(0x4009, open(a.p, 'rb').read())
+z81.load(m, a.p, S)
 TRAP = 0x3FF0
 m.memory[TRAP] = 0x76
 keys = {}

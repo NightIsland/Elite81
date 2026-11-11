@@ -23,7 +23,8 @@
         OUTPUT  "build/galaxy.p"        ; tools/build.sh: F9 galaxy viewer
         ELSE
         IFDEF BUILD_TEST
-        OUTPUT  "build/test.p"          ; the game + test card, demo, viewers: what the tests load
+        OUTPUT  "build/test.p"          ; what the tests load: the game, as elite81.p, plus
+                                        ; test.asm and demo.asm at $C000 in build/test_ext.bin (T1)
         ELSE
         OUTPUT  "build/elite81.p"       ; the game alone (sizes and free RAM are measured on this)
         ENDIF
@@ -31,16 +32,16 @@
         ENDIF
         ENDIF
 ; test.asm (card, viewers, KEYSCAN) and demo.asm (M1) are left out of the
-; game build (architect, 11 Nov): they cost ~1.2K below $8000.
+; game build (architect, 11 Nov): they cost ~1.2K below $8000.  In the test
+; build (T1) they are assembled at TEST_EXT = $C000 into build/test_ext.bin,
+; which tools/z81.py loads beside test.p: test-only code then takes no room
+; from the game, and test.p's game bytes are elite81.p's.  (Harness only: a
+; ZX81 has no RAM there, and code above $8000 couldn't run anyway.)
         IFDEF BUILD_CARD
         DEFINE WITH_TEST
         ENDIF
         IFDEF BUILD_GAL
         DEFINE WITH_TEST
-        ENDIF
-        IFDEF BUILD_TEST
-        DEFINE WITH_TEST
-        DEFINE WITH_DEMO
         ENDIF
         IFDEF BUILD_DEMO
         DEFINE WITH_DEMO
@@ -148,3 +149,14 @@ FREE_HI  equ STACKTOP-STACKSIZE ; $7F80
         ASSERT SCREEN_B+NLINES*32 <= SQLO
         ASSERT SQHI+$100 <= RECIP && RECIP+$100 <= SHIPWS && SHIPWS+$100 <= $C000
         ASSERT SHIPWS+$100 <= FLYWS && FLYWS+$100 <= DUSTWS && DUSTWS+$100 <= $C000
+
+;---- test build (T1): test card, viewers' code and the M1 demo at $C000 ------
+        IFDEF BUILD_TEST
+        OUTEND
+        OUTPUT  "build/test_ext.bin"
+        org $C000
+TEST_EXT:
+        INCLUDE "test.asm"
+        INCLUDE "demo.asm"
+        OUTEND
+        ENDIF

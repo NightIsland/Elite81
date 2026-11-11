@@ -15,6 +15,7 @@ Prints the T-states taken and the registers on return.
 import argparse, re, sys
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
+import z81                      # T1: shared loader (.P + test extension)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('label')
@@ -27,16 +28,12 @@ ap.add_argument('--dump', action='append', default=[], help='LABEL:N  hex-dump N
 ap.add_argument('--limit', type=int, default=50_000_000)
 a = ap.parse_args()
 
-sym = {}
-for line in open(a.sym):
-    m = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
-    if m:
-        sym[m.group(1)] = int(m.group(2), 16)
+sym = z81.symbols(a.sym)
 
 m = z80.Z80Machine()
 if a.rom:
     m.set_memory_block(0, open(a.rom, 'rb').read()[:8192])
-m.set_memory_block(0x4009, open(a.p, 'rb').read())
+z81.load(m, a.p, sym)
 
 pressed = {}
 for k in a.keys:

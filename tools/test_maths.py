@@ -6,6 +6,7 @@ Usage: test_maths.py [--p build/test.p] [--sym build/test.sym] [-n 20000]"""
 import argparse, math, random, re, sys
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
+import z81                      # T1: shared loader (.P + test extension)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--p', default='build/test.p')
@@ -13,14 +14,10 @@ ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('-n', type=int, default=20000, help='random cases per 16/32-bit test')
 a = ap.parse_args()
 
-sym = {}
-for line in open(a.sym):
-    m = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
-    if m:
-        sym[m.group(1)] = int(m.group(2), 16)
+sym = z81.symbols(a.sym)
 
 m = z80.Z80Machine()
-m.set_memory_block(0x4009, open(a.p, 'rb').read())
+z81.load(m, a.p, sym)
 TRAP = 0x3FF0
 m.memory[TRAP] = 0x76
 m.set_breakpoint(TRAP)
