@@ -58,7 +58,8 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F10 | Market & cargo | F9 | 620 (raised 11 Nov; the 68-byte QQ23 table stays in the module) | done (11 Nov), merged after F9b; `test_market`'s screen checks fail until **F10b** (written for the old 32-column printer); team check pending | 614 (68 of it the QQ23 table; +163 static text) | all suites pass, both builds; every system's market bit-exact against Elite's formula at 4 fluctuation bytes (Lave by hand too); trading rules and the whole screen checked after every key; whole screen ≈ 1.31M T (≈ 1.1 s), one trade ≈ 124K T (≈ 5 frames); **request F10 = 620**, or cuts in Results; `MKTWS` $B840–$B87E taken provisionally |
 | F10b | Market screen re-laid out for 42-column MSX text | F9b, F10 | +20 | done (11 Nov), accepted; team check pending (`build/f10b_market.p`); speed follow-up **F10c** | MARKET 615 (+1 of 640); FONT +7 (`>`) | `test_market` passes, both builds: whole screen pixel-exact (MSX model) after every key; whole screen ≈ 1.06M T (≈ 0.9 s; F9b's token index), one trade ≈ 105K T |
 | F10c | Market drawing speed + 4×5-font comparison build | F10b | +60 | not started | | F10 thread; add your own fix list to the spec |
-| F11 | Hyperspace & fuel | F8, F9 | 250 | built (11 Nov) on branch **`f11`** (worktree `.worktrees/f11`): **over budget, request 390**; **emulator check passed** (user, 11 Nov: tunnel looks odd at first because it is EORed over the chart, by design) | HYPER 384 (flight.asm: FLY's two calls retargeted, 0 bytes) | all suites pass, both builds (new `test_hyper.py`); C chart in flight (paused), O/P target, SPACE jump, Q/A back; fuel 7.0 LY; tunnel; arrival with planet ahead, station outside the safe zone; **test build (game + card + demo) has 2 bytes free**: F12 won't fit it |
+| F11 | Hyperspace & fuel | F8, F9 | 390 (raised 11 Nov) | built (11 Nov), **accepted** (budget, `HYPWS`, flow choices); emulator check passed; merge when the user confirms the thread is finished | HYPER 384 (flight.asm: FLY's two calls retargeted, 0 bytes) | all suites pass, both builds (new `test_hyper.py`); C chart in flight (paused), O/P target, SPACE jump, Q/A back; fuel 7.0 LY; tunnel; arrival with planet ahead, station outside the safe zone; **test build (game + card + demo) has 2 bytes free**: F12 won't fit it |
+| T1 | Test code out of the way: test card/demo/viewers at $C000 in a separate test image | F11 | 0 (tools only) | not started | | **before F12** |
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | not started | | **M4** |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
 | F14 | Performance & polish | M4 | headroom | not started | | |
@@ -818,7 +819,13 @@ On `main`. MARKET **615** (+1), FONT 554 (+7: the cursor's `>` glyph, added to `
 - **From F10 (11 Nov):** on arrival set `MFLUCT` (Elite: random), call `SETCUR`, then `MKMKT`.
 - Target selection on the chart, range check, fuel, jump effect, arrival.
 
+### T1 — Test code above $8000 for the tests (11 Nov)
+- **Why:** `build/test.p` (game + test card + demo + viewers), which every suite loads, has 2 bytes free after F11; F12's ≈ 500 bytes won't fit. The harness has no ULA, so test-only code can run anywhere.
+- **Do:** in `BUILD_TEST`, leave `test.asm`/`demo.asm` out of the REM line and assemble them at **ORG $C000** into a second output, `build/test_ext.bin` (sjasmplus `OUTPUT` switch after the `.P` is complete); one shared loader (e.g. `tools/z81.py`: load the `.P` at $4009, plus `test_ext.bin` at its ORG when present, symbols from `build/test.sym`) used by every test tool, replacing their copies. The game's layout in `test.p` is then identical to `elite81.p`. Viewer builds (`card.p`, `demo.p`, `galaxy.p`) stay as they are while they still fit (they are retired once F12's menus exist; drop any that stops fitting).
+- Accept: every suite passes unchanged on the new image; `build/test.p`'s game bytes identical to `elite81.p`'s (`cmp` of the overlapping range); `sizes.py` still measures the game build.
+
 ### F12 — Docking, launch, docked menu
+- **From F11 (11 Nov):** `SYS` is left at the target after the chart: call `SETCUR` before `MARKET`. A chart from the docked menu needs `HUPD`'s chart part split from its C test (a few bytes; no jump when docked). Refuel is F12's (`FUEL` word in `HYPWS`, 0.1 LY). F11 restarts `FLY` on arrival and refills energy/shields (Elite doesn't: phase 2).
 - **From F10 (11 Nov):** `MINIT` at a new game; `MARKET` from the docked menu (it uses all 144 lines, so redraw the dashboard after it); `MKEY` is there for the menu (repeat after 20 frames, then every 4th); `KEYFR` keeps latching `FIREL` while M is held, so a screen opened by M must clear `FIREL` **after** it returns.
 - **Note from F7 (7 Nov):** `DRAWSHIP` does not draw the station within 2r = 176 units; docking must handle that range (approach checks before it, then the docking sequence).
 - Approach checks, docked loop with menu (market, chart, data, launch), launch tunnel. Accept: M4 loop end to end (team check).
@@ -827,6 +834,7 @@ On `main`. MARKET **615** (+1), FONT 554 (+7: the cursor's `>` glyph, added to `
 - Commander block via ZXpand+ file save or tape.
 
 ### F14 — Performance & polish
+- **Phase 2 list (11 Nov):** no energy/shield refill on arrival (Elite); fuel gauge on the dashboard; range circle on the chart; skip `MKSQ`/`MKRECIP` rebuild on arrival (a later entry into FLY, ≈ 0.9 s); a free chart cursor.
 - **From F4e (9 Nov):** combat ships are mostly full tier (dog 56% > 12 px, 79% ≥ 8 px), so combat speed now rests on the full pipeline and lines; outline tier still ≈ 37–49K (a cheaper one: 2D convex hull of projected hull vertices, skipping matrix/W/faces); orientation cache dropped (revisit only if straight-flying traders dominate a profile); one pre-existing back-face edge case at 3.1% edge-on (limit 3%).
 - **Note (7 Nov):** much of this list moves into **P1**; F14 keeps what P1 leaves and the polish.
 - **From F8 (7 Nov), not built:** enemy laser lines (only the shield bar shows hits), missiles/ECM (phase 2), police reaction to shooting the station.
