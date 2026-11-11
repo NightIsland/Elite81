@@ -113,7 +113,7 @@ UEND    equ UVARS+36
 DUST    equ DUSTWS
 UT      equ DUSTWS+$80          ; spawn template (a ship block)
         ASSERT UEND <= FLYWS+256 && (FLYWS & $FF) == 0
-        ASSERT NSLOT*CACHESZ <= $200 && (CACHE0 & $FF) == 0
+        ASSERT CACHESZ == 256 && (CACHE0 & $FF) == 0
         ASSERT NDUST*DSZ <= $80 && (DUSTWS & $FF) == 0 && UT+SHIPSZ <= DUSTWS+256
 
 FLIGHT_START:
@@ -721,15 +721,15 @@ STEPF:  ld a,(UFR)
         djnz .dp
         ret
 
-;---- STEPF.xc (F8b): turn the held picture in the cache at HL with us, in
-; place, about the view centre, on X = x - CENX, Y = CENY - y: roll by two
-; shears, X -= s Y, then Y += s X (as 2s (X >> 1), within the 8-bit
-; quarter squares), each rounded (as the dust: a rotation to first order,
-; s = 2t = the angle in 1/256 rad); pitch
+;---- STEPF.xc (F8b; F4f: points): turn the held picture in the cache at HL
+; with us, in place: its points (each line end once) about the view centre,
+; on X = x - CENX, Y = CENY - y.  Roll by two shears, X -= s Y, then Y += s X
+; (as 2s (X >> 1), within the 8-bit quarter squares), each rounded (as the
+; dust: a rotation to first order; s = 2t = the angle in 1/256 rad); pitch
 ; as a shift, Y -= s (angle 2t/256 at 256 px per radian).  The cache box
-; becomes the new points' box.  A clipped line (an end on the view's edge)
-; or a point leaving the view: the cache is marked full, so DRAWCACHE
-; returns carry and STEPF re-projects.  Keeps HL; uses the alternate set
+; becomes the new points' box.  A point off screen, before (a clipped line)
+; or after: the cache is marked not cached, so DRAWCACHE returns carry and
+; STEPF re-projects.  Keeps HL; uses the alternate set
 .xq:    ld c,a                  ; A = round(A B / 256) (|A| + |B| <= 128)
         add a,b
         ld e,a
@@ -757,36 +757,38 @@ STEPF:  ld a,(UFR)
         inc a
         cp 2
         jr c,.xe
-        dec a
+        inc hl
+        ld a,(hl)               ; NP
         add a,a
         add a,a
-        inc a
-        add a,l
-        ld (.xn+1),a            ; SMC: low byte of the lines' end
+        add a,C_PT
+        ld (.xn+1),a            ; SMC: low byte of the points' end
         ld a,(UAX+7)
         ld (.x3+1),a            ; SMC: s (pitch)
         ld de,$00FF
         ld (SBOX+2),de          ; miny, maxy
-        inc hl
+        ld l,C_PT
         push hl
         exx
-        pop hl                  ; HL' -> point
+        pop hl                  ; HL' -> point (x, y words)
         ld bc,$00FF             ; C' = min x, B' = max x
         exx
 .xp:    exx
         ld a,(hl)               ; X = x - CENX
-        inc a
-        cp 2
-        jr c,.xg                ; on the edge: a clipped line
-        add a,$7F
+        xor $80
         ld d,a
-        inc hl
-        ld a,(hl)               ; Y = CENY - y
-        dec a
-        cp VIEWH-2
+        inc l
+        ld a,(hl)
+        inc l
+        ld e,(hl)
+        inc l
+        or (hl)                 ; off screen (high bytes): re-project
+        jr nz,.xg
+        ld a,e
+        cp VIEWH
         jr nc,.xg
         cpl
-        add a,CENY
+        add a,CENY+1            ; Y = CENY - y
         ld e,a
         exx
         ld b,a
@@ -794,7 +796,7 @@ STEPF:  ld a,(UFR)
         add a,a
         call .xq
         exx
-        add a,d                 ; X += -t Y
+        add a,d                 ; X -= s Y
         jp pe,.xg
         ld d,a
         sra a
@@ -809,7 +811,8 @@ STEPF:  ld a,(UFR)
         cpl
         add a,CENY+1            ; y = CENY - Y
         cp VIEWH
-        jp nc,.xg
+        jr nc,.xg
+        dec l
         ld (hl),a
         ld e,a
         ld a,(SBOX+2)
@@ -822,7 +825,8 @@ STEPF:  ld a,(UFR)
         jr nc,$+6
         ld a,e
         ld (SBOX+3),a
-        dec hl
+        dec l
+        dec l
         ld a,d
         xor $80                 ; x
         ld (hl),a
@@ -832,9 +836,9 @@ STEPF:  ld a,(UFR)
         cp b
         jr c,$+3
         ld b,a
-        inc hl
-        inc hl
         ld a,l
+        add a,4
+        ld l,a
 .xn:    cp 0                    ; SMC end
         exx
         jp nz,.xp

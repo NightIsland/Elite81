@@ -23,8 +23,9 @@
 ; (x,y,z), (-x,y,z) shares one rotation as M.(0,y,z) +- M.(x,0,0)) and
 ; projected by real Z: M = Zc + rz >> (s'+4), offset = 16 q / M by 8.8
 ; logarithms (LOGC), RECIP + PMUL beyond 256 px.  Lines on screen go to LINE,
-; others to CLIP first.  Beyond visdist the ship is a single pixel.  Every
-; line drawn (after clipping) is kept in the slot's cache for DRAWCACHE.
+; others to CLIP first (LINE16).  Beyond visdist the ship is a single pixel.
+; Every line drawn is kept in the slot's cache for DRAWCACHE (F4f: its two
+; projected points and the pair of point numbers).
 ; Accuracy: vertices within 1.74 px (p99 0.93) of the exact 2.14 pose.
 ;
 ; Small-ship tiers (F4e), by projected radius 256 r / z (config.asm TOUT*,
@@ -99,10 +100,10 @@ TV      equ VIS+15              ; F4e: its tier (S_TIER; VIS holds <= 14 faces)
 ; the rest are re-tested.  If none changes side, NEED and the edge list are
 ; reused; otherwise the cache is marked stale and the next
 ; re-projection tests every face and refreshes it.
-FCACHE0 equ $B300               ; provisional (pool, ARCHITECTURE §6b)
-FOFF    equ FCACHE0-CACHE0
+FOFF    equ C_PT+4*NPMAX+1      ; F4f: in the slot's page, after the ship cache
+FCACHE0 equ CACHE0+FOFF
 FCSZ    equ 7+14+32+48
-        ASSERT FCSZ <= CACHESZ && EDL == NEED+32 && FCACHE0+5*CACHESZ <= $B500
+        ASSERT FCSZ+FOFF <= CACHESZ && EDL == NEED+32 && CACHESZ == 256
 
 ; log projection tables (built by MKRECIP; ARCHITECTURE §5): 256 log2(i)
 ; for i = 1..511 as fraction / octave bytes, and floor(256 2^(f/256)) - 256
@@ -111,10 +112,13 @@ LOGLO   equ $AE00
 LOGHI   equ LOGLO+LOGN*256      ; $B000
 ALOG    equ $B200
 
-; Projection cache (CACHESZ bytes, one per slot from CACHE0; config.asm):
-;   +0 box (4), +4 NL lines ($FF = more than CMAXL: not cached),
-;   +5 NL x (x0,y0,x1,y1) bytes: every line drawn, after clipping
-        ASSERT (SHIPWS & $FF) == 0
+; Projection cache (F4f; one page per slot from CACHE0, config.asm):
+;   +0 box (4), +4 NL lines ($FF = not cached: more than CMAXL lines or
+;   NPMAX points, or a small tier), +5 NP points, +C_PR NL pairs of point
+;   numbers, +C_PT NP points: x, y words as projected (before clipping).
+;   DSDRAW puts a vertex in on its first line: its POC byte becomes $80 +
+;   point number, + $40 if off screen (VPROJ leaves POC 0 or $40).
+        ASSERT (SHIPWS & $FF) == 0 && PV == SHIPWS && (CACHE0 & $FF) == 0
         ASSERT VIEWH == 112             ; DRAWSHIP's y frustum test is 7z/32
 
         MACRO LOGM              ; HL = 256 log2 HL (HL > 0).  Clobbers A, BC, DE
@@ -180,8 +184,10 @@ DRAWSHIP:
         add hl,de
         ld a,(hl)
         ld (TV),a
-        ld a,4                  ; cache: no lines yet
+        ld a,4                  ; cache: no lines, no points yet
         call CPTR
+        ld (hl),0
+        inc hl
         ld (hl),0
         ld hl,(DSHIP+1)
         ld de,$00FF
@@ -936,16 +942,35 @@ DSE2:   ld de,0                 ; SMC edges
         ld e,(hl)
         inc hl
         ld d,(hl)
-        ld h,SHIPWS>>8
-        ld a,e
-        add a,POC&255
-        ld l,a
-        ld c,(hl)
+        ld a,e                  ; F4f: both ends into the cache (DSPT)
+        call DSPT
+        push af
         ld a,d
-        add a,POC&255
-        ld l,a
+        call DSPT
+        pop bc                  ; B = first end's POC, A = second's
+        ld c,a
+        ld a,4                  ; the pair (or not cached: more than CMAXL)
+        call CPTR
+        ld a,(hl)
+        cp CMAXL                ; also stops at $FF
+        jr nc,.lf
+        inc (hl)
+        add a,a
+        add a,C_PR
+        call CPTR
+        ld a,b
+        and $3F
+        ld (hl),a
+        inc hl
         ld a,c
-        or (hl)
+        and $3F
+        ld (hl),a
+        jr .dr
+.lf:    ld (hl),$FF
+.dr:    ld a,b
+        or c
+        and $40
+        ld h,SHIPWS>>8
         jr nz,.cl
         ld a,e                  ; both ends on screen
         add a,a
@@ -963,7 +988,7 @@ DSE2:   ld de,0                 ; SMC edges
         inc l
         inc l
         ld e,(hl)
-        call XLINE
+        call LINE
         jr .en
 .cl:    ld a,e
         add a,a
@@ -980,8 +1005,7 @@ DSE2:   ld de,0                 ; SMC edges
         ld de,CX1
         ld c,4
         ldir
-        call CLIP
-        call nc,XLINE
+        call LINE16
 .en:    pop hl
         jr DSDRAW
 DSOUT:  ld hl,(DSHIP+1)         ; F4e: keep the tier; small tiers are not
@@ -1017,10 +1041,10 @@ DSDOT:  ld a,T_DOT               ; centre only
         call BOXPT
         or a
         jr nz,DSNONE
-        ld b,e                  ; a one-pixel line, so the cache holds it
+        ld b,e                  ; a one-pixel line (dots are not cached)
         ld d,e
         ld e,c
-        call XLINE
+        call LINE
         jr DSOUT
 
 ; DSBLOB (F4e): A = tier T_BLOB / T_BLOB+1: a fixed pattern at the
@@ -1203,31 +1227,50 @@ AFP:    ld hl,(RVY)
         pop hl
         ret
 
-; XLINE: draw line B,C-D,E and append it to the cache (or mark the cache
-; full).  Clobbers all
-XLINE:  push bc
-        ld a,4
-        call CPTR
+; DSPT (F4f): A = vertex -> A = its POC byte once it is in the cache: $80 +
+; point number, + $40 if off screen.  On its first use its PV entry is
+; copied in (more than NPMAX points: the cache is marked not cached).
+; Keeps DE.  Clobbers BC, HL
+DSPT:   ld b,a
+        add a,POC&255
+        ld l,a
+        ld h,SHIPWS>>8
         ld a,(hl)
-        cp CMAXL                ; also stops at $FF
-        jr nc,.ov
-        inc (hl)
-        add a,a
-        add a,a
-        add a,5
+        or a
+        ret m                   ; already in
+        push hl
+        ld a,5
         call CPTR
-        pop bc
-        ld (hl),b
-        inc hl
-        ld (hl),c
-        inc hl
-        ld (hl),d
-        inc hl
-        ld (hl),e
-        jp LINE
-.ov:    ld (hl),$FF
-        pop bc
-        jp LINE
+        ld a,(hl)               ; NP
+        cp NPMAX
+        jr nc,.full
+        inc (hl)
+        push af
+        push de
+        add a,a
+        add a,a
+        add a,C_PT
+        call CPTR
+        ex de,hl
+        ld a,b
+        add a,a
+        add a,a
+        ld l,a
+        ld h,SHIPWS>>8
+        ldi
+        ldi
+        ldi
+        ldi
+        pop de
+        pop af
+.mk:    pop hl
+        or (hl)
+        or $80
+        ld (hl),a
+        ret
+.full:  dec hl
+        ld (hl),$FF
+        jr .mk
 
 ; CPTR: HL = (DSCACHE) + A.  Clobbers A
 CPTR:   ld hl,(DSCACHE)
@@ -1238,32 +1281,60 @@ CPTR:   ld hl,(DSCACHE)
         ret
 
 ;---- DRAWCACHE ----------------------------------------------------------------
+; F4f: each pair as DSDRAW drew it: LINE on the points' low bytes when both
+; are on screen, else LINE16 on their words
 DRAWCACHE:
         ld (DSCACHE),hl
         push de
         ld a,4
         call CPTR
-        ld a,(hl)
+        ld a,(hl)               ; NL
         inc a
         jr nz,.ok
         pop de
         scf
         ret
 .ok:    ld b,a                  ; NL+1
-        inc hl
+        ld l,C_PR
         jr .n
 .l:     push bc
+        ld c,(hl)               ; C, B = the pair
+        inc l
         ld b,(hl)
-        inc hl
-        ld c,(hl)
-        inc hl
-        ld d,(hl)
-        inc hl
-        ld e,(hl)
-        inc hl
+        inc l
         push hl
-        call LINE
+        push bc
+        ld a,b
+        call .pt
+        ld d,b                  ; D, E = second point
+        ld e,c
         pop hl
+        push hl
+        push af
+        ld a,l
+        call .pt                ; B, C = first point
+        pop hl
+        or h                    ; both on screen?
+        pop hl                  ; L, H = the pair
+        jr nz,.cl
+        call LINE
+        jr .nx
+.cl:    push hl
+        ld a,l
+        call .pa
+        ld de,CX0               ; CX0, CY0, CX1, CY1 follow each other
+        ldi
+        ldi
+        ldi
+        ldi
+        pop af
+        call .pa
+        ldi
+        ldi
+        ldi
+        ldi
+        call LINE16
+.nx:    pop hl
         pop bc
 .n:     djnz .l
         ld hl,(DSCACHE)         ; box
@@ -1271,6 +1342,26 @@ DRAWCACHE:
         ld bc,4
         ldir
         or a
+        ret
+.pa:    add a,a                 ; HL -> point A
+        add a,a
+        add a,C_PT
+        ld hl,(DSCACHE)
+        ld l,a
+        ret
+.pt:    call .pa                ; B, C = point A's low bytes; A = 0 if on
+        ld b,(hl)               ; screen.  Keeps DE
+        inc l
+        ld a,(hl)
+        inc l
+        ld c,(hl)
+        inc l
+        or (hl)
+        ret nz
+        ld a,c
+        cp VIEWH
+        ccf
+        sbc a,a
         ret
 
 ; FRUST: HL = |HL| - DE - BC (flags S, Z of the result).  Clobbers A
@@ -1368,14 +1459,17 @@ VSUB:   VSUM 0,1
         VSUM 4,1
         ret
 
-; VPROJ: project RV for the vertex whose NEED byte DE points at: its outcode
-; there, its screen x, y in PV.  Clobbers all
+; VPROJ: project RV for the vertex whose NEED byte DE points at: 0 there if
+; on screen, else $40 (F4f); its screen x, y in PV.  Clobbers all
 VPROJ:  push de
 .pc:    call PROJ               ; SMC: PROJ, AFP (outline) or BLOBP (blob)
         ld b,h
         ld c,l
-        call BOXPT              ; A = outcode
+        call BOXPT              ; A = 0 on screen
         pop hl
+        neg                     ; F4f: POC = 0 or $40 (off screen)
+        sbc a,a
+        and $40
         ld (hl),a
         ld a,l
         sub NEED&255
@@ -1718,10 +1812,10 @@ PMUL:   push bc
 
 ;---- MKRECIP: RECIP[2(M-128)] = round(2^22 / (M+1/2)) = (2^23+M) div (2M+1)
 MKRECIP:
-        ld hl,FCACHE0           ; face caches: blueprint 0 = never matches
-        ld de,FCACHE0+1
+        ld hl,CACHE0            ; F4f: ship and face caches all $FF: not
+        ld de,CACHE0+1          ; cached; blueprint $FFFF never matches
         ld bc,5*CACHESZ-1
-        ld (hl),b               ; B = 1: blueprint $0101 never matches
+        ld (hl),$FF
         ldir
         ld hl,CACHE0
         ld (DSCACHE),hl
