@@ -23,6 +23,7 @@ Usage: test_hyper.py [--p build/test.p] [--sym build/test.sym]
 import argparse, math, random, re, sys, os
 import _vendorpath  # noqa: F401
 import z80
+import z81                      # T1: shared loader (.P + test extension)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fontdata
 
@@ -35,11 +36,7 @@ ap.add_argument('-n', type=int, default=12, help='systems whose whole chart is c
 a = ap.parse_args()
 DEBUG = a.debug
 
-S = {}
-for line in open(a.sym):
-    mm = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
-    if mm:
-        S[mm.group(1)] = int(mm.group(2), 16)
+S = z81.symbols(a.sym)
 NL, VH, BG = S['NLINES'], S['VIEWH'], S['BG']
 SSIZE, VSIZE = NL * 32, VH * 32
 SCR = (S['SCREEN'], S['SCREEN_B'])
@@ -48,7 +45,7 @@ FUEL, HCP, HTX, HDST = S['FUEL'], S['HCP'], S['HTX'], S['HDST']
 CENX, CENY, CHCY = S['CENX'], S['CENY'], S['CHCY']
 
 m = z80.Z80Machine()
-m.set_memory_block(0x4009, open(a.p, 'rb').read())
+z81.load(m, a.p, S)
 TRAP = 0x3FF0
 m.memory[TRAP] = 0x76
 for bp in (TRAP, S['FLY'], S['DEAD']):

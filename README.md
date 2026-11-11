@@ -7,9 +7,11 @@ Reference prototype (do not edit): `Resources/TestRenderer`.
     # Linux (x86_64 or aarch64): nothing to install - tools/vendor has a static
     # sjasmplus and the z80 Python package; build.sh and the tests use them.
     tools/setup.sh          # other platforms only (e.g. macOS): builds sjasmplus, pip installs z80
-    tools/build.sh          # -> build/elite81.p (M2 flight), prints module sizes, fails on
-                            #    budget overrun; then build/card.p (F2 test card) and
-                            #    build/demo.p (M1 demo)
+    tools/build.sh          # -> build/elite81.p (the game), prints module sizes, fails on
+                            #    budget overrun; build/test.p + test_ext.bin (what the
+                            #    tests load: the same game, plus the test card and demo
+                            #    at $C000); build/card.p (F2 test card), build/demo.p
+                            #    (M1 demo), build/galaxy.p (F9/F10 viewer)
     tools/mkblue.py         # regenerate src/blueprints.asm (ship blueprints)
     tools/mktext.py         # regenerate src/text.asm (F9 text tokens and name pairs)
     tools/build.sh -DINVERT=0   # black-on-white build
@@ -41,6 +43,9 @@ star, clipped lines, a span-filled disc, a dotted row, text, one spoke
 spinning (EOR).
 
 ## Headless tests
+Every tool loads `build/test.p` and, through `tools/z81.py` (the shared loader),
+`build/test_ext.bin` at $C000: test-only code (test card, KEYSCAN, demo) lives
+there, so it takes no room from the game (harness only; T1).
     python3 tools/run.py TESTCARD --png build/testcard.png
     python3 tools/run.py KEYSCAN --keys 7F=01 --dump KEYS:8
     python3 tools/test_maths.py     # F3 maths vs Python, prints T-state table

@@ -11,6 +11,7 @@ Usage: test_gfx.py [--p build/test.p] [--sym build/test.sym]
 import argparse, math, random, re, sys
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
+import z81                      # T1: shared loader (.P + test extension)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--p', default='build/test.p')
@@ -20,16 +21,12 @@ ap.add_argument('--png')
 ap.add_argument('-n', type=int, default=2000, help='random cases per test')
 a = ap.parse_args()
 
-sym = {}
-for line in open(a.sym):
-    mm = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
-    if mm:
-        sym[mm.group(1)] = int(mm.group(2), 16)
+sym = z81.symbols(a.sym)
 S, NL, VH, BG = sym['SCREEN'], sym['NLINES'], sym['VIEWH'], sym['BG']
 SSIZE = NL * 32
 
 m = z80.Z80Machine()
-m.set_memory_block(0x4009, open(a.p, 'rb').read())
+z81.load(m, a.p, sym)
 rnd = random.Random(81)
 if a.rom:
     m.set_memory_block(0, open(a.rom, 'rb').read()[:8192])

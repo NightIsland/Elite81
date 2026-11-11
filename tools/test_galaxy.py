@@ -15,6 +15,7 @@ Usage: test_galaxy.py [--p build/test.p] [--sym build/test.sym]
 import argparse, math, os, random, re, sys
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
+import z81                      # T1: shared loader (.P + test extension)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mktext
 
@@ -26,17 +27,13 @@ ap.add_argument('--scom', help="scom32.asm: also check the glyphs against exp/x3
 ap.add_argument('-n', type=int, default=48, help='data screens and charts to check')
 a = ap.parse_args()
 
-S = {}
-for line in open(a.sym):
-    mm = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
-    if mm:
-        S[mm.group(1)] = int(mm.group(2), 16)
+S = z81.symbols(a.sym)
 NL, VH, BG = S['NLINES'], S['VIEWH'], S['BG']
 SCR = (S['SCREEN'], S['SCREEN_B'])
 WS = S['GALWS']
 
 m = z80.Z80Machine()
-m.set_memory_block(0x4009, open(a.p, 'rb').read())
+z81.load(m, a.p, S)
 rnd = random.Random(9)
 import fontdata
 TRAP = 0x3FF0

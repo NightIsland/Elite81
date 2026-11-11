@@ -15,6 +15,7 @@ Usage: test_dash.py [--p build/test.p] [--sym build/test.sym]
 import argparse, math, random, re
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
 import z80
+import z81                      # T1: shared loader (.P + test extension)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--p', default='build/test.p')
@@ -23,11 +24,7 @@ ap.add_argument('--png')
 ap.add_argument('-n', type=int, default=3000)
 a = ap.parse_args()
 
-S = {}
-for line in open(a.sym):
-    mm = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
-    if mm:
-        S[mm.group(1)] = int(mm.group(2), 16)
+S = z81.symbols(a.sym)
 s8 = lambda x: (x & 255) - 256 if x & 0x80 else x & 255
 s24 = lambda x: (x & 0xFFFFFF) - (1 << 24) if x & 0x800000 else x & 0xFFFFFF
 NL, VH = S['NLINES'], S['VIEWH']
@@ -40,7 +37,7 @@ ROW = [S['ROW0'], S['ROW1'], S['ROW2']]
 TARGET = 0xBF00                         # a free upper-RAM block for compass targets (emulator only)
 
 m = z80.Z80Machine()
-m.set_memory_block(0x4009, open(a.p, 'rb').read())
+z81.load(m, a.p, S)
 rnd = random.Random(6)
 FONT = bytes(rnd.randrange(256) for _ in range(512))
 m.set_memory_block(0x1E00, FONT)        # stand-in ROM font (the ROM is not in the repo)

@@ -10,19 +10,16 @@ Usage: f4e_bands.py [--p build/test.p] [--sym build/test.sym] [-n 40]"""
 import argparse, math, random, re
 import _vendorpath  # noqa: F401
 import z80
+import z81                      # T1: shared loader (.P + test extension)
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--p', default='build/test.p')
 ap.add_argument('--sym', default='build/test.sym')
 ap.add_argument('-n', type=int, default=40)
 a = ap.parse_args()
-S = {}
-for line in open(a.sym):
-    mm = re.match(r'(\S+): EQU 0x([0-9A-Fa-f]+)', line)
-    if mm:
-        S[mm.group(1)] = int(mm.group(2), 16)
+S = z81.symbols(a.sym)
 m = z80.Z80Machine()
-m.set_memory_block(0x4009, open(a.p, 'rb').read())
+z81.load(m, a.p, S)
 TRAP = 0x3FF0
 m.memory[TRAP] = 0x76
 m.set_breakpoint(TRAP)
