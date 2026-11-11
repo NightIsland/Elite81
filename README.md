@@ -43,7 +43,7 @@ spinning (EOR).
     python3 tools/test_flight.py --png build/flight.png # F5 flight model, dust, schedule (~1 min)
     python3 tools/test_dash.py --png build/dash.png     # F6 dashboard and scanner (~1 min)
     python3 tools/test_combat.py --png build/combat.png # F8 combat (~2 min)
-    python3 tools/test_galaxy.py --png build/galaxy.png  # F9 galaxy 1 vs Elite, chart, data screens (-n 256: all)
+    python3 tools/test_galaxy.py --png build/galaxy.png  # F9/F9b galaxy 1 vs Elite, chart, data screens, fonts (-n 256: all; --scom scom32.asm: glyphs vs X3)
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
     python3 tools/f4e_compare.py --png build/f4e_tiers.png  # F4e: tiers vs full pipeline (pixels, crops)

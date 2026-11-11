@@ -10,7 +10,9 @@ Plain text in TOKENS is compressed with the pairs (shortest encoding);
 {CODE} is a control code, [NAME] another token.  Later features append
 tokens here (and their controls to CTRL, matched by galaxy.asm's CTAB).
 Usage: mktext.py [> src/text.asm is written directly]"""
-import os, re
+import os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fontdata
 
 ZX = {' ': 0, '"': 11, '$': 13, ':': 14, '?': 15, '(': 16, ')': 17, '>': 18,
       '<': 19, '=': 20, '+': 21, '-': 22, '*': 23, '/': 24, ';': 25, ',': 26, '.': 27}
@@ -22,7 +24,7 @@ PAIRS = ['AL', 'LE', 'XE', 'GE', 'ZA', 'CE', 'BI', 'SO', 'US', 'ES', 'AR', 'MA',
          'IN', 'DI', 'RE', 'A', 'ER', 'AT', 'EN', 'BE', 'RA', 'LA', 'VE', 'TI',
          'ED', 'OR', 'QU', 'AN', 'TE', 'IS', 'RI', 'ON']      # 'A' = "A?"
 CTRL = ['END', 'NL', 'NAME', 'DIST', 'ECO', 'GOV', 'TECH', 'POP', 'SPEC',
-        'PROD', 'RAD']
+        'PROD', 'RAD', 'NL2']
 
 TOKENS = [
     ('INDUS', 'INDUSTRIAL'), ('AGRI', 'AGRICULTURAL'),
@@ -42,9 +44,9 @@ TOKENS = [
     ('', 'HUMANOIDS'), ('', 'FELINES'), ('', 'INSECTS'),
     ('SRC', 'SHORT RANGE CHART'),
     ('DATA', 'DATA ON {NAME}{NL}{NL}DISTANCE: {DIST} LIGHT YEARS{NL}{NL}'
-             'ECONOMY: {ECO}{NL}GOVERNMENT: {GOV}{NL}TECH.LEVEL: {TECH}{NL}'
-             'POPULATION: {POP} BILLION{NL}({SPEC}){NL}'
-             'GROSS PRODUCTIVITY: {PROD} M CR{NL}AVERAGE RADIUS: {RAD} KM'),
+             'ECONOMY: {ECO}{NL2}GOVERNMENT: {GOV}{NL2}TECH.LEVEL: {TECH}{NL2}'
+             'POPULATION: {POP} BILLION{NL2}({SPEC}){NL2}'
+             'GROSS PRODUCTIVITY: {PROD} M CR{NL2}AVERAGE RADIUS: {RAD} KM'),
 ]
 NAMES = {n: i for i, (n, _) in enumerate(TOKENS) if n}
 END = 96
@@ -87,6 +89,33 @@ def pairbytes():
     return b
 
 
+
+def glyphs():
+    """F9b: the characters the text can print (token text, name pairs, numbers),
+    sorted by ZX81 code, space excluded (the printers skip it)."""
+    cs = set('0123456789.')
+    for p in PAIRS:
+        cs |= set(p)
+    for _, t in TOKENS:
+        cs |= set(re.sub(r'\{\w+\}|\[\w+\]', '', t))
+    return sorted((c for c in cs if c != ' '), key=lambda c: ZX[c])
+
+
+def fontbytes():
+    """(GF0, GIDX for codes GF0..63, MSX glyphs x 7 rows, small glyphs x 5)."""
+    g = glyphs()
+    gf0 = ZX[g[0]]
+    idx = [0] * (64 - gf0)
+    msx, sml = [], []
+    for k, c in enumerate(g):
+        idx[ZX[c] - gf0] = k
+        m = fontdata.MSX[c]
+        assert m[7] == 0 and not any(r & 3 for r in m), c
+        msx += m[:7]
+        sml += fontdata.SMALL.get(c, [0] * 5)
+    return gf0, idx, msx, sml
+
+
 if __name__ == '__main__':
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
     L = [';' + '=' * 77,
@@ -95,6 +124,7 @@ if __name__ == '__main__':
          '; Byte classes: 0-63 char, 64-95 pair, 96-127 control, 128+ token.',
          ';' + '=' * 77, '']
     L.append(f'TEND     equ {END}')
+    L.append(f'NTOK     equ {len(TOKENS)}')
     for i, c in enumerate(CTRL):
         L.append(f'CC_{c:6} equ {96 + i}')
     i = 0
@@ -111,6 +141,19 @@ if __name__ == '__main__':
         for k in range(0, len(b), 16):
             L.append('        db ' + ','.join(str(x) for x in b[k:k + 16]))
     L += ['TEXT_END:', '']
+    gf0, idx, msx, sml = fontbytes()
+    L += [f'; F9b fonts: {len(glyphs())} glyphs ({"".join(glyphs())}), space skipped',
+          f'GF0      equ {gf0}', 'FONT_START:', 'GIDX:                   ; ZX81 code GF0..63 -> glyph']
+    for k in range(0, len(idx), 16):
+        L.append('        db ' + ','.join(str(x) for x in idx[k:k + 16]))
+    L.append('FMSX:                   ; MSX 6x8: 7 rows each (row 8 blank), bits 7-2')
+    for k in range(0, len(msx), 14):
+        L.append('        db ' + ','.join(f'${x:02X}' for x in msx[k:k + 14]))
+    L.append('FSML:                   ; 4x5: 5 rows each, bits 7-5')
+    for k in range(0, len(sml), 15):
+        L.append('        db ' + ','.join(f'${x:02X}' for x in sml[k:k + 15]))
+    L += ['FONT_END:', '']
     open(os.path.join(root, 'src', 'text.asm'), 'w').write('\n'.join(L))
     n = 64 + sum(len(b) for b in table())
-    print(f'src/text.asm: {len(TOKENS)} tokens, {n} bytes')
+    f = fontbytes()
+    print(f'src/text.asm: {len(TOKENS)} tokens, {n} bytes; fonts {len(f[1]) + len(f[2]) + len(f[3])} bytes')
