@@ -22,7 +22,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('--p', default='build/elite81.p')
 ap.add_argument('--sym', default='build/elite81.sym')
 ap.add_argument('--png')
-ap.add_argument('--rom')
+ap.add_argument('--scom', help="scom32.asm: also check the glyphs against exp/x3/fonts.py's")
 ap.add_argument('-n', type=int, default=48, help='data screens and charts to check')
 a = ap.parse_args()
 
@@ -38,14 +38,7 @@ WS = S['GALWS']
 m = z80.Z80Machine()
 m.set_memory_block(0x4009, open(a.p, 'rb').read())
 rnd = random.Random(9)
-while True:                     # stand-in font: char 0 blank, all glyphs distinct
-    FONT = bytes(8) + bytes(rnd.randrange(256) for _ in range(504))
-    if len({FONT[i * 8:i * 8 + 8] for i in range(64)}) == 64:
-        break
-if a.rom:
-    FONT = open(a.rom, 'rb').read()[0x1E00:0x2000]
-m.set_memory_block(0x1E00, FONT)
-GLYPH = {FONT[i * 8:i * 8 + 8]: i for i in range(64)}
+import fontdata
 TRAP = 0x3FF0
 m.memory[TRAP] = 0x76
 m.set_breakpoint(TRAP)
@@ -54,7 +47,8 @@ m.set_input_callback(lambda port: 0xFF)
 def mem(lo, hi): return bytes(m.memory[lo:hi])
 def setbuf(b): m.memory[S['DRAWBUF']] = SCR[b] >> 8
 ALLOWED = set(range(WS, WS + S['GALWSZ'])) | set(range(S['STACKTOP'] - 64, S['STACKTOP']))
-for mod in ('GFX', 'MATHS'):            # SMC (GMODE), CLIP/multiply work bytes
+ALLOWED |= set(range(S['CLIST'], S['CLIST'] + 7 * 21)) | set(range(S['TOKIX'], S['TOKIX'] + 256))
+for mod in ('GFX', 'MATHS', 'GALAXY'):  # SMC (GMODE, TCHR, MCHR, chart masks), work bytes
     ALLOWED |= set(range(S[mod + '_START'], S[mod + '_END']))
 LOW = (0x4009, 0xC000)
 
@@ -208,23 +202,56 @@ for i in range(len(mktext.TOKENS)):
     check(f'token {i}', decode(ad) == expand(i), (decode(ad), expand(i)))
     while m.memory[ad] != mktext.END: ad += 1
     ad += 1
+starts, ad = [], S['TOKTAB']
+for i in range(len(mktext.TOKENS)):
+    starts.append(ad)
+    while m.memory[ad] != mktext.END: ad += 1
+    ad += 1
+check('TOKIX', [m.memory[S['TOKIX'] + 2 * i] | m.memory[S['TOKIX'] + 2 * i + 1] << 8
+                for i in range(len(starts))] == starts)
 check('pairs', mem(S['PAIRS'], S['PAIRS'] + 64) == bytes(mktext.pairbytes()))
 
-# ---- 4. screens: pixel models --------------------------------------------------
+# ---- 4. fonts ------------------------------------------------------------------
+gf0, idx, fm, fs = mktext.fontbytes()
+check('GF0', S['GF0'] == gf0)
+check('GIDX', mem(S['GIDX'], S['GIDX'] + len(idx)) == bytes(idx))
+check('FMSX', mem(S['FMSX'], S['FMSX'] + len(fm)) == bytes(fm))
+check('FSML', mem(S['FSML'], S['FSML'] + len(fs)) == bytes(fs))
+if a.scom:                          # the glyphs as X3 showed them
+    sys.argv = ['fonts.py', a.scom]
+    x3 = open('exp/x3/fonts.py').read()
+    x3 = x3[:x3.index("def text(")]
+    ns = {'re': re, 'sys': sys}
+    exec(x3[x3.index('asm = open'):].replace("asm = open(sys.argv[1]).read()", f"asm = open({a.scom!r}).read()"),
+         ns)
+    for k, c in enumerate(mktext.glyphs()):
+        check(f'X3 small {c}', fs[5 * k:5 * k + 5] == ns['SMALL'][c])
+        check(f'X3 msx {c}', fm[7 * k:7 * k + 7] == ns['MSX'][c][:7] and ns['MSX'][c][7] == 0)
+
+# ---- 5. screens: pixel models --------------------------------------------------
 ZX = mktext.ZX
 def blank(): return [[0] * 256 for _ in range(VH)]
-def text(px, col, row, s):
+def text(px, col, row, s):          # MSX 6x8, 42 columns (MCHR)
     for ch in s:
         if ch == '\n':
             col, row = 0, row + 1
             continue
-        g = FONT[ZX[ch] * 8:ZX[ch] * 8 + 8]
-        for yy in range(8):
-            for xx in range(8):
-                if g[yy] & (0x80 >> xx):
-                    px[row * 8 + yy][col * 8 + xx] ^= 1
+        x0 = S['MX0'] + 6 * col
+        if ch != ' ':
+            for yy, b in enumerate(fontdata.MSX[ch][:7]):
+                for xx in range(6):
+                    if b & (0x80 >> xx):
+                        px[row * 8 + yy][x0 + xx] ^= 1
         col += 1
-        assert col <= 32, s
+        assert col <= 42, s
+def small(px, cell, y, s):          # 4x5 in 4-pixel cells (SCHR)
+    for ch in s:
+        if ch != ' ':
+            for yy, b in enumerate(fontdata.SMALL[ch]):
+                for xx in range(3):
+                    if b & (0x80 >> xx):
+                        px[y + yy][cell * 4 + xx] ^= 1
+        cell += 1
 def span(px, x0, x1, y):
     for x in range(x0, x1 + 1): px[y][x] = 1
 def tobytes(px):
@@ -235,16 +262,21 @@ def tobytes(px):
             for k in range(8): v |= row[xb * 8 + k] << (7 - k)
             out.append(v ^ BG)
     return bytes(out)
-def screen(px, title):
-    span(px, 0, 255, 9)
-    text(px, 0, 0, title)
-def ocr(buf):
+MGLY = {tuple(g[:7]): c for c, g in fontdata.MSX.items() if c in mktext.glyphs()}
+def ocr(buf):                       # read MSX text back from the screen
     lines = []
     for row in range(VH // 8):
         s = ''
-        for col in range(32):
-            g = bytes((m.memory[SCR[buf] + (row * 8 + y) * 32 + col] ^ BG) for y in range(8))
-            s += mktext.CHR[GLYPH[g]] if g in GLYPH else '#'
+        for col in range(42):
+            x0, g = S['MX0'] + 6 * col, []
+            for y in range(7):
+                v = 0
+                for k in range(6):
+                    x = x0 + k
+                    if (m.memory[SCR[buf] + (row * 8 + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
+                        v |= 0x80 >> k
+                g.append(v)
+            s += ' ' if not any(g) else MGLY.get(tuple(g), '#')
         lines.append(s.rstrip())
     return lines
 
@@ -258,25 +290,24 @@ def data_text(n, cur):
 
 def chart_model(cur):
     px = blank()
-    screen(px, 'SHORT RANGE CHART')
-    span_ = [[32, 0] for _ in range(14)]
-    c = G[cur]
-    for g in G:
+    span(px, 0, 255, 9)
+    small(px, 0, 0, 'SHORT RANGE CHART')
+    c, L = G[cur], []
+    for g in G:                     # pass 1: stars
         dx, dy = g['x'] - c['x'], g['y'] - c['y']
-        if not (-32 <= dx <= 31 and -20 <= dy <= 19):
+        if not (-32 <= dx <= 31 and -24 <= dy <= 21):
             continue
         x, y = 128 + 4 * dx, S['CHCY'] + 2 * dy
         span(px, x, x + 1, y)
         span(px, x, x + 1, y + 1)
-        e, w = x >> 3, 2 * len(g['pairs'])
-        col, end = e + 1, e + w
-        if end >= 32:
-            col, end = e - w, e - 1
-        for row in (y >> 3, (y >> 3) + 1, (y >> 3) - 1):
-            f, l = span_[row]
-            if end < f or l < col:
-                span_[row] = [min(f, col), max(l, end)]
-                text(px, col, row, g['name'])
+        L.append((x, y, g))
+    for x, y, g in L:               # pass 2: names where the screen is empty
+        d, e = 2 * len(g['pairs']), x >> 2
+        a = e + 1 if e + 1 + d <= 64 else e - d
+        for t in (y - 2, y + 4, y - 8):
+            if 11 <= t <= 106 and not any(px[r][a * 4 + k] for r in range(t - 1, t + 6)
+                                          for k in range(4 * d)):
+                small(px, a, t, g['name'])
                 break
     return tobytes(px)
 
@@ -288,8 +319,7 @@ check('Lave text model', data_text(7, 7).split('\n') == LAVE)
 td, tc = [], []
 cases = [(7, 7, 0), (7, 7, 1)] + [(rnd.randrange(256), rnd.randrange(256), rnd.randrange(2))
                                   for _ in range(a.n)]
-cases += [(n, 7, 0) for n in range(256) if len(G[n]['species']) == 30][:4]   # 32-column lines
-check('species fit 32 columns', max(len(g['species']) for g in G) <= 30)
+cases += [(n, 7, 0) for n in range(256) if len(G[n]['species']) == 30][:4]   # longest lines
 for n, cur, b in cases:
     call('SETCUR', a=cur)
     other = mem(SCR[1 - b], SCR[1 - b] + NL * 32)
@@ -300,7 +330,7 @@ for n, cur, b in cases:
     got = mem(SCR[b], SCR[b] + VH * 32)
     check(f'DATA {n} from {cur}', got == tobytes(px), ocr(b)[:12])
     check(f'DATA {n} other buffer', other == mem(SCR[1 - b], SCR[1 - b] + NL * 32))
-    if (n, cur) == (7, 7) and not a.rom:
+    if (n, cur) == (7, 7):
         r = ocr(b)
         check('Lave screen read back', [r[0]] + r[2:11] == [LAVE[0]] + LAVE[2:], r)
 curs = [7, 0, 255] + [rnd.randrange(256) for _ in range(max(1, a.n // 4))]
@@ -309,21 +339,13 @@ for k, cur in enumerate(curs):
     tc.append(call('CHART', buf=k & 1))
     check(f'CHART round {cur}', mem(SCR[k & 1], SCR[k & 1] + VH * 32) == chart_model(cur))
 
-# ---- 5. timing and picture ----------------------------------------------------
+# ---- 6. timing and picture ----------------------------------------------------
 print(f"GNEXT {sum(tn) / len(tn):,.0f} T mean (max {max(tn):,});  GSYS 0 / 7 / 255: "
       f"{tg[0]:,} / {tg[7]:,} / {tg[255]:,} T")
 print(f"DATA {sum(td) / len(td):,.0f} T mean (max {max(td):,});  CHART {sum(tc) / len(tc):,.0f} T mean"
       f" (max {max(tc):,})  [{len(cases)} data screens, {len(curs)} charts]")
 if a.png:
-    from PIL import Image, ImageDraw, ImageFont
-    if not a.rom:               # readable stand-in glyphs for the picture
-        f, fb = ImageFont.load_default(), bytearray(512)
-        for ch, code in ZX.items():
-            im = Image.new('1', (8, 8))
-            ImageDraw.Draw(im).text((1, -2), ch, font=f, fill=1)
-            for y in range(8):
-                fb[code * 8 + y] = sum(im.getpixel((x, y)) << (7 - x) for x in range(8))
-        m.set_memory_block(0x1E00, bytes(fb))
+    from PIL import Image
     call('SETCUR', a=7)
     call('CHART', buf=0)
     call('DATA', buf=1, a=7)

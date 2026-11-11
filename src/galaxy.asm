@@ -5,10 +5,12 @@
 ; (s0 s1 s2 -> s1 s2 s0+s1+s2), data and name from the seeds as in Elite
 ; (TT24, cpl, TT25).  Text is tokenised (src/text.asm, tools/mktext.py):
 ; TPRINT prints one token byte, recursively.  Screens draw into DRAWBUF's
-; view (lines 0..VIEWH-1); text rows are 8 lines, 32 columns.
+; view (lines 0..VIEWH-1).  F9b fonts: text screens in the MSX 6x8 font,
+; 42 columns of 8-line rows (MCHR); charts in the 4x5 font (SCHR, 4-pixel
+; cells at any line); TCHR is switched between them.
 ;
 ; Entry points                                              Clobbers
-;   GINIT    galaxy 1, current system Lave (7)               all but IX,IY
+;   GINIT    token table TOKIX; galaxy 1, current Lave (7)   all but IX,IY
 ;   SETCUR   A = system: make it current (CURSYS, CURX, CURY) and GSYS it
 ;   GSYS     A = system 0..255 -> SYS (SYSX..SNAME, SSEED)    all but IX,IY
 ;   GFIRST   start a walk over the galaxy: SEED = GSEED       BC,DE,HL
@@ -17,9 +19,9 @@
 ;   CHART    short-range chart round the current system     all but IX,IY
 ;   DATA     A = system: its data screen (distance from current)  all
 ;   SCRN     A = token: clear the view, rule, print the token from row 0
-;   TXAT     B = column, C = text row: text cursor TXCUR        A,HL
+;   TXAT     B = column (0..41), C = text row: TXCUR (and SCUR)  A,HL
 ;   TPRINT   A = token byte (char, pair, control, token) at TXCUR, which
-;            advances; lines are <= 32 characters (no wrap)  all but IX,IY
+;            advances; lines are <= 42 characters (no wrap)  all but IX,IY
 ;   TSTR     print the token bytes at HL up to TEND             all
 ;   TNUM     HL unsigned in decimal; TNUMD the same /10 with one decimal
 ;   TNL      text cursor to column 0 of the next row         HL
@@ -42,15 +44,35 @@ CURSYS  equ GALWS+30
 CURX    equ GALWS+31            ; CURX, CURY: current system's coordinates
 CURY    equ GALWS+32
 TXCUR   equ GALWS+33            ; text cursor (screen address of the cell)
-CMAP    equ GALWS+35            ; chart: first, last name column per text row (14 x 2)
-GALWSZ  equ 63
-        ASSERT (CMAP & $FF) + 28 <= $100
+SCL     equ GALWS+35            ; 4x5 font cursor: line start address,
+SCPX     equ GALWS+37            ; pixel x
+CLP     equ GALWS+38            ; chart list: end, current name
+CNP     equ GALWS+40
+GALWSZ  equ 42
+MX0     equ 2                   ; MSX text: x = MX0 + 6 column (42 columns)
+        ASSERT (CLIST & $FF) + 7*21 <= $100
+        ASSERT (TOKIX & $FF) == 0 && NTOK <= 128
 
 CHCY    equ 64                  ; chart centre line (x: CENX)
 
 GALAXY_START:
 
-GINIT:  ld a,7                  ; Lave
+GINIT:  ld hl,TOKTAB            ; token address table (TPRINT indexes it)
+        ld de,TOKIX
+        ld b,NTOK
+.t:     ld a,l
+        ld (de),a
+        inc e
+        ld a,h
+        ld (de),a
+        inc e
+        ld a,TEND
+        push bc
+        ld bc,0
+        cpir
+        pop bc
+        djnz .t
+        ld a,7                  ; Lave
 SETCUR: ld (CURSYS),a
         call GSYS
         ld hl,(SYSX)            ; L = x, H = y
@@ -152,16 +174,15 @@ TWIST:  ld hl,(SEED)
         ret
 
 ;---- screens ------------------------------------------------------------------
-CHART:  ld a,TK_SRC
-        call SCRN
-        ld hl,CMAP              ; per text row the columns its names use,
-        ld b,14                 ; first..last: none yet (32..0)
-.z:     ld (hl),32
-        inc hl
-        ld (hl),0
-        inc hl
-        djnz .z
-        call GFIRST
+CHART:  ld hl,SCHR              ; charts print in the 4x5 font
+        ld (TCHR+1),hl
+        xor a
+        ld (SCPX),a
+        ld a,TK_SRC
+        call SCRN               ; title from the top left (TXAT: SCL)
+        ld hl,CLIST
+        ld (CLP),hl
+        call GFIRST             ; pass 1: stars, and a list of them
         xor a
 .sys:   push af
         call GNEXT
@@ -172,15 +193,15 @@ CHART:  ld a,TK_SRC
         rra                     ; dx/2, the borrow as its sign
         add a,16
         cp 32
-        jp nc,.nx               ; dx in -32..31
+        jr nc,.nx               ; dx in -32..31
         inc hl
         ld a,(SYSY)
         sub (hl)
         ld e,a
         rra
-        add a,10
-        cp 20
-        jr nc,.nx               ; dy in -20..19 (rows 3..12: above >= 2)
+        add a,12
+        cp 23
+        jr nc,.nx               ; dy in -24..21
         ld a,d                  ; x = CENX + 4 dx, y = CHCY + 2 dy
         add a,a
         add a,a
@@ -190,8 +211,19 @@ CHART:  ld a,TK_SRC
         add a,a
         add a,CHCY
         ld c,a
-        push bc                 ; star: 2 x 2
-        ld d,b
+        ld hl,(CLP)             ; list entry: x, y, name (5 bytes)
+        ld (hl),b
+        inc hl
+        ld (hl),c
+        inc hl
+        ex de,hl
+        ld hl,SNAME
+        push bc
+        ld bc,5
+        ldir
+        ld (CLP),de
+        pop bc
+        ld d,b                  ; star: 2 x 2
         inc d
         push bc
         call HSPAN
@@ -200,83 +232,118 @@ CHART:  ld a,TK_SRC
         ld d,b
         inc d
         call HSPAN
-        pop bc
-        ld a,b                  ; E = the star's column
-        rrca
-        rrca
-        rrca
-        and 31
-        ld e,a
-        ld d,0                  ; D = width: 2 per pair (an "A?" pair is
-        ld hl,SNAME             ; 1: the estimate is never short)
-.l:     ld a,(hl)
+.nx:    pop af
+        dec a
+        jr nz,.sys
+        ld hl,CLIST             ; pass 2: each name where the screen is
+.p:     ld a,(CLP)              ; still empty
+        cp l
+        jr z,.end
+        ld b,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld (CNP),hl
+        ld d,0                  ; D = width in cells: 2 per pair (an "A?"
+.w:     ld a,(hl)               ; pair is 1: never short)
         cp TEND
-        jr z,.w
+        jr z,.x
         inc d
         inc d
         inc hl
-        jr .l
-.w:     ld a,e                  ; columns E+1..E+D, or if that passes
-        add a,d                 ; column 31, E-D..E-1 (ending by the star)
-        ld b,e
-        inc b
-        cp 32
-        jr c,.k
+        jr .w
+.x:     ld a,b                  ; B = first cell: after the star's (x/4),
+        rrca                    ; or before it if that would pass cell 63
+        rrca
+        and 63
+        ld e,a
+        inc a
+        ld b,a
+        add a,d
+        cp 65
+        jr c,.y
         ld a,e
         sub d
         ld b,a
-        ld a,e
-        dec a
-.k:     ld d,a                  ; B..D
-.e:     ld a,c                  ; row y/8 (3..12), else below, else above,
-        rrca                    ; wherever columns B..D are still free
-        rrca
-        rrca
-        and 31
-        add a,a
-        add a,CMAP&255
-        ld l,a
-        ld h,CMAP>>8
-        call .fit
-        jr c,.r
-        inc hl
-        inc hl
-        call .fit
-        jr c,.r
-        dec hl
-        dec hl
-        dec hl
-        dec hl
-        call .fit
-        jr nc,.nx
-.r:     ld a,b                  ; row's span takes in B..D
-        cp (hl)
-        jr nc,.r1
-        ld (hl),a
-.r1:    inc hl
-        ld a,d
-        cp (hl)
-        jr c,.r2
-        ld (hl),a
-.r2:    dec hl
-        ld a,l
-        sub CMAP&255
-        rra
-        ld c,a
-        call TXAT
-        ld hl,SNAME
-        call TSTR
-.nx:    pop af
-        dec a
-        jp nz,.sys
+.y:     ld a,c                  ; top line y-2 (level with the star), else
+        sub 2                   ; y+4 (below), else y-8 (above)
+        call .try
+        jr z,.nn
+        ld a,c
+        add a,4
+        call .try
+        jr z,.nn
+        ld a,c
+        sub 8
+        call .try
+.nn:    ld hl,(CNP)
+        ld de,5
+        add hl,de
+        jr .p
+.end:   ld hl,MCHR
+        ld (TCHR+1),hl
         ret
-.fit:   ld a,d                  ; Carry if B..D is clear of the row's span:
-        cp (hl)                 ; D < first
-        ret c
-        inc hl                  ; or last < B
-        ld a,(hl)
-        dec hl
-        cp b
+
+; .try: A = top line t; Z and the name printed if cells B..B+D-1 are paper
+; on lines t-1..t+5 (t in 11..106), else NZ.  Keeps BC, DE
+.try:   cp 11
+        jr c,.no
+        cp 107
+        jr nc,.no
+        push bc
+        push de
+        push af
+        ld c,a
+        dec c
+        ld a,b
+        add a,a
+        add a,a
+        ld b,a
+        ld (SCPX),a
+        call ADDR               ; HL = line t-1, first cell's byte
+        ld e,$F0                ; E = first cell's mask
+        bit 2,b
+        jr z,.m
+        ld e,$0F
+.m:     ld c,7
+.fr:    push hl
+        push de
+        ld b,d
+.fc:    ld a,(hl)
+        xor BG
+        and e
+        jr nz,.busy
+        ld a,e
+        xor $FF                 ; next cell; $F0 again: next byte
+        ld e,a
+        jp p,.k
+        inc hl
+.k:     djnz .fc
+        pop de
+        pop hl
+        ld a,l
+        add a,32
+        ld l,a
+        jr nc,.c
+        inc h
+.c:     dec c
+        jr nz,.fr
+        pop af                  ; free: print from line t
+        ld c,a
+        ld b,0
+        call ADDR
+        ld (SCL),hl
+        ld hl,(CNP)
+        call TSTR
+        xor a
+        jr .ret
+.busy:  pop de
+        pop hl
+        pop hl                  ; (AF)
+.ret:   pop de
+        pop bc
+        ret
+.no:    or 1
         ret
 
 DATA:   call GSYS
@@ -301,6 +368,7 @@ TXAT:   ld a,(DRAWBUF)
         ld h,a
         ld l,b
         ld (TXCUR),hl
+        ld (SCL),hl             ; (4x5 font: x 0 on its first line if B = 0)
 TRET:   ret
 
 CECO:   ld a,(SECO)
@@ -353,14 +421,13 @@ TPRINT: cp 64
         jr c,TPAIR
         sub 128
         jr c,TCTL
-        ld hl,TOKTAB            ; token A: skip A TENDs
-        jr z,TSTR
-        ld e,a
-        ld a,TEND
-        ld bc,0
-.f:     cpir
-        dec e
-        jr nz,.f
+        add a,a                 ; token A: its address from TOKIX
+        ld l,a
+        ld h,TOKIX>>8
+        ld a,(hl)
+        inc l
+        ld h,(hl)
+        ld l,a
 TSTR:   ld a,(hl)
         cp TEND
         ret z
@@ -383,10 +450,8 @@ TPAIR:  add a,a
         ld a,(hl)               ; second ("A?": TEND, prints nothing)
         jr TPRINT
 
-TCHR:   ld hl,(TXCUR)          ; (a full 32-column line is fine before TNL)
-        call PCHAR
-        ld (TXCUR),hl
-        ret
+TCHR:   jp MCHR                 ; SMC: MCHR (text screens) or SCHR (charts)
+
 TNL:    ld hl,(TXCUR)
         inc h
         ld l,0
@@ -497,6 +562,97 @@ GDIST:  ld hl,CURX              ; 4 sqrt(dx^2 + (dy/2)^2) in 0.1 LY (Elite)
 .s:     call SQRT
         ld l,a
         ld h,0
+        add hl,hl
+        add hl,hl
+        ret
+
+; MCHR: A = char 0..63 in the MSX 6x8 font at column L of TXCUR (x =
+; MX0 + 6 col) on text row page H
+MCHR:   ld hl,TXCUR
+        or a
+        jr z,.n                 ; space
+        call GLYPH
+        add hl,hl               ; x 7 rows
+        sbc hl,de
+        ld de,FMSX
+        add hl,de
+        ex de,hl
+        ld hl,(TXCUR)
+        ld a,l
+        add a,a
+        add a,l
+        add a,a
+        add a,MX0
+        ld l,0
+        ld b,7
+        call DRAWG
+        ld hl,TXCUR
+.n:     inc (hl)
+        ret
+
+; SCHR: A = char in the 4x5 font at pixel SCPX of the line starting at SCL
+SCHR:   ld hl,SCPX
+        or a
+        jr z,.n
+        call GLYPH
+        add hl,de               ; x 5 rows
+        ld de,FSML
+        add hl,de
+        ex de,hl
+        ld hl,(SCL)
+        ld a,(SCPX)
+        ld b,5
+        call DRAWG
+        ld hl,SCPX
+.n:     ld a,(hl)
+        add a,4
+        ld (hl),a
+        ret
+
+; DRAWG: EOR B rows of the glyph at DE (pixels from bit 7) at pixel A of
+; the line starting at HL, shifted 0..7 across two bytes.  (At the last
+; byte of a line the spill is always 0: harmless.)
+DRAWG:  ld c,a
+        and 7
+        inc a
+        ld (.sh+1),a
+        ld a,c
+        rrca
+        rrca
+        rrca
+        and 31
+        add a,l
+        ld l,a
+.r:     push bc
+        ld a,(de)
+        inc de
+        ld c,0
+.sh:    ld b,1                  ; SMC: shift + 1
+        jr .t
+.s:     srl a
+        rr c
+.t:     djnz .s
+        xor (hl)
+        ld (hl),a
+        inc hl
+        ld a,c
+        xor (hl)
+        ld (hl),a
+        ld bc,31
+        add hl,bc
+        pop bc
+        djnz .r
+        ret
+
+; GLYPH: A = char -> DE = glyph number, HL = 4 x it
+GLYPH:  sub GF0
+        ld e,a
+        ld d,0
+        ld hl,GIDX
+        add hl,de
+        ld e,(hl)
+        ld l,e
+        ld h,d
         add hl,hl
         add hl,hl
         ret
