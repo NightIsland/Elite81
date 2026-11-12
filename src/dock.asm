@@ -71,8 +71,8 @@ DKINIT: ld hl,DKLAU
         ld a,(HJUMP)
         or a
         jp nz,HINIT             ; arrival
-        call HINIT              ; new game: commander, Lave, then docked
-        jr DOCKED
+        jp CMNEW                ; new game: commander, Lave, a saved
+                                ; commander if there is one (F13), docked
 .lau:   call CBINIT             ; launch: bodies as PLINIT puts them, then
         ld hl,-DKBEH            ; the station behind us, the planet ahead
         ld (STBLK+S_Z),hl

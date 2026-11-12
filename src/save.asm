@@ -20,14 +20,17 @@
 ;   7 LOAD  the commander in CMDR, if one was saved (the file loaded, or the
 ;           last save in this session, e.g. after GAME OVER): block copied
 ;           back, its system made current (SETCUR), then the docked menu.
-; The game starts docked (F12), so loading is offered at the start: LOAD
-; "JAMESON" (SD card or tape), then 7.
+; New game (CMNEW, from DKINIT: power on or GAME OVER): F11's new commander,
+; then the saved one if CMDR holds one, then docked.  So LOAD "JAMESON"
+; (SD card or tape) starts with that commander, and GAME OVER brings back the
+; last save; 7 does the same from the docked menu.
 ;
 ; Entry points (none touch IX, IY or AF')
 ;   CMKEY    DOCKED's key wait: 6 save, 7 load (neither returns: both end in
 ;            DOCKED, SP reset); else Z = none of 1..5 down, A = keys 1..5
 ;            (bits 0..4)                                Clobbers A, BC
 ;   CMREL    Z = keys 1..0 all up (both rows read at once)  Clobbers A
+;   CMNEW    DKINIT's new game: HINIT, the saved commander if any, DOCKED
 ;=============================================================================
 
 SV_ERRSP  equ $4002             ; ROM error: SP from here, then RET
@@ -55,6 +58,10 @@ CMREL:  ld a,$E7                ; rows 1..5 and 6..0 at once
         cpl
         and 31
         ret
+
+CMNEW:  call HINIT              ; new commander at Lave, then the saved one
+        call CMLOAD             ; (returns only if there is none)
+        jp DOCKED
 
 CMLOAD: ld a,(CMDR+CMSZ-1)      ; saved?
         or a

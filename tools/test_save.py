@@ -16,10 +16,10 @@ API, "JAMESON" with the $12CB leader for the tape), the saved image (the
 the slot = block + system + mark), and that the game is back at the docked
 menu, commander unchanged.  The image is then loaded into a fresh machine
 (zero RAM above it) and run from START, as the ROM's LOAD and autorun do:
-docked at Lave, new commander; 7 restores the saved one exactly (block,
-CURSYS, CURX/Y) and the docked screen shows its system's data, fuel and
-cash.  Also: 7 after a restart (GAME OVER) restores it again; 7 with nothing
-saved changes nothing; BREAK during a tape save (ROM error through ERR_SP)
+docked with the saved commander exactly (block, CURSYS, CURX/Y; auto-load)
+and the docked screen shows its system's data, fuel and cash; 7 restores it
+again.  Also: a restart (GAME OVER) brings it back; nothing saved: a new
+commander at Lave, and 7 changes nothing; BREAK during a tape save (ROM error through ERR_SP)
 gets back to the menu; repeated 6/7 don't grow the stack; no writes outside
 the allowed areas.
 Usage: test_save.py [--p build/test.p] [--sym build/test.sym] [-n 6]"""
@@ -316,23 +316,23 @@ for dev in ('tape', 'api'):
         # LOAD: a fresh machine, the image at $4009, autorun (START)
         m = machine(img, zxpand=dev == 'api')
         power_on()
-        check(f'{tag}: loaded: docked at Lave, new commander first', (m.memory[CURSYS], rd16(FUEL)) == (7, 70))
+        scr = screen_model(n, want[0][FUEL - BLK], int.from_bytes(want[0][CASH - BLK:CASH - BLK + 4], 'little'))
+        check(f'{tag}: loaded: starts with it exactly (auto-load)', cmdr() == want, (cmdr()[1:], want[1:]))
+        check(f'{tag}: loaded: CURX/Y = its coordinates', want[2] == G[n]['x'] | G[n]['y'] << 8)
+        check(f'{tag}: loaded: docked screen of it', shown() == scr, shown())
         sp1 = m.sp
+        m.set_memory_block(BLK, bytes(BSZ))     # 7 restores it again
         t, bad = guarded(lambda: key(7))
         tload.append(t)
-        check(f'{tag}: 7 restores it exactly', cmdr() == want, (cmdr()[1:], want[1:]))
-        check(f'{tag}: 7: CURX/Y = its coordinates', want[2] == G[n]['x'] | G[n]['y'] << 8)
-        check(f'{tag}: 7: docked screen of it', shown() == screen_model(n, want[0][FUEL - BLK],
-              int.from_bytes(want[0][CASH - BLK:CASH - BLK + 4], 'little')), shown())
+        check(f'{tag}: 7 restores it exactly', cmdr() == want and shown() == scr, (cmdr()[1:], want[1:]))
         check(f'{tag}: 7: writes, stack', not bad and m.sp == sp1, ([hex(x) for x in bad[:6]], hex(m.sp), hex(sp1)))
         for k in range(10):             # 7 and 6 again: the stack doesn't grow
             key(7 if k & 1 else 6)
         check(f'{tag}: repeated 6/7: stack steady, commander kept', m.sp == sp1 and cmdr() == want)
         # GAME OVER: FLY restarts with a new commander; 7 brings the saved one back
+        m.set_memory_block(BLK, bytes(BSZ))
         run(S['FLY'], (WAIT,))
-        check(f'{tag}: restart: new commander', (m.memory[CURSYS], rd16(FUEL)) == (7, 70))
-        key(7)
-        check(f'{tag}: restart, 7: saved commander again', cmdr() == want)
+        check(f'{tag}: restart (GAME OVER): the saved commander again', cmdr() == want and m.sp == sp1)
 
 # ---- 3. BREAK during a tape save: back to the menu --------------------------------------
 m = machine()
