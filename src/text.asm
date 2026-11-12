@@ -5,7 +5,7 @@
 ;=============================================================================
 
 TEND     equ 96
-NTOK     equ 87
+NTOK     equ 89
 CC_END    equ 96
 CC_NL     equ 97
 CC_NAME   equ 98
@@ -39,6 +39,8 @@ TK_G      equ 178
 TK_CR     equ 179
 TK_MKEYS  equ 180
 TK_ITEM   equ 181
+TK_DOCK   equ 215
+TK_DOCK2  equ 216
 
 TEXT_START:
 PAIRS:
@@ -230,6 +232,13 @@ TOKTAB:
         db 64,46,82,0,46,92,50,56,96
 ; 182: [T]
         db 176,96
+; 215: 1 MARKET 2 CHART 3 DATA 4 FUEL 5 LAUNCH{NL}{NL}FUEL: 
+        db 29,0,75,55,48,42,57,0,30,0,40,45,74,57,0,31
+        db 0,41,81,38,0,32,0,43,58,42,49,0,33,0,85,58
+        db 51,40,45,97,97,43,58,42,49,14,0,96
+; 216:  LIGHT YEARS{NL}CASH:
+        db 0,49,46,44,45,57,0,62,42,74,56,97,40,38,56,45
+        db 14,96
 TEXT_END:
 
 ; F9c font (4x5 only): 42 glyphs (:()>-/.0123456789ABCDEFGHIKLMNOPQRSTUVWXYZ), space skipped

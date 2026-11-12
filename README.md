@@ -10,8 +10,8 @@ Reference prototype (do not edit): `Resources/TestRenderer`.
     tools/build.sh          # -> build/elite81.p (the game), prints module sizes, fails on
                             #    budget overrun; build/test.p + test_ext.bin (what the
                             #    tests load: the same game, plus the test card and demo
-                            #    at $C000); build/card.p (F2 test card), build/demo.p
-                            #    (M1 demo), build/galaxy.p (F9/F10 viewer)
+                            #    at $C000); build/demo.p (M1 demo).  F12: card.p and
+                            #    galaxy.p no longer fit beside the game (not built)
     tools/mkblue.py         # regenerate src/blueprints.asm (ship blueprints)
     tools/mktext.py         # regenerate src/text.asm (text tokens, name pairs, 4x5 font glyphs)
     tools/build.sh -DINVERT=0   # black-on-white build
@@ -20,14 +20,23 @@ Reference prototype (do not edit): `Resources/TestRenderer`.
 Load `build/elite81.p` in an emulator set to **32K RAM with WRX hi-res enabled**
 (real hardware: WRX-capable 32K RAM such as ZXpand+). It autoruns.
 
-`build/elite81.p` is M2 flight: O/P roll, Q/A dive/climb, SPACE/Z faster/
+`build/elite81.p` starts docked at Lave (F12): the view shows data on the
+target system, the bottom rows the menu, fuel and cash; keys 1 market, 2
+chart (O / P choose a target, Q / A / SPACE back: its data follows; no jump
+while docked), 3 data, 4 refuel (0.2 Cr per 0.1 LY), 5 launch (tunnel, then
+flight with the station behind and the planet ahead).  To dock, fly round to
+the planet side of the station, roll until its slot looks wide (it spins),
+and come in slowly: within 2r of it with the slot facing us (within ~27
+degrees), dead ahead (|x|, |y| < z/2) and horizontal (within ~34 degrees)
+you dock; otherwise you bump (damage) below speed 5, or crash above it.
+GAME OVER restarts docked at Lave with a new commander.  In flight: O/P roll, Q/A dive/climb, SPACE/Z faster/
 slower, M fire (keys read every frame; ZXpand+ joystick too; roll/pitch
 rates and ramps: the HANDLING constants in `src/flight.asm`); up to three
 ships (Cobra traders and pirates, Sidewinders, Vipers) attack or trade,
-stardust streams past; GAME OVER restarts.  F11: C opens the short-range
+stardust streams past.  F11: C opens the short-range
 chart (flight pauses): O / P pick a star, row 0 shows "NAME d.d/f.f"
 (distance / fuel in light years), SPACE jumps there if it is in range (fuel
-falls by the distance; 7.0 LY at the start, no refuelling until F12), Q or
+falls by the distance; 7.0 LY at the start, refuel when docked), Q or
 A goes back to flight.  After a jump the new system starts with its planet
 ahead and the station 34,768 units out (outside the safe zone).  The bottom 32 lines are the F6
 dashboard: SH/EN/SP bars, scanner with a blip per ship, RL/DC markers,
@@ -57,6 +66,7 @@ there, so it takes no room from the game (harness only; T1).
     python3 tools/test_galaxy.py --png build/galaxy.png  # F9 galaxy 1 vs Elite, chart, data screens, 4x5 font (-n 256: all; --scom scom32.asm: glyphs vs X3)
     python3 tools/test_market.py --png build/market.png  # F10 market vs Elite's formula, trading rules, screen
     python3 tools/test_hyper.py --png build/hyper.png    # F11 chart target, range, fuel, jump, arrival, flight picture after the chart
+    python3 tools/test_dock.py --png build/dock.png      # F12 docking checks, docked menu (market, chart, data, fuel), launch
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
     python3 tools/f4e_compare.py --png build/f4e_tiers.png  # F4e: tiers vs full pipeline (pixels, crops)

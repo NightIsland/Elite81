@@ -74,7 +74,7 @@ HUPD:   call FLIPW
         in a,($FE)
         and 8
         ret nz
-        ld a,(USPEED)
+.chart: ld a,(USPEED)           ; F12's docked menu enters here
         push af
         ld a,(DRAWBUF)          ; show the back buffer and draw the chart
         ld (SHOWBUF+1),a        ; in it (the other keeps the flight picture)
@@ -105,8 +105,8 @@ HUPD:   call FLIPW
 .o1:    sub 7
         ld l,a
         jr .cur
-.q:     cp 4                    ; A, Q: back to flight
-        jr c,.out
+.q:     cp 4                    ; A, Q: back to flight (SMC: F12 sets 8
+        jr c,.out               ; while docked, so SPACE leaves too)
         ld hl,(HDST)            ; SPACE: jump if 0 < distance <= fuel
         ld a,h
         or a
@@ -130,9 +130,50 @@ HUPD:   call FLIPW
         jr .w
 .f:     ld a,b
         call SETCUR
-        ld a,2                  ; tunnel over the chart: EOR-filled 4r x 2r
-                                ; rectangles about the centre (HMARK left
-                                ; EOR on)
+        call HTUN               ; tunnel over the chart (HMARK left EOR on)
+        ld (HJUMP),a            ; (NC here, C from .q: kept to .out's jp)
+.out:   ld hl,(KR+KACC)         ; KEYFR: turns summed while on the chart
+                                ; dropped (one LD each: KEYFR can't split
+                                ; it), speed restored; flags kept
+        ld (KR+KACC+2),hl
+        ld hl,(KP+KACC)
+        ld (KP+KACC+2),hl
+        pop hl
+        ld a,h
+        ld (USPEED),a
+        jp nc,FLY               ; jumped: start the new system
+.rep:   ld c,0                  ; the chart's buffer back to a flight (SMC:
+                                ; F12 makes it RET while docked)
+        ld a,VIEWH              ; picture: view clear, planet and sun not
+        call CLRLINES           ; drawn, dust at its old positions (EOR
+        call BSTB               ; still on from HMARK; this buffer's dust
+        call INV2               ; offset is the other one's, UDOLD, 6 <-> 8)
+        ld a,(UDOLD)
+        xor 6^8
+        ld l,a
+        ld h,DUST>>8
+        ld b,NDUST
+.d:     push bc
+        push hl
+        ld b,(hl)
+        inc hl
+        ld c,(hl)
+        call PLOT
+        pop hl
+        ld a,l
+        add a,DSZ
+        ld l,a
+        pop bc
+        djnz .d
+        ld a,(DRAWBUF)          ; show the other at once (STEPF draws this
+        xor (SCREEN^SCREEN_B)>>8 ; one again, and FLIPW shows it)
+        ld (SHOWBUF+1),a
+        ret
+
+;---- HTUN: the tunnel, in the current GMODE (EOR); A = CENY+, NC on return ---
+HTUN:   ld a,2                  ; EOR-filled 4r x 2r rectangles about the
+                                ; centre, r = 2..54: concentric rings
+                                ; (F12's launch and docking too)
 .e:     push af
         ld e,a
         add a,a
@@ -159,42 +200,6 @@ HUPD:   call FLIPW
         add a,2
         cp CENY
         jr c,.e
-        ld (HJUMP),a            ; (NC here, C from .q: kept to .out's jp)
-.out:   ld hl,(KR+KACC)         ; KEYFR: turns summed while on the chart
-                                ; dropped (one LD each: KEYFR can't split
-                                ; it), speed restored; flags kept
-        ld (KR+KACC+2),hl
-        ld hl,(KP+KACC)
-        ld (KP+KACC+2),hl
-        pop hl
-        ld a,h
-        ld (USPEED),a
-        jp nc,FLY               ; jumped: start the new system
-        ld c,0                  ; the chart's buffer back to a flight
-        ld a,VIEWH              ; picture: view clear, planet and sun not
-        call CLRLINES           ; drawn, dust at its old positions (EOR
-        call BSTB               ; still on from HMARK; this buffer's dust
-        call INV2               ; offset is the other one's, UDOLD, 6 <-> 8)
-        ld a,(UDOLD)
-        xor 6^8
-        ld l,a
-        ld h,DUST>>8
-        ld b,NDUST
-.d:     push bc
-        push hl
-        ld b,(hl)
-        inc hl
-        ld c,(hl)
-        call PLOT
-        pop hl
-        ld a,l
-        add a,DSZ
-        ld l,a
-        pop bc
-        djnz .d
-        ld a,(DRAWBUF)          ; show the other at once (STEPF draws this
-        xor (SCREEN^SCREEN_B)>>8 ; one again, and FLIPW shows it)
-        ld (SHOWBUF+1),a
         ret
 
 ;---- HMARK: the target at HCP: HTX, HTY, HDST; marker and text (EOR) --------

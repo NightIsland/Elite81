@@ -133,7 +133,8 @@ FLY:    di
         call CLRLINES
         call FLINIT
         call DINIT              ; F6 dashboard
-        call HINIT              ; F11: new game or arrival, then F8's CBINIT
+        call DKINIT             ; F12: launch, arrival (F11) or new game
+                                ; (F11, then docked); then F8's CBINIT
                                 ; (then F7's PLINIT: planet, sun, station)
         ld a,r
         ld (USEED),a
@@ -151,7 +152,8 @@ FLY:    di
         ld a,7
 .f:     ld (UFR),a
         call STEPF
-        call CBUPD              ; F8 combat, then F6's DASH
+        call DKUPD              ; F12 docking checks, then F8 combat and
+                                ; F6's DASH
         call HUPD               ; FLIPW: tactics and TIDY in the wait (P1),
                                 ; then F11's chart if C is down
         jr .lp
