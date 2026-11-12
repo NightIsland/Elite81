@@ -90,6 +90,8 @@ allow(C0, C0 + NSLOT * CSZ)
 allow(S['CASH'], S['CASH'] + 4)                         # P2a: bounties
 allow(S['CMDRX'], S['CMDRX'] + S['CMDRXSZ'])            # P2a: KILLS, RATING
 allow(S['HWN'], S['HWN'] + 512)                         # F7b sun half-widths, states (planet on)
+allow(S['GALAXY_START'], S['GALAXY_END'])               # TEMPORARY "S": SCHR's work bytes
+allow(S['SCL'], S['SCPX'] + 1)                          # and its text cursor
 LOW = (0x4009, 0xC000)
 
 def call(label, guard=True, **regs):
@@ -419,12 +421,12 @@ for typ, p, hit in ((T_COBRA, [20, -10, 40], True), (T_COBRA, [0, 0, 113], True)
     m.memory[S['UFR']] = 4
     cb()
     if hit:
-        check('collision', get(0, 'S_ENRG') == 0 and m.memory[S['DSHLD']] == 200 - S['CDMG'] + 4,
+        check('collision', get(0, 'S_ENRG') == 0 and m.memory[S['DSHLD']] == 200 - S['CDMG'] + 1,
               (typ, p, get(0, 'S_ENRG'), m.memory[S['DSHLD']]))
         cb()
         check('collision -> explosion', get(0, 'S_EXPL') == 1, (typ, p))
     else:
-        check('no collision', get(0, 'S_ENRG') == 90 and m.memory[S['DSHLD']] == 204, (typ, p))
+        check('no collision', get(0, 'S_ENRG') == 90 and m.memory[S['DSHLD']] == 201, (typ, p))
 
 # ---- OUCH, recharge, death --------------------------------------------------------------------
 for sh, en, d in ((100, 200, 24), (10, 100, 24), (0, 30, 12), (5, 3, 64), (255, 255, 64)):
@@ -439,7 +441,7 @@ reset()
 m.memory[S['DSHLD']], m.memory[S['DENRG']] = 250, 254
 m.memory[S['UFR']] = 7
 cb()
-check('recharge', (m.memory[S['DSHLD']], m.memory[S['DENRG']]) == (255, 255))
+check('recharge: 1 per update', (m.memory[S['DSHLD']], m.memory[S['DENRG']]) == (251, 255))
 m.memory[S['DSHLD']], m.memory[S['DENRG']] = 10, 1
 put_ship(0, [0, 0, 50], typ=T_SW)
 cb()                                    # collision in CBIDLE (P1) ...
@@ -475,11 +477,11 @@ for run in range(n_runs):
     for k in range(80):
         sh0 = m.memory[S['DSHLD']]
         cb()
-        if m.memory[S['DSHLD']] < sh0 + 4 and sh0 + 4 <= 255:
+        if m.memory[S['DSHLD']] < sh0 + 1 and sh0 + 1 <= 255:
             shots += 1
             ang = angle_to_us(0)
             check('fires only when aligned', ang < 14 and max(abs(c) for c in p) < 3072, (ang, p))
-        m.memory[S['DSHLD']] = 255 - 4 if m.memory[S['DSHLD']] >= 251 else m.memory[S['DSHLD']]
+        m.memory[S['DSHLD']] = 254 if m.memory[S['DSHLD']] >= 254 else m.memory[S['DSHLD']]
         if done is None and angle_to_us(0) < 11:
             done = k
     check('attack speed', get(0, 'S_SPEED') == CTYP[typ][1])
@@ -510,7 +512,7 @@ for case in ('flee', 'trader', 'safe', 'far'):
             m.memory[S['PLSAFE']] = 1
         m.memory[S['DSHLD']] = 200
         cb()
-        shots += m.memory[S['DSHLD']] < 204
+        shots += m.memory[S['DSHLD']] < 201
     if case == 'flee':
         check('flee: turns away', angle_to_us(0, away=True) < 10, angle_to_us(0, away=True))
         check('flee: no shots', shots == 0)
@@ -520,6 +522,33 @@ for case in ('flee', 'trader', 'safe', 'far'):
         check('safe zone: no shots', shots == 0 and angle_to_us(0) < 11)
     else:
         check('out of range: no shots', shots == 0 and angle_to_us(0) < 11)
+
+# ---- shields recharge 1 per update (user's play test); TEMPORARY "S" in the safe zone ------------------
+reset()
+m.memory[S['DSHLD']], m.memory[S['DENRG']] = 100, 100
+for fr in (1, 4, 7):
+    m.memory[S['UFR']] = fr
+    cb()
+check('shields +1 per update whatever the frames', (m.memory[S['DSHLD']], m.memory[S['DENRG']]) == (103, 103))
+SIX, SIY = S['SIX'], S['SIY']
+def scell(b): return [m.memory[SCR[b] + (SIY + r) * 32 + SIX // 8] for r in range(5)]
+for b in range(2):
+    m.memory[S['DRAWBUF']] = SCR[b] >> 8
+    for r in range(5):                              # junk in the cell first
+        m.memory[SCR[b] + (SIY + r) * 32 + SIX // 8] = 0x5A
+    m.memory[S['PLSAFE']] = 1
+    cb()
+    on = scell(b)
+    m.memory[S['PLSAFE']] = 0
+    cb()
+    off = scell(b)
+    blank = [BG] * 5
+    check('S cell: glyph in the safe zone, blank outside', off == blank and on != blank
+          and sum(bin(v ^ BG).count('1') for v in on) >= 7, (b, on, off))
+    m.memory[S['PLSAFE']] = 1
+    cb()
+    check('S drawn the same every update', scell(b) == on, b)
+    m.memory[S['PLSAFE']] = 0
 
 # ---- crosshair: ink in every update (P1 fix: STEPF leaves GMODE at EOR for the dust) ----------
 reset()

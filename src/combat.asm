@@ -32,7 +32,8 @@
 ;     Elite's thresholds (8 16 32 64 128 512 2560 6400 kills: Harmless,
 ;     Mostly Harmless, Poor, Average, Above Average, Competent, Dangerous,
 ;     Deadly, Elite = 0..8)
-;   crosshair redrawn (ink)
+;   crosshair redrawn (ink); TEMPORARY (SAFEIND): "S" below the compass
+;     while in the safe zone (user's testing aid, 12 Nov)
 ; Damage to us (OUCH): DSHLD absorbs, the rest comes off DENRG (F6 shows
 ; both).
 ;
@@ -95,6 +96,10 @@ EXPLEN  equ 48                  ; explosion frames
 NEDOT   equ 16                  ; dots in a cloud
 FIRER   equ $0C                 ; they fire within 3,072 units
 CLOSE   equ $02                 ; and break away within 512
+SAFEIND equ 1                   ; TEMPORARY: "S" while in the safe zone
+SIX     equ 192                 ; its byte (x 192-199), lines SIY..SIY+4
+SIY     equ VIEWH+22
+        ASSERT (SIX & 7) == 0 && SIY+4 < NLINES
 
 CLCD    equ CBWS                ; our laser's cooldown
 AYON    equ CBWS+1              ; AY found
@@ -352,11 +357,10 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         add a,a
         cp 1<<NSLOT
         jp nz,.sl
-        ld a,(UFR)              ; ---- recharge: shields UFR, energy 1
-        ld hl,DSHLD
-        add a,(hl)
-        jr nc,$+4
-        ld a,255
+        ld hl,DSHLD             ; ---- recharge: shields 1, energy 1 per
+        ld a,(hl)               ; update (user's play test, 12 Nov: shields
+        inc a                   ; +1 per frame outran every enemy's fire)
+        jr z,$+3
         ld (hl),a
         dec hl
         ld a,(hl)               ; DENRG
@@ -368,6 +372,23 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         ld hl,LCROSS            ; crosshair
         ld b,4
         call LINES
+        IF SAFEIND              ; TEMPORARY testing aid (user, 12 Nov; for the
+        ld bc,SIX<<8|SIY        ; architect to keep or drop): "S" on the
+        ld de,(SIX+7)<<8|(SIY+4) ; dashboard below the compass while in the
+        call CLRBOX             ; safe zone; that byte is cleared every update
+        ld a,(PLSAFE)           ; (nothing else draws there)
+        or a
+        jp z,DASH
+        ld a,(DRAWBUF)
+        add a,(SIY*32)>>8
+        ld h,a
+        ld l,(SIY*32)&255
+        ld (SCL),hl
+        ld a,SIX+1
+        ld (SCPX),a
+        ld a,$38                ; S
+        call SCHR
+        ENDIF
         jp DASH
 
 ;---- DEAD: GAME OVER in the view for 3 s, then start again -----------------
