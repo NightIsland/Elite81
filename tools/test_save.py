@@ -326,6 +326,15 @@ for dev in ('tape', 'api'):
         tload.append(t)
         check(f'{tag}: 7 restores it exactly', cmdr() == want and shown() == scr, (cmdr()[1:], want[1:]))
         check(f'{tag}: 7: writes, stack', not bad and m.sp == sp1, ([hex(x) for x in bad[:6]], hex(m.sp), hex(sp1)))
+        sn = mem(0x4000, 0xC000)        # launch: P2d's bodies from the loaded system
+        r, b = ROWS[5]
+        once[r] = b
+        run(WAIT, (S['STEPF'],))
+        once.clear()
+        check(f'{tag}: launch: bodies placed for its system (PLINIT after the load)',
+              rd16(S['SYSX']) == want[2] and m.memory[CURSYS] == n and cmdr()[0][:22] == want[0][:22])
+        m.set_memory_block(0x4000, sn)
+        m.sp, m.pc = sp1, WAIT
         for k in range(10):             # 7 and 6 again: the stack doesn't grow
             key(7 if k & 1 else 6)
         check(f'{tag}: repeated 6/7: stack steady, commander kept', m.sp == sp1 and cmdr() == want)
