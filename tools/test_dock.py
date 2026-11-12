@@ -8,7 +8,7 @@ CBUPD with nothing changed; near: docks (DOCK) when z > 0, |x|, |y| < z/2,
 DKSLOW or bumps (speed 0, station z + 256, DKDMG through OUCH).
 DOCKED (new game through DKINIT: F11's commander, then docked at Lave; keys
 1..5 on the port, MKEY trapped): the view is DATA's own picture of the target,
-rows 14..17 the menu, fuel and cash (MSX model, read back); 4 refuels 0.1 LY
+rows 19..22 fuel, cash and the key help (4x5 model, read back); 4 refuels 0.1 LY
 for 0.2 Cr until full or broke; 1 the market (SETCUR, MARKET), cash shown
 after; 2 F11's chart: O / P choose, Q / A / SPACE leave without a jump, then
 the data screen of the chosen star (independent galaxy model); 5 launches:
@@ -180,40 +180,41 @@ def tobytes(px):
             for k in range(8): v |= row[xb * 8 + k] << (7 - k)
             out.append(v ^ BG)
     return bytes(out)
-def text(px, col, row, s):              # MSX 6x8 (MCHR), EOR
+TXMX, TXMY = S['TXMX'], S['TXMY']
+def text(px, col, row, s):              # 4x5 (SCHR, F9c), EOR: 64 columns, 6-line rows
     for ch in s:
         if ch != ' ':
-            x0 = S['MX0'] + 6 * col
-            for yy, b in enumerate(fontdata.MSX[ch][:7]):
-                for xx in range(6):
+            for yy, b in enumerate(fontdata.SMALL[ch]):
+                for xx in range(3):
                     if b & (0x80 >> xx):
-                        px[row * 8 + yy][x0 + xx] ^= 1
+                        px[TXMY + 6 * row + yy][TXMX + 4 * col + xx] ^= 1
         col += 1
-        assert col <= 42, s
+        assert col <= 64, s
 def tenths(v): return f"{v // 10}.{v % 10}"
-def bottom_model(fuel, cr):             # rows DROW..: menu, fuel, cash
+HELP = '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH'
+def bottom_model(fuel, cr):             # rows DROW..: fuel, cash, blank, key help
     px = [[0] * 256 for _ in range(NL)]
-    text(px, 0, DROW, '1 MARKET 2 CHART 3 DATA 4 FUEL 5 LAUNCH')
-    text(px, 0, DROW + 2, f'FUEL: {tenths(fuel)} LIGHT YEARS')
-    text(px, 0, DROW + 3, 'CASH:')
+    text(px, 0, DROW, f'FUEL: {tenths(fuel)} LIGHT YEARS')
+    text(px, 0, DROW + 1, 'CASH:')
     c = tenths(cr)
-    text(px, S['DCASH'] - len(c), DROW + 3, c + ' CR')
+    text(px, S['DCASH'] - len(c), DROW + 1, c + ' CR')
+    text(px, 0, DROW + 3, HELP)
     return tobytes(px)[VSIZE:]
 GL = mktext.glyphs()
-MGLY = {tuple(g[:7]): c for c, g in fontdata.MSX.items() if c in GL}
+SGLY = {tuple(g): c for c, g in fontdata.SMALL.items() if c in GL}
 def ocr(buf, row):
     s = ''
-    for col in range(42):
-        x0 = S['MX0'] + 6 * col
+    for col in range(63):
+        x0 = TXMX + 4 * col
         g = []
-        for y in range(7):
+        for y in range(5):
             v = 0
-            for k in range(6):
+            for k in range(3):
                 x = x0 + k
-                if (m.memory[buf + (row * 8 + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
+                if (m.memory[buf + (TXMY + 6 * row + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
                     v |= 0x80 >> k
             g.append(v)
-        s += ' ' if not any(g) else MGLY.get(tuple(g), '#')
+        s += ' ' if not any(g) else SGLY.get(tuple(g), '#')
     return s.rstrip()
 def tunnel(px):
     for r in range(2, CENY, 2):
@@ -367,7 +368,7 @@ def screen_ok(name, n, fuel=None, cr=None):
           [ocr(DB, r) for r in range(DROW, DROW + 4)])
 screen_ok('docked at Lave', 7)
 rb = [ocr(DB, r) for r in range(DROW, DROW + 4)]
-check('read back', rb == ['1 MARKET 2 CHART 3 DATA 4 FUEL 5 LAUNCH', '', 'FUEL: 7.0 LIGHT YEARS', 'CASH:       100.0 CR'], rb)
+check('read back', rb == ['FUEL: 7.0 LIGHT YEARS', 'CASH:       100.0 CR', '', HELP], rb)
 check('read back: DATA ON LAVE', ocr(DB, 0) == 'DATA ON LAVE', ocr(DB, 0))
 shot = px_of(DB)
 

@@ -56,10 +56,11 @@ TOKENS = [
     ('', 'ALLOYS'), ('', '[T]'), ('', 'FIREARMS'), ('', '[T]'), ('', 'FURS'), ('', '[T]'),
     ('', 'MINERALS'), ('', '[T]'), ('', 'GOLD'), ('', '[KG]'), ('', 'PLATINUM'), ('', '[KG]'),
     ('', 'GEM-STONES'), ('', '[G]'), ('', 'ALIEN ITEMS'), ('', '[T]'),
-    # F12 docked (rows 14..17): menu, then "FUEL: " two rows down; " LIGHT YEARS"
-    # and "CASH:" on the next row (numbers printed between them by dock.asm)
-    ('DOCK', '1 MARKET 2 CHART 3 DATA 4 FUEL 5 LAUNCH{NL}{NL}FUEL: '),
+    # F12 docked (rows 19..22, 4x5): "FUEL: " x.x " LIGHT YEARS", "CASH:" n.n
+    # " CR" (numbers printed by dock.asm), a blank row, the key help
+    ('DOCK', 'FUEL: '),
     ('DOCK2', ' LIGHT YEARS{NL}CASH:'),
+    ('DOCK3', ' CR{NL}{NL}1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH'),
 ]
 NAMES = {n: i for i, (n, _) in enumerate(TOKENS) if n}
 END = 96

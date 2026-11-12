@@ -15,10 +15,11 @@
 ; speed >= DKSLOW we crash (energy 0: CBUPD shows GAME OVER); slower, we
 ; take DKDMG and bounce (speed 0, station 256 further ahead).
 ;
-; Docked (DOCKED): one buffer, drawn while shown.  View: data on the target
-; system (F11's HTX; set to the current system on docking).  Rows 14..17
-; (the dashboard's lines): the menu, fuel, cash.  Keys 1..5 (one port row,
-; like Elite's function keys):
+; Docked (DOCKED): one buffer, drawn while shown; all text 4x5 (F9c) through
+; TXAT/TPRINT/TNL.  View: data on the target system (F11's HTX; set to the
+; current system on docking).  Text rows 19..22 (the dashboard's lines):
+; fuel, cash, a blank row, the key help.  Keys 1..5 (one port row, like
+; Elite's function keys):
 ;   1 MARKET  F10's screen (SETCUR first; it covers all lines: redrawn after)
 ;   2 CHART   F11's chart session (HUPD.chart): O / P choose a target, which
 ;             then gets the data screen; SPACE, Q, A leave (no jump docked:
@@ -52,9 +53,9 @@ DKROOF  equ 20                  ; |P.roof| < DKROOF units (the slot is
                                 ; +-4 x +-12: Coriolis 10 x 30 x 0.3875)
 DKBEH   equ 400                 ; launch: the station this far behind us
 DKFP    equ 2                   ; fuel: 0.2 Cr per 0.1 LY (Elite)
-DCASH   equ 17                  ; cash ends before this column (row 17)
-DROW    equ VIEWH/8             ; menu row (14): the dashboard's lines
-        ASSERT DROW*8 == VIEWH && DROW+4 <= NLINES/8
+DCASH   equ 17                  ; cash ends before this column
+DROW    equ 19                  ; fuel row (4x5 text rows, F9c): the
+        ASSERT TXMY+6*DROW >= VIEWH && TXMY+6*(DROW+3)+5 <= NLINES ; dashboard's lines
         ASSERT DKR < 256 && (SLOTS & $FF) == 0 && SLOTS+NSLOT*SHIPSZ <= SLOTS+256
 
 DOCK_START:
@@ -154,13 +155,13 @@ DOCKED: call DISPON             ; (a new game: the display is not on yet)
         call DTUN
         jp FLY
 
-; .bot: rows DROW.. cleared; menu, fuel, cash
+; .bot: lines VIEWH.. cleared; fuel, cash, key help (rows DROW..DROW+3)
 .bot:   ld c,VIEWH
         ld a,NLINES-VIEWH
         call CLRLINES
         ld bc,DROW
         call TXAT
-        ld a,TK_DOCK            ; menu, then "FUEL: " two rows down
+        ld a,TK_DOCK            ; "FUEL: "
         call TPRINT
         ld hl,(FUEL)
         call TNUMD
@@ -169,7 +170,7 @@ DOCKED: call DISPON             ; (a new game: the display is not on yet)
         ld e,1
         ld a,DCASH
         call MNUMC
-        ld a,TK_CR
+        ld a,TK_DOCK3           ; " CR", a blank row, the key help
         jp TPRINT
 
 DTUN:   ld a,GM_EOR             ; F11's tunnel in EOR

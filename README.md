@@ -21,14 +21,14 @@ Load `build/elite81.p` in an emulator set to **32K RAM with WRX hi-res enabled**
 (real hardware: WRX-capable 32K RAM such as ZXpand+). It autoruns.
 
 `build/elite81.p` starts docked at Lave (F12): the view shows data on the
-target system, the bottom rows the menu, fuel and cash; keys 1 market, 2
-chart (O / P choose a target, Q / A / SPACE back: its data follows; no jump
-while docked), 3 data, 4 refuel (0.2 Cr per 0.1 LY), 5 launch (tunnel, then
-flight with the station behind and the planet ahead).  To dock, fly round to
-the planet side of the station, roll until its slot looks wide (it spins),
-and come in slowly: within 2r of it with the slot facing us (within ~27
-degrees), dead ahead (|x|, |y| < z/2) and horizontal (within ~34 degrees)
-you dock; otherwise you bump (damage) below speed 5, or crash above it.
+target system, the bottom rows fuel, cash and the keys: 1 market, 2 chart
+(O / P choose a target, Q / A / SPACE back: its data follows; no jump while
+docked), 3 data, 4 refuel (0.2 Cr per 0.1 LY), 5 launch (tunnel, then flight
+with the station behind and the planet ahead).  To dock, fly round to the
+planet side of the station, roll with its spin until the slot is level
+(within ~20 degrees), line up on the slot itself and come in below 40% speed
+(SP bar).  Anything else is a bump (damage, pushed back) below speed 5 and a
+crash above it.  The tolerances are the DOCKING constants in src/dock.asm.
 GAME OVER restarts docked at Lave with a new commander.  In flight: O/P roll, Q/A dive/climb, SPACE/Z faster/
 slower, M fire (keys read every frame; ZXpand+ joystick too; roll/pitch
 rates and ramps: the HANDLING constants in `src/flight.asm`); up to three
