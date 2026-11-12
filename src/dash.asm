@@ -1,17 +1,26 @@
 ;=============================================================================
-; dash.asm - F6: dashboard and 3D scanner
+; dash.asm - F6: dashboard and 3D scanner; P2b: Elite/ELEET06 layout
 ;
-; The dashboard is lines VIEWH..NLINES-1 (32 lines) of both buffers:
-;   left    SH / EN / SP bars (ink spans from BARX, 4 lines, 0-63 px)
+; The dashboard is lines VIEWH..NLINES-1 (32 lines) of both buffers, in three
+; panels split by vertical rules (LDIV, RDIV), labels in the 4x5 font
+; (SCHR), rows ROWn 6 lines apart (label 5 lines, bar on its middle 3):
+;   left    FS AS (both our one shield), FU (fuel), CT LT (labels only,
+;           for later): bars from LBX, 0-BARW px
 ;   centre  scanner: ellipse SCA x SCB at SCX,SCY with a 45-degree view V;
-;           one blip per slot: 2x2 head on a 1-px stick (Elite's SCAN)
-;   right   RL / DC markers (2x4, +-12 px about MRKX), compass circle with
-;           a dot toward the target (2x2 in front, 1x2 behind)
+;           one blip per slot: 2x2 head on a 1-px stick (Elite's SCAN);
+;           compass circle top right with a dot toward the target (2x2 in
+;           front, 1x2 behind)
+;   right   SP bar; RL, DC markers (2x5, +-MRKH px about MRKX, scaled so
+;           +-RLIM / +-PLIM reach end to end); EN: four energy banks of 64
+;           (2-line bars from BKROW, the bottom bank fills first)
+; Every bar is length = value * K / 256 with K from its full value, so each
+; reaches BARW at full.
 ; DINIT draws the static frame into buffer A and copies it to B.  Per update
 ; DASH redraws only what changed in DRAWBUF's buffer, against that buffer's
-; last-drawn state (DSTA, DSTSZ apart): bars grow in ink or shrink in paper;
-; markers, compass dot and blips are EOR'd off at their old place and on at
-; the new one, so the frame under them is restored exactly.
+; last-drawn state (DSTA, DSTSZ apart): a bar whose value changed grows in
+; ink or shrinks in paper; markers, compass dot and blips are EOR'd off at
+; their old place and on at the new one, so the frame under them is restored
+; exactly.
 ;
 ; Scanner mapping (word high bytes h of x, y, z, valid -64..63; a slot whose
 ; 24-bit coordinate is outside -16384..16383 is not shown):
@@ -22,9 +31,9 @@
 ; Compass: |x|,|y|,|z| scaled alike to <= 63, len = isqrt(sum of squares),
 ; d = c*CDOT/len (recomputed only when the scaled vector changes).
 ;
-; Inputs: USPEED, KR+KRATE (roll), KP+KRATE (pitch) from F5/F8b; DENRG, DSHLD (0-255,
-; F8 to write; DINIT sets 255); DCPTR = block with 24-bit S_X,S_Y,S_Z and
-; S_TYPE ($FF = none), 0 = none.  DINIT points it at slot 0 until F7.
+; Inputs: USPEED, KR+KRATE (roll), KP+KRATE (pitch) from F5/F8b; DENRG, DSHLD
+; (0-255, F8; DINIT sets 255); FUEL (F11, 0-FUELMX); DCPTR = block with 24-bit
+; S_X,S_Y,S_Z and S_TYPE ($FF = none), 0 = none (F7 points it at the planet).
 ;
 ; Entry points (none touch IX, IY or AF'; MKSQ must have run)
 ;   DINIT    clear the dashboard of both buffers, draw the frame in both,
@@ -39,16 +48,36 @@ SCA     equ 47
 SCB     equ 15
 YTOP    equ VIEWH+2             ; head row limits (head covers row-1, row)
 YBOT    equ NLINES-1
-CPX     equ 240                 ; compass centre, circle radius, dot radius
-CPY     equ SCY
-CPR     equ 12
-CDOT    equ 10
-BARX    equ 16                  ; bars start (after a 2-char label)
-MRKX    equ 208                 ; roll / pitch marker centre
-ROW0    equ VIEWH+2             ; text rows (8 lines); bars and markers
-ROW1    equ VIEWH+11            ; on rows ROWn+2..ROWn+5
-ROW2    equ VIEWH+20
-        ASSERT NLINES-VIEWH == 32
+LDIV    equ 48                  ; panel rules
+RDIV    equ 208
+CPX     equ 196                 ; compass centre, circle radius, dot radius
+CPY     equ VIEWH+10
+CPR     equ 8
+CDOT    equ 6
+ROW0    equ VIEWH+2             ; text rows (6 lines): label on ROWn..+4,
+ROW1    equ VIEWH+8             ; bar on ROWn+1..+3, marker on ROWn..+4
+ROW2    equ VIEWH+14
+ROW3    equ VIEWH+20
+ROW4    equ VIEWH+26
+LX      equ 2                   ; labels: left, right
+RX      equ 210
+LBX     equ 14                  ; bars start: left, right panel
+RBX     equ 222
+BARW    equ 31                  ; bar length at full
+BARH    equ 3                   ; bar lines (banks: 2)
+BKROW   equ VIEWH+20            ; energy banks: tops BKROW, +3, +6, +9
+MRKX    equ RBX+14              ; roll / pitch marker centre (even)
+MRKH    equ 14                  ; marker offset at full rate
+MRKL    equ 5                   ; marker lines
+KOF     macro full              ; bar K: full value -> BARW
+        db (BARW*256+full-1)/full
+        endm
+RLK     equ (MRKH*128+RLIM-1)/RLIM      ; marker offset = |rate|*K/128
+PLK     equ (MRKH*128+PLIM-1)/PLIM
+        ASSERT NLINES-VIEWH == 32 && BKROW+11 <= NLINES && ROW4+5 <= NLINES
+        ASSERT RLK < 256 && PLK < 256 && (MRKX & 1) == 0
+        ASSERT LBX+BARW < LDIV && RBX+BARW < 256 && MRKX+MRKH+1 < 256
+        ASSERT SCX+48+2 < CPX-CPR && CPX+CPR < RDIV && CPY-CPR > VIEWH
 
 DENRG   equ DASHWS              ; inputs (F8)
 DSHLD   equ DASHWS+1
@@ -61,9 +90,11 @@ DOP     equ DASHWS+18           ; next object state
 DEAB    equ DASHWS+20           ; ellipse: b, a, cy, cx
 DFIT    equ DASHWS+24           ; compass work: 3 x 24-bit
 DCRAW   equ DASHWS+33           ; target position of the last DCN (9)
-DSTA    equ DASHWS+$40          ; per buffer: bars SH, EN, SP (length), then
-DSTSZ   equ 32                  ; 3-byte objects: RL, DC, compass, NSLOT blips
-        ASSERT 3+3*(3+NSLOT) <= DSTSZ && DSTA+2*DSTSZ <= DASHWS+256
+DSTA    equ DASHWS+$40          ; per buffer: values drawn by the bars FS, AS,
+DSTSZ   equ 33                  ; FU, SP, then DENRG, banks 1-4 (bottom first),
+NBARS   equ 9                   ; then 3-byte objects: RL, DC, compass, blips
+        ASSERT NBARS+3*(3+NSLOT) <= DSTSZ && DSTA+2*DSTSZ <= DASHWS+256
+        ASSERT (DSTA+2*DSTSZ-1)>>8 == DASHWS>>8     ; inc l over the state
         ASSERT (DASHWS & $FF) == 0
 
 DASH_START:
@@ -100,18 +131,43 @@ DINIT:  ld a,(DRAWBUF)
         ld bc,CPR*256+CPR
         ld de,CPX*256+CPY
         call ELL
-        ld de,DLAB              ; labels
+        ld de,DLAB              ; labels (4x5): x, line, rows, 2 chars a row
 .t:     ld a,(de)
         cp $FE
         jr z,.te
-        ld b,a
-        inc de
-        ld a,(de)
         ld c,a
         inc de
-        call ADDR
-        call PSTR
+        ld a,(de)
         inc de
+        ld l,a
+        ld h,SCREEN>>(8+5)      ; HL = SCREEN + 32 * line
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld a,(de)
+        inc de
+        ld b,a
+.r:     push bc
+        push hl
+        ld (SCL),hl
+        ld a,c
+        ld (SCPX),a
+        ld b,2
+.c:     ld a,(de)
+        inc de
+        push bc
+        push de
+        call SCHR
+        pop de
+        pop bc
+        djnz .c
+        pop hl
+        ld bc,6*32
+        add hl,bc
+        pop bc
+        djnz .r
         jr .t
 .te:    ld hl,SCREEN+VIEWH*32   ; same frame in B
         ld de,SCREEN_B+VIEWH*32
@@ -129,6 +185,7 @@ DINIT:  ld a,(DRAWBUF)
         ld (hl),0
         ldir
         ret
+        ASSERT (SCREEN & $1FFF) == 0
 
 ;---- DASH -------------------------------------------------------------------
 DASH:   ld a,(DRAWBUF)
@@ -136,36 +193,58 @@ DASH:   ld a,(DRAWBUF)
         ld hl,DSTA
         jr z,.b
         ld hl,DSTA+DSTSZ
-.b:     ld a,(DSHLD)            ; ---- bars
-        rrca
-        rrca
-        and 63
-        ld c,ROW0+2
-        call BAR
-        ld a,(DENRG)
-        rrca
-        rrca
-        and 63
-        ld c,ROW1+2
-        call BAR
-        ld a,(USPEED)           ; 1.5 * speed: 0-60
-        ld b,a
-        srl a
-        add a,b
-        ld c,ROW2+2
-        call BAR
-        ld (DOP),hl
+.b:     ld de,DBSH              ; ---- bars: FS, AS (one shield)
+        ld a,(DSHLD)
+        ld c,ROW0+1
+        call BARV
+        ld a,(DSHLD)
+        ld c,ROW1+1
+        call BARV
+        ld de,DBFU              ; FU
+        ld a,(FUEL)
+        ld c,ROW2+1
+        call BARV
+        ld de,DBSP              ; SP
+        ld a,(USPEED)
+        ld c,ROW0+1
+        call BARV
+        ld a,(DENRG)            ; energy banks of 64, bottom first
+        cp (hl)                 ; (skipped while the energy is unchanged)
+        ld (hl),a
+        inc hl                  ; (no flags)
+        jr nz,.kb
+        inc l
+        inc l
+        inc l
+        inc l
+        jr .ke
+.kb:    ld de,DBEN
+        ld c,BKROW+9
+        ld b,4
+.k:     push bc
+        push af
+        cp 64
+        jr c,.k1
+        ld a,63
+.k1:    call BARV
+        pop af
+        pop bc
+        sub 64
+        jr nc,.k2
+        xor a
+.k2:    dec c
+        dec c
+        dec c
+        djnz .k
+.ke:    ld (DOP),hl
         ld a,(KR+KRATE)         ; ---- roll, pitch markers (F8b rates)
-        sra a
-        IF RLIM > 24
-        sra a
-        ENDIF
-        ld c,ROW0+2
-        call MARK
+        ld e,RLK
+        ld c,ROW1
+        call MARKR
         ld a,(KP+KRATE)
-        sra a
-        ld c,ROW1+2
-        call MARK
+        ld e,PLK
+        ld c,ROW2
+        call MARKR
         ld hl,(DCPTR)           ; ---- compass
         ld a,h
         or l
@@ -232,29 +311,52 @@ DASH:   ld a,(DRAWBUF)
         djnz .sl
         ret
 
-; BAR: A = length (0-63), (HL) = length drawn, C = top row: 4 lines from
-; BARX, drawing only the difference (then GMODE ink).  HL += 1.  Clobbers
-; A, BC, DE
-BAR:    ld b,(hl)
+; BARV: A = value, (HL) = value drawn (updated), C = top line, DE = bar
+; (K, x, lines): length = value*K/256 from x, drawing only the difference
+; (then GMODE ink).  HL += 1, DE kept.  Clobbers A, BC
+BARV:   ld b,(hl)
         ld (hl),a
         inc hl
         cp b
         ret z
         push hl
-        ld e,GM_INK
-        jr nc,.g                ; grow: ink old..new-1
-        ld e,GM_PAPER           ; shrink: paper new..old-1
-        ld d,b
-        ld b,a
+        push de
+        push bc                 ; C = line
+        ld h,b
+        ex de,hl                ; HL = bar, D = old value
+        ld e,(hl)               ; K
+        inc hl
+        push hl
+        push de
+        call MUL8               ; new length
+        pop de
+        ld c,a
         ld a,d
-.g:     add a,BARX-1
+        push bc
+        call MUL8               ; old length
+        pop bc
+        ld b,a                  ; B = old, C = new length
+        pop hl                  ; x, lines
+        ld a,c
+        cp b
+        jr z,.x
+        ld e,GM_INK             ; grow: ink old..new-1
+        jr nc,.g
+        ld e,GM_PAPER           ; shrink: paper new..old-1
+        ld a,b
+        ld b,c
+.g:     dec a                   ; A = last, B = first (lengths)
+        add a,(hl)
         ld d,a
         ld a,b
-        add a,BARX
+        add a,(hl)
         ld b,a
+        inc hl
         ld a,e
         call GMODE
-        ld a,4
+        ld a,(hl)
+        pop hl
+        ld c,l
 .r:     push af
         push bc
         push de
@@ -267,18 +369,48 @@ BAR:    ld b,(hl)
         jr nz,.r
         ld a,GM_INK
         call GMODE
+        jr .y
+.x:     pop bc
+.y:     pop de
         pop hl
         ret
 
-; MARK: A = offset from MRKX, C = top row: 2x4 marker object
-MARK:   add a,MRKX
+; MUL8: HL = A*E unsigned, A = H.  Clobbers B, D (not when A = 0)
+MUL8:   ld h,a
+        ld l,0
+        or a
+        ret z
+        ld d,l
+        ld b,8
+.l:     add hl,hl
+        jr nc,.n
+        add hl,de
+.n:     djnz .l
+        ld a,h
+        ret
+
+; MARKR: A = rate (signed), E = K, C = top line: marker at MRKX +
+; |rate|*K/128 (rate's sign), 2x5 object
+MARKR:  ld b,a
+        bit 7,a
+        jr z,.p
+        neg
+.p:     push bc
+        call MUL8
+        add hl,hl
+        ld a,h
+        pop bc
+        bit 7,b
+        jr z,.q
+        neg
+.q:     add a,MRKX
         and $FE
         ld hl,DNEW
         ld (hl),a
         inc hl
         ld (hl),c
         inc hl
-        ld (hl),4
+        ld (hl),MRKL
 DOBJC:  ld de,DRCOL
 DOBJP:  ld hl,(DOP)
         call DOBJ
@@ -648,16 +780,22 @@ EPT:    push af                 ; B, C = point at angle A
 
 ;---- data -------------------------------------------------------------------
 DFRAME  db 0,VIEWH,255,VIEWH                    ; rule
+        db LDIV,VIEWH+1,LDIV,NLINES-1           ; panel rules
+        db RDIV,VIEWH+1,RDIV,NLINES-1
         db SCX,SCY,SCX-32,SCY-11                ; scanner: 45-degree view
         db SCX,SCY,SCX+32,SCY-11
-        db MRKX-12,ROW0+7,MRKX+13,ROW0+7        ; marker tracks
-        db MRKX-12,ROW1+7,MRKX+13,ROW1+7
         db $FF
-DLAB    db 0,ROW0,$38,$2D,$FF                   ; SH  (ZX81 codes)
-        db 0,ROW1,$2A,$33,$FF                   ; EN
-        db 0,ROW2,$38,$35,$FF                   ; SP
-        db 176,ROW0,$37,$31,$FF                 ; RL
-        db 176,ROW1,$29,$28,$FF                 ; DC
+DLAB    db LX,ROW0,5,$2B,$38,$26,$38,$2B,$3A,$28,$39,$31,$39    ; FS AS FU CT LT
+        db RX,ROW0,3,$38,$35,$37,$31,$29,$28    ; SP RL DC  (ZX81 codes)
+        db RX,BKROW+3,1,$2A,$33                 ; EN
         db $FE
+DBSH    KOF 255                                 ; bars: K, x, lines
+        db LBX,BARH
+DBFU    KOF FUELMX
+        db LBX,BARH
+DBSP    KOF SPMAX
+        db RBX,BARH
+DBEN    KOF 63
+        db RBX,2
 
 DASH_END:

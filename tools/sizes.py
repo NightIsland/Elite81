@@ -9,6 +9,7 @@ MODULES = {'MAIN': 'F0', 'DISPLAY': 'F1', 'GFX': 'F2', 'MATHS': 'F3',
            'SHIP': 'F4', 'FLIGHT': 'F5', 'DASH': 'F6', 'PLANET': 'F7',
            'COMBAT': 'F8', 'GALAXY': 'F9', 'MARKET': 'F10', 'HYPER': 'F11',
            'DOCK': 'F12', 'SAVE': 'F13'}
+PHASE2 = {'P2b': 'F6'}         # phase-2 rows whose "+N" extends one feature's module
 UNBUDGETED = {'TEST'}           # test cards etc.: reported, never checked
 STATIC = {'MTAB': 512, 'BLUE': 1500, 'TEXT': 1200, 'FONT': 260}  # static data: fixed budgets, not code
 
@@ -30,10 +31,10 @@ for line in open(planfile):
         n = re.match(r'[\d,]+', c[4])
         if n:
             budget[c[1]] = budget.get(c[1], 0) + int(n.group().replace(',', ''))
-    elif len(c) > 5 and re.fullmatch(r'F\d+[a-z]', c[1]):    # extension: F2b adds
-        n = re.match(r'\+([\d,]+)', c[4])                     # "+250" to F2's module
+    elif len(c) > 5 and (re.fullmatch(r'F\d+[a-z]', c[1]) or c[1] in PHASE2):  # extension: F2b
+        n = re.match(r'\+([\d,]+)', c[4])                     # adds "+250" to F2's module
         if n:
-            f = c[1][:-1]
+            f = PHASE2.get(c[1], c[1][:-1])
             budget[f] = budget.get(f, 0) + int(n.group(1).replace(',', ''))
 budget.update({k: int(v) for k, v in over.items()})
 

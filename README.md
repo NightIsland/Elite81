@@ -39,8 +39,10 @@ chart (flight pauses): O / P pick a star, row 0 shows "NAME d.d/f.f"
 falls by the distance; 7.0 LY at the start, refuel when docked), Q or
 A goes back to flight.  After a jump the new system starts with its planet
 ahead and the station 34,768 units out (outside the safe zone).  The bottom 32 lines are the F6
-dashboard: SH/EN/SP bars, scanner with a blip per ship, RL/DC markers,
-compass (pointing at slot 0's ship until F7 adds the planet).
+dashboard, laid out as Elite (P2b): left FS/AS (shield) and FU (fuel) bars,
+CT/LT labels for later; centre the scanner with a blip per ship and the
+compass (pointing at the planet); right SP bar, RL/DC markers and the four
+energy banks (EN).
 `build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between
 z = 146 and 654, double buffered (screens at $8000/$9200).
 `build/galaxy.p` is the F9 viewer: short-range chart or data screen of the

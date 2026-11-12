@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""F6 tests: dashboard and scanner in the Z80 emulator.
+"""F6 tests: dashboard and scanner in the Z80 emulator (P2b: Elite/ELEET06
+layout, 4x5 labels, fuel gauge, energy banks, rate markers scaled).
 
-Frame (DINIT) pixel-exact against a Python model (rule, view V, marker
-tracks, ellipse chords from SINTAB, labels EORed from a random stand-in
-font) and identical in both buffers; DASH against a model of every dynamic
+Frame (DINIT) pixel-exact against a Python model (rule, panel rules, view V,
+ellipse chords from SINTAB, labels EORed in the game's 4x5 font) and
+identical in both buffers; bars at zero / mid / full and markers at
++-full rate reaching end to end; DASH against a model of every dynamic
 element (bar spans; EOR markers, compass dot, scanner blips with sticks) over
 random sequences on alternating buffers, including no-change updates, 24-bit
 and out-of-range positions, empty slots and the compass target switching;
@@ -32,15 +34,18 @@ SCR = {0: S['SCREEN'], 1: S['SCREEN_B']}
 INVERT = S['BG'] == 0xFF
 SL, SZ, NSLOT, WS = S['SLOTS'], S['SHIPSZ'], S['NSLOT'], S['DASHWS']
 SCX, SCY, YTOP, YBOT = S['SCX'], S['SCY'], S['YTOP'], S['YBOT']
-CPX, CPY, CDOT, BARX, MRKX = S['CPX'], S['CPY'], S['CDOT'], S['BARX'], S['MRKX']
-ROW = [S['ROW0'], S['ROW1'], S['ROW2']]
+CPX, CPY, CDOT, MRKX = S['CPX'], S['CPY'], S['CDOT'], S['MRKX']
+ROW = [S['ROW%d' % i] for i in range(5)]
+LBX, RBX, BARW, BARH, BKROW = S['LBX'], S['RBX'], S['BARW'], S['BARH'], S['BKROW']
+MRKH, MRKL, NBARS = S['MRKH'], S['MRKL'], S['NBARS']
+KOF = lambda full: (BARW * 256 + full - 1) // full      # bar K: full value -> BARW
+KSH, KFU, KSP, KEN = KOF(255), KOF(S['FUELMX']), KOF(S['SPMAX']), KOF(63)
+RLK, PLK = S['RLK'], S['PLK']
 TARGET = 0xBF00                         # a free upper-RAM block for compass targets (emulator only)
 
 m = z80.Z80Machine()
 z81.load(m, a.p, S)
 rnd = random.Random(6)
-FONT = bytes(rnd.randrange(256) for _ in range(512))
-m.set_memory_block(0x1E00, FONT)        # stand-in ROM font (the ROM is not in the repo)
 TRAP = 0x3FF0
 m.memory[TRAP] = 0x76
 m.set_breakpoint(TRAP)
@@ -66,11 +71,12 @@ def view(b): return mem(SCR[b], SCR[b] + VH * 32)
 ALLOWED = set()
 def allow(lo, hi): ALLOWED.update(range(lo, hi))
 allow(S['STACKTOP'] - 96, S['STACKTOP'])
-for mod in ('DASH', 'GFX', 'FLIGHT', 'SHIP'):
+for mod in ('DASH', 'GFX', 'FLIGHT', 'SHIP', 'GALAXY'):   # GALAXY: DRAWG's SMC (labels)
     allow(S[mod + '_START'], S[mod + '_END'])
 allow(S['M32'], S['M32'] + 3)
 allow(S['KEYS'], S['KEYS'] + 8)
 allow(WS, WS + 256)
+allow(S['SCL'], S['SCPX'] + 1)          # P2b: the 4x5 text cursor (DINIT's labels)
 LOW = (0x4009, 0xC000)
 
 def call(label, scr_ok=None, **regs):
@@ -139,20 +145,28 @@ def ell(d, ax, by, cx, cy):
         q = pt(t & 255)
         model_line(d, q[0], q[1], p[0], p[1])
         p = q
-def text(d, x, y, codes):
-    for k, c in enumerate(codes):
-        for r in range(8):
-            g = FONT[(c & 63) * 8 + r] ^ (0xFF if c & 128 else 0)
-            d[(y + r - VH) * 32 + (x >> 3) + k] ^= g
+def text(d, x, y, s):
+    """4x5 labels as SCHR draws them: EOR, glyph bits 7-5, 4 px a character."""
+    for ch in s:
+        c = 0x26 + ord(ch) - 65
+        g = S['FSML'] + 5 * m.memory[S['GIDX'] + c - S['GF0']]
+        for r in range(5):
+            bits = m.memory[g + r]
+            for b in range(8):
+                if bits & (0x80 >> b): eor(d, x + b, y + r)
+        x += 4
 def model_frame():
     d = blankdash()
-    for x0, y0, x1, y1 in [(0, VH, 255, VH), (SCX, SCY, SCX - 32, SCY - 11), (SCX, SCY, SCX + 32, SCY - 11),
-                           (MRKX - 12, ROW[0] + 7, MRKX + 13, ROW[0] + 7), (MRKX - 12, ROW[1] + 7, MRKX + 13, ROW[1] + 7)]:
+    for x0, y0, x1, y1 in [(0, VH, 255, VH), (S['LDIV'], VH + 1, S['LDIV'], NL - 1), (S['RDIV'], VH + 1, S['RDIV'], NL - 1),
+                           (SCX, SCY, SCX - 32, SCY - 11), (SCX, SCY, SCX + 32, SCY - 11)]:
         model_line(d, x0, y0, x1, y1)
     ell(d, S['SCA'], S['SCB'], SCX, SCY)
     ell(d, S['CPR'], S['CPR'], CPX, CPY)
-    for x, y, s in [(0, ROW[0], 'SH'), (0, ROW[1], 'EN'), (0, ROW[2], 'SP'), (176, ROW[0], 'RL'), (176, ROW[1], 'DC')]:
-        text(d, x, y, [0x26 + ord(ch) - 65 for ch in s])
+    for i, lab in enumerate(('FS', 'AS', 'FU', 'CT', 'LT')):
+        text(d, S['LX'], ROW[i], lab)
+    for i, lab in enumerate(('SP', 'RL', 'DC')):
+        text(d, S['RX'], ROW[i], lab)
+    text(d, S['RX'], BKROW + 3, 'EN')
     return d
 
 def coord_h(v):
@@ -194,19 +208,34 @@ def compass():
     x = (CPX + (-d[0] if v[0] < 0 else d[0])) & 0xFE
     top = CPY - 1 + (d[1] if v[1] < 0 else -d[1])
     return x, top, v[2] < 0
+def bars():
+    """(x, top line, length, lines) of every bar for the current inputs."""
+    rd = lambda lab, o=0: m.memory[S[lab] + o]
+    sh, en = rd('DSHLD'), rd('DENRG')
+    out = [(LBX, ROW[0] + 1, sh * KSH >> 8, BARH), (LBX, ROW[1] + 1, sh * KSH >> 8, BARH),
+           (LBX, ROW[2] + 1, rd('FUEL') * KFU >> 8, BARH), (RBX, ROW[0] + 1, rd('USPEED') * KSP >> 8, BARH)]
+    for j in range(4):                                  # banks of 64, bottom (bank 1) first
+        out.append((RBX, BKROW + 9 - 3 * j, min(63, max(0, en - 64 * j)) * KEN >> 8, 2))
+    return out
+def markers():
+    """(offset from MRKX, top line) of the roll and pitch markers."""
+    out = []
+    for lab, k, r in (('KR', RLK, ROW[1]), ('KP', PLK, ROW[2])):
+        v = s8(m.memory[S[lab] + S['KRATE']])
+        o = abs(v) * k >> 7
+        out.append((-o if v < 0 else o, r))
+    return out
 def expected():
     """Dashboard bytes the current inputs should give (frame + bars + objects)."""
     d = bytearray(FRAME)
     rd = lambda lab, o=0: m.memory[S[lab] + o]
-    sp = rd('USPEED')
-    for r, L in zip(ROW, [rd('DSHLD') >> 2, rd('DENRG') >> 2, sp + (sp >> 1)]):
-        for y in range(r + 2, r + 6):
-            for x in range(BARX, BARX + L):
+    for x0, r, L, h in bars():
+        for y in range(r, r + h):
+            for x in range(x0, x0 + L):
                 ink(d, x, y)
-    rsh = 1 if S['RLIM'] <= 24 else 2                  # F8b: rates in KR, KP
-    for off, r in ((s8(rd('KR', S['KRATE'])) >> rsh, ROW[0]), (s8(rd('KP', S['KRATE'])) >> 1, ROW[1])):
+    for off, r in markers():
         x = (MRKX + off) & 0xFE
-        for y in range(r + 2, r + 6):
+        for y in range(r, r + MRKL):
             eor(d, x, y); eor(d, x + 1, y)
     c = compass()
     if c:
@@ -244,8 +273,9 @@ def put_ship(i, x, y, z, typ=0):
     m.memory[blk + S['S_TYPE']] = typ
 def clear_ships():
     for i in range(NSLOT): m.memory[SL + i * SZ + S['S_TYPE']] = 0xFF
-def set_inputs(speed=0, roll=0, pitch=0, en=255, sh=255):
+def set_inputs(speed=0, roll=0, pitch=0, en=255, sh=255, fuel=None):
     m.memory[S['USPEED']] = speed
+    m.memory[S['FUEL']] = S['FUELMX'] if fuel is None else fuel
     m.memory[S['KR'] + S['KRATE']] = roll & 255
     m.memory[S['KP'] + S['KRATE']] = pitch & 255
     m.memory[S['DENRG']], m.memory[S['DSHLD']] = en, sh
@@ -274,13 +304,31 @@ for k, (x, y, z) in enumerate(POS):
         setbuf(b)
         dash_check('placement')
     bx = blip_of(SL)
-    got = tuple(m.memory[S['DSTA'] + 3 + 3 * (3 + 0) + j] for j in range(3))
+    got = tuple(m.memory[S['DSTA'] + NBARS + 3 * (3 + 0) + j] for j in range(3))
     want = (bx[0], bx[1], bx[2])
     check('placement state', got == want, f"{got} vs {want}")
     print(f"  ({x:6},{y:6},{z:6}) -> {got[0]:3} {got[1]:3} {got[2]:3}")
 put_ship(0, 16384, 0, 0)                    # out of range: not shown
 setbuf(0); dash_check('out of range')
-check('out of range state', m.memory[S['DSTA'] + 12] == 0)
+check('out of range state', m.memory[S['DSTA'] + NBARS + 9] == 0)
+
+# ---- P2b: bars at zero / mid / full, markers at +-full rate ----------------------------------
+clear_ships()
+for sp, ro, pi, en, sh, fu in ((0, -S['RLIM'], -S['PLIM'], 0, 0, 0), (S['SPMAX'] // 2, 0, 0, 128, 128, S['FUELMX'] // 2),
+                               (S['SPMAX'], S['RLIM'], S['PLIM'], 255, 255, S['FUELMX'])):
+    set_inputs(sp, ro, pi, en, sh, fu)
+    for b in (0, 1):
+        setbuf(b); dash_check('min/mid/max')
+    L = [x[2] for x in bars()]
+    if en == 255:
+        check('bars full', L == [BARW] * 8, L)
+    if en == 0:
+        check('bars empty', L == [0] * 8, L)
+    if ro:
+        o = [x[0] for x in markers()]
+        check('markers end to end', o == [MRKH if ro > 0 else -MRKH] * 2, o)
+check('markers inside the right panel', S['RDIV'] < MRKX - MRKH and MRKX + MRKH + 1 <= 255)
+print(f"bars full {BARW} px; markers +-{MRKH} px at +-RLIM {S['RLIM']} / +-PLIM {S['PLIM']}")
 
 # ---- random sequences on alternating buffers -----------------------------------------
 def rcoord():
@@ -305,7 +353,7 @@ for it in range(a.n):
         else:
             put_ship(i, rcoord(), rcoord(), rcoord())
     if rnd.random() < 0.5:
-        set_inputs(rnd.randint(0, 40), rnd.randint(-S['RLIM'], S['RLIM']), rnd.randint(-S['PLIM'], S['PLIM']), rnd.randrange(256), rnd.randrange(256))
+        set_inputs(rnd.randint(0, S['SPMAX']), rnd.randint(-S['RLIM'], S['RLIM']), rnd.randint(-S['PLIM'], S['PLIM']), rnd.randrange(256), rnd.randrange(256), rnd.randint(0, S['FUELMX']))
     r = rnd.random()
     if r < 0.3:
         wr16(S['DCPTR'], SL + rnd.randrange(NSLOT) * SZ)
@@ -395,12 +443,12 @@ if a.png:
         for i in range(VH * 32): m.memory[SCR[b] + i] = S['BG']
     wr16(S['DCPTR'], TARGET)
     for k, v in enumerate((-30000, 20000, 90000)): wr24(TARGET + 3 * k, v)
-    for k, (sp, ro, pi, en, sh) in enumerate([(0, -S['RLIM'], -S['PLIM'], 0, 0), (20, 0, 0, 128, 128), (40, S['RLIM'], S['PLIM'], 255, 255)]):
+    for k, (sp, ro, pi, en, sh, fu) in enumerate([(0, -S['RLIM'], -S['PLIM'], 0, 0, 0), (20, 0, 0, 160, 128, 35), (40, S['RLIM'], S['PLIM'], 255, 255, 70)]):
         for i, p in enumerate(POS[:5]):
             put_ship(i, *p) if k else None
         if k == 2:
             for k2, v in enumerate((30000, -20000, -90000)): wr24(TARGET + 3 * k2, v)
-        set_inputs(sp, ro, pi, en, sh)
+        set_inputs(sp, ro, pi, en, sh, fu)
         for b in (0, 1):
             setbuf(b); dash_check('png')
             panels.append(shot(b))
