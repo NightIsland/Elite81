@@ -1147,6 +1147,11 @@ Goal: room for F15 (≈ 250) and F14 polish. Each item reported with bytes saved
 - **Not in F15:** missiles, ECM, escape pod, energy bomb, galactic hyperdrive (F14 candidates if space remains; the hyperdrive is cheap with Elite's seed rotation).
 - **Accept:** shop screen pixel-exact against a model (with and without cash, each tech level boundary if gated, owned items); buying sets the flag and takes the cash exactly; each effect measured in the harness (hold limit 35; damage per hit; recharge per update; fuel scooped near the sun and not far from it); a save/load keeps the equipment; all suites pass, both INVERT builds; prof unchanged (beyond the scoop's distance check); team check: buy each item and see it work.
 
+### Option Z — ZXpand required (architect, 12 Nov: recorded, not adopted)
+- **User (12 Nov):** tape saves take ≈ 7 min (real ZX81 speed for the whole 16K .P), so the user saves and loads only with ZXpand (EightyOne on PC). **Dropping the tape save (−25: tape call 8, ZXpand detection 6, BREAK guard 11) is kept as a last resort**; a commander-only tape file (seconds, ≈ +50–80) likewise.
+- **What requiring the ZXpand would unlock** (its API loads a file to any address, so the ROM's RAMTOP problem that shelved X4 doesn't arise): (1) **static data above $8000** from a data file loaded at start (text, blueprints, font: ≈ 2K below $8000 freed; needs upper RAM, ≈ 1K free in the pools); (2) **overlays, as BBC disc Elite did:** the docked code (market, shop, chart, data, status, save, docked menu) and the flight code swapped from the SD card on docking and launch (≈ 2–3K more). Costs: the game no longer runs without a ZXpand (other WRX-capable 32K static packs exist, so not every WRX machine has one), and day-to-day tests move from the Mac emulator (no ZXpand) to EightyOne on PC.
+- **Revisit** if F14 or a phase 3 (missiles/ECM, more ship types, galactic chart) needs more than the space left.
+
 ### F15b — Docking computer, fast-dock (user, 12 Nov)
 - **Chosen:** F15's tier (d), ≈ 35 bytes (user: "a reasonable compromise"). 168 bytes free before it; the 150 reserve may drop to ≈ 130.
 - **Shop:** a **DOCKING COMPUTERS** row on docked 3 at Elite's price (1,500 Cr) and tech level, using F15's row and flag code; its bit in `CMDRX+4` (saved); shown on the status screen's `EQUIPMENT:` rows.
