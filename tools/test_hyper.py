@@ -408,8 +408,18 @@ check('arrival: commander kept', mem(S['CASH'], S['CASH'] + 4) == bytes([0x12, 0
 check('arrival: still the target', m.memory[S['CURSYS']] == tgt)
 check('arrival: market of the new system', mem(S['MKT'], S['MKT'] + 34) ==
       market(G[tgt]['eco'], m.memory[S['MFLUCT']]))
-check('arrival: planet, station 32,768 further', (rd24(S['PPOS'] + 6), rd24(S['STBLK'] + 6),
-      rd24(S['SPOS'] + 6)) == (23845 + 32768, 2000 + 32768, 1000000))
+def look(n):                                    # P2d: the system's look (seeds)
+    sd = [0x5A4A, 0x0248, 0xB753]
+    for _ in range(4 * n):
+        sd = [sd[1], sd[2], (sd[0] + sd[1] + sd[2]) & 0xFFFF]
+    b = [sd[0] & 255, sd[0] >> 8, sd[1] & 255, sd[1] >> 8, sd[2] & 255, sd[2] >> 8]
+    rad = ((b[5] & 15) + 11) * 256 + b[3]
+    return ((((b[0] & 31) - 16) * 256, 0), (rad * 4) >> 8,
+            (((b[4] & 7) - 4) << 16, ((b[3] & 3) - 2) << 16, ((b[1] & 15) + 4) << 16), (b[2] & 63) | 64)
+lk = look(tgt)
+check('arrival: planet, station 32,768 further', (rd24(S['PPOS'] + 6), rd24(S['STBLK'] + 6)) == (23845 + 32768, 2000 + 32768))
+check('arrival: the target system\'s look (P2d)', ((rd24(S['PPOS']), rd24(S['PPOS'] + 3)), m.memory[S['PK']],
+      tuple(rd24(S['SPOS'] + 3 * c) for c in range(3)), m.memory[S['SK']]) == lk, (tgt, lk))
 check('arrival: compass on the planet', rd16(S['DCPTR']) == S['PPOS'])
 m.memory[S['USEED']] = 0x33
 for _ in range(6):

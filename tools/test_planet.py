@@ -78,6 +78,7 @@ allow(S['CACHE0'], S['CACHE0'] + NSLOT * S['CACHESZ'])
 if 'DASHWS' in S:                       # F6, when present
     allow(S['DASHWS'], S['DASHWS'] + 256)
 allow(S['HWN'], S['HWN'] + 512)          # F7b sun half-widths, states
+allow(S['GALWS'], S['GALWS'] + S['GALWSZ'])  # P2d: PLINIT generates the current system
 if 'FCACHE0' in S:                      # F4d face caches
     allow(S['FCACHE0'], S['FCACHE0'] + NSLOT * S['CACHESZ'])
 LOW = (0x4009, 0xC000)
@@ -167,12 +168,29 @@ def put_blk(ad, pos, ax, typ=TCOR):
         for c in range(3):
             wr16(ad + O_SIDE + 6 * k + 2 * c, ax[k][c])
     m.memory[ad + O_TYPE] = typ
+BSTRIDE = S['SPOS'] - S['PPOS']
 def bodies():
-    return [[rd24(PLWS + 9 * b + 3 * c) for c in range(3)] for b in range(2)]
-def set_bodies(bs):
+    return [[rd24(PLWS + BSTRIDE * b + 3 * c) for c in range(3)] for b in range(2)]
+def set_bodies(bs, ks=None):
     for b, p in enumerate(bs):
         for c in range(3):
-            wr24(PLWS + 9 * b + 3 * c, p[c])
+            wr24(PLWS + BSTRIDE * b + 3 * c, p[c])
+    if ks:
+        m.memory[S['PK']], m.memory[S['SK']] = ks
+def ks_now(): return [m.memory[S['PK']], m.memory[S['SK']]]
+
+# ---- P2d: each system's look, from its seeds (an independent model) ----------
+def gseeds(n):
+    s = [0x5A4A, 0x0248, 0xB753]                 # galaxy 1, Elite's twist
+    for _ in range(4 * n):
+        s = [s[1], s[2], (s[0] + s[1] + s[2]) & 0xFFFF]
+    return [s[0] & 255, s[0] >> 8, s[1] & 255, s[1] >> 8, s[2] & 255, s[2] >> 8]
+def look(n):
+    """-> planet pos, planet k, sun pos, sun k, Elite radius (km)"""
+    b = gseeds(n)
+    rad = ((b[5] & 15) + 11) * 256 + b[3]           # x = s1 hi
+    return ([((b[0] & 31) - 16) * 256, 0, S['PLZ']], (rad * 4) >> 8,
+            [((b[4] & 7) - 4) << 16, ((b[3] & 3) - 2) << 16, ((b[1] & 15) + 4) << 16], (b[2] & 63) | 64, rad)
 def stptr(): return rd16(S['STPTR'])
 UAX = S['UAX']
 def set_ctl(roll, pitch, dz, fr, cnt):
@@ -209,8 +227,22 @@ def rand_axes():
     R = [[ca, 0, sa], [sa * sb, cb, -ca * sb], [-sa * cb, sb, ca * cb]]
     return [[round(R[r][c] * 16384) for r in range(3)] for c in range(3)]
 
+looks, lave = [], None
+for n in [7, 0, 1, 255] + rnd.sample(range(2, 255), 28):
+    m.memory[S['CURSYS']] = n
+    call('PLINIT')
+    pp, pk, sp, sk, rad = look(n)
+    check('P2d look', (bodies(), ks_now()) == ([pp, sp], [pk, sk]), f"system {n}: {bodies()} {ks_now()} want {pp} {sp} {pk} {sk}")
+    looks.append((n, pk, pp[0], sp, sk))
+    if n == 7:
+        lave = (rad, pk, pp, sp, sk)
+check('Lave', lave[0] == 4116, lave)
+allk = [look(n)[1] for n in range(256)]
+print(f"P2d: {len(looks)} systems' looks equal the seed model (Lave: radius {lave[0]} km, planet R {128 * lave[1]}, "
+      f"x {lave[2][0]}, sun {lave[3]} R {512 * lave[4]}); planet R over the galaxy {128 * min(allk)}..{128 * max(allk)}")
+m.memory[S['CURSYS']] = 0
 call('PLINIT')
-check('PLINIT positions', bodies() == [[0, 0, 23845], [-400000, 150000, 1000000]])
+check('PLINIT positions', bodies() == [look(0)[0], look(0)[2]])
 check('PLINIT station', get_blk(STBLK) == ([0, 0, 2000], ident()) and stptr() == STBLK
       and m.memory[STBLK + O_TYPE] == TCOR and m.memory[S['PLON']] == 1)
 if 'DCPTR' in S:
@@ -353,7 +385,7 @@ def rng(c, e, lim):
     if hi < 0:
         return None
     return lo, min(hi, lim)
-def proj(pos, rs):
+def proj(pos, rs, k):
     x, y, z = pos
     if z < 4096:
         return None
@@ -363,7 +395,8 @@ def proj(pos, rs):
     if not (-16384 <= x <= 16383 and -16384 <= y <= 16383):
         return None
     R = RECIP[(z >> 5) - 128]
-    r = (R + (1 << (rs + j - 1))) >> (rs + j)
+    Rk = (R * k) >> 8
+    r = (Rk + (1 << (rs + j - 1))) >> (rs + j)
     if r >= 255 or r == 0:
         return None
     sx = CENX + ((((x * R) >> 16) + 4) >> 3)
@@ -412,11 +445,12 @@ def disc(scr, sx, sy, r):
         if x < y:
             return
 PRS, SRS = S['PLRS'], S['SURS']
-def model_draw(bs):
+def model_draw(bs, ks=None):
+    ks = ks or ks_now()
     pix = bytearray(SSIZE)
     out = []
     for b, (pos, rs, f) in enumerate(((bs[0], PRS, circle), (bs[1], SRS, disc))):
-        p = proj(pos, rs)
+        p = proj(pos, rs, ks[b])
         out.append(p)
         if p:
             f(pix, p[0], p[1], p[2])
@@ -433,7 +467,7 @@ m.memory[S['DRAWBUF']] = S['SCREEN'] >> 8
 m.set_memory_block(S['SCREEN'], bytes([BG]) * SSIZE * 2)
 stats = {'drawn': [0, 0], 'err': 0.0, 'rerr': 0.0, 'round': 0.0, 'cases': 0}
 def rand_body(rs):
-    R = 1 << (19 - rs)                         # true radius (8,192 / 65,536)
+    R = 1 << (19 - rs)                         # true radius at k = 256
     z = int(math.exp(rnd.uniform(math.log(4000), math.log(min(R * 300, 7 << 20)))))
     k = rnd.uniform(-0.9, 0.9)
     lim = lambda v: max(-(1 << 23), min((1 << 23) - 1, int(v)))
@@ -446,7 +480,8 @@ for i in range(700):
     if i < 40:                                   # planet near the centre, all sizes
         z = 8200 + i * 4000
         bs[0] = [rnd.randint(-z // 8, z // 8), rnd.randint(-z // 16, z // 16), z]
-    set_bodies(bs)
+    ks = [rnd.choice([44, 107, rnd.randint(44, 107)]), rnd.randint(64, 127)]
+    set_bodies(bs, ks)
     t = call('PLDRAW')
     want, pr = model_draw(bs)
     S0 = drawbuf()
@@ -458,7 +493,7 @@ for i in range(700):
         if pr[b]:
             stats['drawn'][b] += 1
             x, y, z = bs[b]
-            R = 1 << (19 - (PRS, SRS)[b])
+            R = (1 << (19 - (PRS, SRS)[b])) * ks[b] / 256
             ex, ey, er = CENX + 256 * x / z, CENY - 256 * y / z, 256 * R / z
             stats['err'] = max(stats['err'], abs(ex - pr[b][0]), abs(ey - pr[b][1]))
             stats['rerr'] = max(stats['rerr'], abs(er - pr[b][2]) - 0.004 * er)
@@ -598,7 +633,10 @@ def flight(seed, n, repaint, setup):
         views.append(mem(b, b + VH * 32))
     return views
 def lockstep(name, setup, n=700):
-    a, b = flight(11, n, False, setup), flight(11, n, True, setup)
+    snap = mem(0x4000, 0x10000)                  # both runs from the same RAM
+    a = flight(11, n, False, setup)              # (combat etc. keep state
+    m.set_memory_block(0x4000, snap)             # FLINIT does not reset)
+    b = flight(11, n, True, setup)
     bad = [u for u in range(n) if a[u] != b[u]]
     check(f'hold = repaint ({name})', not bad, f"first differing update {bad[:3]}")
     return n - len(bad)

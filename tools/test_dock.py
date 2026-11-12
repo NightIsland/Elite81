@@ -442,7 +442,11 @@ stop, t_lin = run(S['DKINIT'], ())
 check('launch: DKINIT returns, flag cleared', stop == TRAP and m.memory[S['DKLAU']] == 0)
 check('launch: commander kept', (mem(S['MKTWS'], S['MKTWS'] + 22), rd16(FUEL), mem(S['GALWS'] + 30, S['GALWS'] + 33)) == cmdr)
 got = (rd24(S['STBLK'] + SZ), rd24(S['PPOS'] + 6), rd24(S['STBLK']), rd24(S['STBLK'] + 3), rd24(S['PPOS']), rd24(S['PPOS'] + 3))
-check('launch: station behind, planet ahead', got == (-DKBEH, 23845 - 2000 - DKBEH, 0, 0, 0, 0), got)
+sd = [0x5A4A, 0x0248, 0xB753]                    # P2d: the planet's x offset from the
+for _ in range(4 * m.memory[S['CURSYS']]):       # current system's seeds (s0 lo)
+    sd = [sd[1], sd[2], (sd[0] + sd[1] + sd[2]) & 0xFFFF]
+check('launch: station behind, planet ahead', got == (-DKBEH, 23845 - 2000 - DKBEH, 0, 0,
+      ((sd[0] & 31) - 16) * 256, 0), got)
 check('launch: station slot faces the planet', (rds16(S['STBLK'] + SNOSE + 4), m.memory[S['PLSAFE']], rd16(S['STPTR'])) ==
       (16384, 0, S['STBLK']))
 check('launch: KEYFR sums dropped, latch clear', all(rd16(ad + S['KACC']) == rd16(ad + S['KACC'] + 2) for ad in (S['KR'], S['KP']))
