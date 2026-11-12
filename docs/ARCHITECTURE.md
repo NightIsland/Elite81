@@ -176,7 +176,7 @@ Measured: one Cobra update (orient + clear + draw) ≈ 165K T = 7.2 frames ≈ 7
 
 ## 6a-bis. Memory reserves (11 Nov)
 
-(12 Nov: the MSX font is being removed now, F9c, by the user's decision.) If phase 2 runs out of room below $8000, these can be reclaimed, in order of least loss: the MSX 6×8 text font (user, 11 Nov: text screens fall back to the 4×5 font or the ROM font; ≈ 360–400 static + part of F9b's ≈ 115 drawing code), then F9's species and productivity lines (≈ −100). The test card and M1 demo (≈ 1,180) are already counted as removed at the end.
+(12 Nov: the MSX font is being removed now, F9c, by the user's decision.) If phase 2 runs out of room below $8000, these can be reclaimed, in order of least loss: the MSX 6×8 text font (user, 11 Nov: text screens fall back to the 4×5 font or the ROM font; ≈ 360–400 static + part of F9b's ≈ 115 drawing code), then F9's species and productivity lines (≈ −100) **only as a last resort** (user, 12 Nov: they make it recognisably Elite; cut only if nothing else can be done). The test card and M1 demo (≈ 1,180) are already counted as removed at the end.
 
 ## 6b. Memory for speed (user principle, 7 Nov)
 
