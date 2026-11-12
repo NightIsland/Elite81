@@ -49,6 +49,7 @@ TOKENS = [
              'GROSS PRODUCTIVITY: {PROD} M CR{NL2}AVERAGE RADIUS: {RAD} KM'),
     # F10 market: units, then each item's name followed by its unit (TK_ITEM + 2i, + 1)
     ('T', 'T'), ('KG', 'KG'), ('G', 'G'), ('CR', ' CR'),
+    ('MKEYS', 'Q/A:SELECT  P:BUY  O:SELL  SPACE:DONE'),   # F10c: 4x5 market's key help
     ('ITEM', 'FOOD'), ('', '[T]'), ('', 'TEXTILES'), ('', '[T]'), ('', 'RADIOACTIVES'), ('', '[T]'),
     ('', 'SLAVES'), ('', '[T]'), ('', 'LIQUOR/WINES'), ('', '[T]'), ('', 'LUXURIES'), ('', '[T]'),
     ('', 'NARCOTICS'), ('', '[T]'), ('', 'COMPUTERS'), ('', '[T]'), ('', 'MACHINERY'), ('', '[T]'),

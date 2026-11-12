@@ -5,7 +5,7 @@
 ;=============================================================================
 
 TEND     equ 96
-NTOK     equ 86
+NTOK     equ 87
 CC_END    equ 96
 CC_NL     equ 97
 CC_NAME   equ 98
@@ -37,7 +37,8 @@ TK_T      equ 176
 TK_KG     equ 177
 TK_G      equ 178
 TK_CR     equ 179
-TK_ITEM   equ 180
+TK_MKEYS  equ 180
+TK_ITEM   equ 181
 
 TEXT_START:
 PAIRS:
@@ -157,73 +158,77 @@ TOKTAB:
         db 44,96
 ; 179:  CR
         db 0,40,55,96
-; 180: FOOD
+; 180: Q/A:SELECT  P:BUY  O:SELL  SPACE:DONE
+        db 54,24,38,14,56,42,65,40,57,0,0,53,14,39,58,62
+        db 0,0,52,14,56,42,49,49,0,0,56,53,38,69,14,41
+        db 95,42,96
+; 181: FOOD
         db 43,52,52,41,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 182: TEXTILES
+; 183: TEXTILES
         db 92,61,87,65,56,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 184: RADIOACTIVES
+; 185: RADIOACTIVES
         db 84,77,52,38,40,87,86,56,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 186: SLAVES
+; 187: SLAVES
         db 56,85,86,56,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 188: LIQUOR/WINES
+; 189: LIQUOR/WINES
         db 49,46,90,89,24,60,76,73,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 190: LUXURIES
+; 191: LUXURIES
         db 49,58,61,58,94,73,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 192: NARCOTICS
+; 193: NARCOTICS
         db 51,74,40,52,87,40,56,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 194: COMPUTERS
+; 195: COMPUTERS
         db 40,52,50,53,58,92,55,56,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 196: MACHINERY
+; 197: MACHINERY
         db 75,40,45,76,80,62,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 198: ALLOYS
+; 199: ALLOYS
         db 64,49,52,62,56,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 200: FIREARMS
+; 201: FIREARMS
         db 43,46,78,74,50,56,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 202: FURS
+; 203: FURS
         db 43,58,55,56,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 204: MINERALS
+; 205: MINERALS
         db 50,76,80,64,56,96
-; 181: [T]
+; 182: [T]
         db 176,96
-; 206: GOLD
+; 207: GOLD
         db 44,52,49,41,96
-; 207: [KG]
+; 208: [KG]
         db 177,96
-; 208: PLATINUM
+; 209: PLATINUM
         db 53,85,87,51,58,50,96
-; 207: [KG]
+; 208: [KG]
         db 177,96
-; 210: GEM-STONES
+; 211: GEM-STONES
         db 67,50,22,56,57,95,73,96
-; 211: [G]
+; 212: [G]
         db 178,96
-; 212: ALIEN ITEMS
+; 213: ALIEN ITEMS
         db 64,46,82,0,46,92,50,56,96
-; 181: [T]
+; 182: [T]
         db 176,96
 TEXT_END:
 
