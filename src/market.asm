@@ -105,10 +105,8 @@ MKMKT:  ld hl,MTAB
 MARKET: ld c,0                  ; whole screen clear, key help at the bottom
         ld a,NLINES
         call CLRLINES
-        ld c,MRHLP
-        call MRSET
-        ld a,TK_MKEYS
-        call TPRINT
+        ld a,TK_MKEYS           ; key help (P2e: rows 21, 22: SHELP)
+        call SHELP
         ld a,NITEM-1            ; all item rows, then the header
 .s:     push af
         call MROW
@@ -183,8 +181,11 @@ MKEY:   ld hl,SV_FRAMES         ; next TV frame
         ld a,(hl)
 .f:     cp (hl)
         jr z,.f
+        call CKEY               ; P2e: a command key (hyper.asm): bit 4
+        ccf
+        rl e
         ld hl,MKROWS
-        ld b,3
+        ld b,2
 .r:     ld a,(hl)
         in a,($FE)
         rra
@@ -211,12 +212,14 @@ MKEY:   ld hl,SV_FRAMES         ; next TV frame
         ld hl,MKRPT
         ld c,20
         jr nz,.n
+        bit 4,a                 ; a command key held: no repeat
+        jr nz,MKEY
         dec (hl)
         jr nz,MKEY
         ld c,4
 .n:     ld (hl),c
         ret
-MKROWS: db $7F,$FB,$FD          ; SPACE, Q, A (bit 0 of each row)
+MKROWS: db $FB,$FD              ; Q, A (bit 0 of each row)
 
 MCURS:  ld a,(MCUR)             ; ">" at column 0 of the cursor's row (EOR)
         add a,MR0
@@ -227,7 +230,12 @@ MCURS:  ld a,(MCUR)             ; ">" at column 0 of the cursor's row (EOR)
 
 ; MITEMC: the cursor's item; MITEM: item A.  HL -> its quantity for sale,
 ; DE -> units held, BC = price in 0.1 Cr
-MITEMC: ld a,(MCUR)
+MITEMC: ld a,(CKTAB+3)          ; P2e: trading docked only ($1F; flight
+        rra                     ; $18: the buy / sell is dropped)
+        jr c,.d
+        pop hl
+        jp MARKET.k
+.d:     ld a,(MCUR)
 MITEM:  ld c,a
         ld b,0
         ld hl,CARGO

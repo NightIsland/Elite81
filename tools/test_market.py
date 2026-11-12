@@ -63,7 +63,7 @@ def setbuf(b): m.memory[S['DRAWBUF']] = SCR[b] >> 8
 ALLOWED = set(range(WS, WS + S['MKTWSZ'])) | set(range(GWS, GWS + S['GALWSZ'])) \
     | set(range(S['STACKTOP'] - 64, S['STACKTOP'])) | {S['SV_FRAMES']} | set(range(S['SQLO'], S['SQLO'] + 512))
 ALLOWED |= set(range(S['TOKIX'], S['TOKIX'] + 2 * S['NTOK']))
-for mod in ('GFX', 'MATHS', 'GALAXY', 'MARKET'):          # SMC (GMODE, DRAWG), work bytes
+for mod in ('GFX', 'MATHS', 'GALAXY', 'MARKET', 'HYPER'):        # SMC (GMODE, DRAWG), work bytes
     ALLOWED |= set(range(S[mod + '_START'], S[mod + '_END']))
 LOW = (0x4009, 0xC000)
 
@@ -172,6 +172,8 @@ NCOL, NROW = (64 if SMALL else 42), NL // RH
 R0 = S['MR0']                            # first item row (4x5: row 1 blank)
 AREA = NL * 32                           # the market owns the whole screen
 HELP = mktext.TOKENS[mktext.NAMES['MKEYS']][1]
+def flat(t): return re.sub(r'\[(\w+)\]', lambda q: flat(mktext.TOKENS[mktext.NAMES[q.group(1)]][1]), t)
+DHELP = flat(mktext.TOKENS[mktext.NAMES['DHLP']][1])     # P2e: row 22, the digits (docked)
 def text(px, col, row, s):          # 4x5, 64 columns (SCHR)
     for ch in s:
         if ch != ' ':
@@ -242,6 +244,7 @@ def screen_model(st, cursor):
         text(px, 0, st['cur'] + R0, '>')
     if SMALL:
         text(px, 0, S['MRHLP'], HELP)
+        text(px, 0, S['MRHLP'] + 1, DHELP)
     return tobytes(px)[:AREA]
 
 def state():
@@ -329,7 +332,8 @@ for run, (sysn, f, cash, cargo) in enumerate([
             got = [r[0], r[R0], r[R0 + 1]]
             check('Lave read back', got == want and all(not r[k] for k in range(1, R0)), (got, want))
             if SMALL:
-                check('key help read back', r[S['MRHLP']] == HELP, r[S['MRHLP']])
+                check('key help read back', r[S['MRHLP']] == HELP and r[S['MRHLP'] + 1] == DHELP,
+                      r[S['MRHLP']:S['MRHLP'] + 2])
         mask = seq[k]
         low = mask & -mask                               # MARKET acts on the lowest bit
         if k < len(seq) - 1:
@@ -353,7 +357,7 @@ tt = call('MARKET', keys=lambda: next(seqs))
 tdraw.append(tt - tdraw[0])
 
 # ---- 6. MKEY on ports and frames ---------------------------------------------------
-ROWS = {KP: (0xDF, 1), KO: (0xDF, 2), KA: (0xFD, 1), KQ: (0xFB, 1), KSP: (0x7F, 1)}
+ROWS = {KP: (0xDF, 1), KO: (0xDF, 2), KA: (0xFD, 1), KQ: (0xFB, 1), KSP: (0xEF, 4)}   # KSP: P2e's command bit (key 8)
 def press(mask):
     KEYROWS.clear()
     for k, (r, b) in ROWS.items():
@@ -387,6 +391,11 @@ check('MKEY release and press again', fl == [1, 3], fl)
 m.memory[S['MKOLD']], m.memory[S['MKRPT']] = KA, 20
 got = mkey([KA, KA, KA | KP, KA | KP])
 check('MKEY second key while held', got == (KA | KP, 2), got)
+m.memory[S['MKOLD']], m.memory[S['MKRPT']] = 0, 20
+got = mkey([KSP] * 60 + [KA] * 3)
+check('MKEY: CKEY index of key 8', got == (KSP, 1) and m.memory[S['SDISP'] + 1] == 2, got)
+fl = [got[1], more()[1]]
+check('MKEY: a command key held does not repeat (P2e)', fl == [1, 60] and m.a == KA, fl)
 
 print(f"MKMKT {sum(tm) / len(tm):,.0f} T mean (max {max(tm):,}); MNUM {sum(tn) / len(tn):,.0f} T mean"
       f" (max {max(tn):,}); MNUMC {sum(tc) / len(tc):,.0f} T mean (max {max(tc):,})")

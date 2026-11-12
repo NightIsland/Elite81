@@ -4,8 +4,8 @@
 ; The dashboard is lines VIEWH..NLINES-1 (32 lines) of both buffers, in three
 ; panels split by vertical rules (LDIV, RDIV), labels in the 4x5 font
 ; (SCHR), rows ROWn 6 lines apart (label 5 lines, bar on its middle 3):
-;   left    FS AS (both our one shield), FU (fuel), CT LT (labels only,
-;           for later): bars from LBX, 0-BARW px
+;   left    FS (our one shield; P2e: AS dropped), FU (fuel), CT LT
+;           (labels only, for later): bars from LBX, 0-BARW px
 ;   centre  scanner: ellipse SCA x SCB at SCX,SCY with a 45-degree view V;
 ;           one blip per slot: 2x2 head on a 1-px stick (Elite's SCAN);
 ;           compass circle top right with a dot toward the target (2x2 in
@@ -40,6 +40,8 @@
 ;            reset the state.  Keeps DRAWBUF.             Clobbers all
 ;   DASH     update the dashboard in DRAWBUF.  Leaves GMODE ink.
 ;                                                         Clobbers all
+;   DREST    DRAWBUF's dashboard lines and state = the other buffer's
+;            (P2e: after a full-screen screen in flight)  Clobbers all
 ;=============================================================================
 
 SCX     equ 128                 ; scanner centre and half axes
@@ -90,9 +92,9 @@ DOP     equ DASHWS+18           ; next object state
 DEAB    equ DASHWS+20           ; ellipse: b, a, cy, cx
 DFIT    equ DASHWS+24           ; compass work: 3 x 24-bit
 DCRAW   equ DASHWS+33           ; target position of the last DCN (9)
-DSTA    equ DASHWS+$40          ; per buffer: values drawn by the bars FS, AS,
-DSTSZ   equ 33                  ; FU, SP, then DENRG, banks 1-4 (bottom first),
-NBARS   equ 9                   ; then 3-byte objects: RL, DC, compass, blips
+DSTA    equ DASHWS+$40          ; per buffer: values drawn by the bars FS,
+DSTSZ   equ 32                  ; FU, SP, then DENRG, banks 1-4 (bottom first),
+NBARS   equ 8                   ; then 3-byte objects: RL, DC, compass, blips
         ASSERT NBARS+3*(3+NSLOT) <= DSTSZ && DSTA+2*DSTSZ <= DASHWS+256
         ASSERT (DSTA+2*DSTSZ-1)>>8 == DASHWS>>8     ; inc l over the state
         ASSERT (DASHWS & $FF) == 0
@@ -187,22 +189,38 @@ DINIT:  ld a,(DRAWBUF)
         ret
         ASSERT (SCREEN & $1FFF) == 0
 
+;---- DREST ------------------------------------------------------------------
+DREST:  ld a,(DRAWBUF)
+        cp SCREEN>>8
+        ld hl,SCREEN_B+VIEWH*32 ; B -> A
+        ld de,SCREEN+VIEWH*32
+        ld bc,(NLINES-VIEWH)*32
+        jr z,.a
+        ex de,hl                ; A -> B
+.a:     push af
+        ldir
+        pop af
+        ld hl,DSTA+DSTSZ        ; the state likewise (B = 0 after LDIR)
+        ld de,DSTA
+        ld c,DSTSZ
+        jr z,.b
+        ex de,hl
+.b:     ldir
+        ret
+
 ;---- DASH -------------------------------------------------------------------
 DASH:   ld a,(DRAWBUF)
         cp SCREEN>>8
         ld hl,DSTA
         jr z,.b
         ld hl,DSTA+DSTSZ
-.b:     ld de,DBSH              ; ---- bars: FS, AS (one shield)
+.b:     ld de,DBSH              ; ---- bars: FS (our one shield)
         ld a,(DSHLD)
         ld c,ROW0+1
         call BARV
-        ld a,(DSHLD)
-        ld c,ROW1+1
-        call BARV
         ld de,DBFU              ; FU
         ld a,(FUEL)
-        ld c,ROW2+1
+        ld c,ROW1+1
         call BARV
         ld de,DBSP              ; SP
         ld a,(USPEED)
@@ -785,7 +803,7 @@ DFRAME  db 0,VIEWH,255,VIEWH                    ; rule
         db SCX,SCY,SCX-32,SCY-11                ; scanner: 45-degree view
         db SCX,SCY,SCX+32,SCY-11
         db $FF
-DLAB    db LX,ROW0,5,$2B,$38,$26,$38,$2B,$3A,$28,$39,$31,$39    ; FS AS FU CT LT
+DLAB    db LX,ROW0,4,$2B,$38,$2B,$3A,$28,$39,$31,$39    ; FS FU CT LT (P2e: no AS)
         db RX,ROW0,3,$38,$35,$37,$31,$29,$28    ; SP RL DC  (ZX81 codes)
         db RX,BKROW+3,1,$2A,$33                 ; EN
         db $FE

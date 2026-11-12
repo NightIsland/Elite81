@@ -74,7 +74,7 @@ def call(label, buf=0, **regs):
         t += 200_000 - m.ticks_to_stop
     assert m.pc == TRAP and m.ix == 0x1234 and m.iy == 0x4000, label
     after = mem(*LOW)
-    view = range(SCR[buf], SCR[buf] + VH * 32)
+    view = range(SCR[buf], SCR[buf] + NL * 32)      # P2e: screens are full-screen
     bad = [LOW[0] + i for i in range(len(after)) if after[i] != before[i]
            and LOW[0] + i not in ALLOWED and LOW[0] + i not in view]
     check(f'{label} writes', not bad, [hex(x) for x in bad[:6]])

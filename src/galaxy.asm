@@ -344,7 +344,7 @@ DATA:   call GSYS
         ld a,TK_DATA
 SCRN:   push af
         ld c,0
-        ld a,VIEWH
+        ld a,NLINES             ; (P2e: screens are full-screen)
         call CLRLINES
         ld a,GM_INK
         call GMODE

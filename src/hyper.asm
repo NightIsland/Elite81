@@ -73,6 +73,8 @@ HINIT:  ld hl,HJUMP
         call MINIT
         ld hl,FUELMX
         ld (FUEL),hl
+        ld hl,(CURX)            ; target: here (HDST 0: MINIT)
+        ld (HTX),hl
         jp CBINIT
 .arr:   ld a,r                  ; arrival (SYS = current: SETCUR at the jump)
         ld (MFLUCT),a
@@ -88,23 +90,88 @@ HINIT:  ld hl,HJUMP
 
 ;---- HUPD -------------------------------------------------------------------
 HUPD:   call FLIPW
-        call CMREL              ; P2c: 1 / 2 / 3 open a screen
-        and 7
-        jr nz,.go
-        ld a,$FE                ; SHIFT Z X C V: C opens the chart
-        in a,($FE)
-        and 8
-        ret nz
-.chart: xor a                   ; F12's docked menu enters here
-.go:    ld c,a                  ; C = screen keys, 0 = the chart
-        ld a,(USPEED)
-        push af
-        ld a,(DRAWBUF)          ; show the back buffer and draw the chart
-        ld (SHOWBUF+1),a        ; or screen in it (the other keeps the
-        ld a,c                  ; flight picture)
+        call CKEY               ; P2e: a command key (flight: 0, 4..9, H)?
+        ret nc
+        ld a,c
         or a
-        jp nz,.scr
-        call CHART
+        ret z                   ; 0: in the front view already
+        cp CKH
+        jr nz,.go
+        call HRNG
+        ret c                   ; H out of range: nothing
+.go:    ld a,(USPEED)           ; pause (HOUT restores the speed)
+        push af
+        ld a,(DRAWBUF)          ; screens are drawn in the back buffer,
+        ld (SHOWBUF+1),a        ; shown (the other keeps the flight picture)
+                                ; (falls into SDISP)
+
+;---- the screens (P2e): one dispatcher, docked and in flight ----------------
+; SDISP: the screen for the command key CKEY found last (its index, SMC);
+; SCRK: for index C.  Each screen ends here again (any command key leaves
+; it) or in FLY (launch, jump) or HOUT (back to flight).
+SDISP:  ld c,0                  ; SMC: CKEY's index
+SCRK:   ld a,$10                ; MKEY: that key counts as held (no repeat)
+        ld (MKOLD),a
+        ld b,0
+        ld hl,STAB
+        add hl,bc
+        ld c,(hl)
+        ld hl,SBASE
+        add hl,bc
+        jp (hl)
+STAB:   db S0-SBASE,SMKT-SBASE,SSTAT-SBASE,SMKT-SBASE,SDATA-SBASE  ; 0 9 8 7 6
+        db SMKT-SBASE,SMKT-SBASE,SFUEL-SBASE,SCHT-SBASE,SCHT-SBASE ; 1 2 3 4 5
+        db 0,SSAVE-SBASE,0,0,SJUMP-SBASE                            ; S, H
+
+SBASE:
+S0:     ld a,(CKTAB+3)          ; 0: launch (docked) / front view (flight)
+        rra
+        jp nc,HOUT
+        ld (DKLAU),a            ; (A <> 0)
+        call DTUN
+        jp FLY
+SSAVE:  jp CMSAVE               ; S (docked)
+SFUEL:  ld hl,FUEL              ; 3 (docked): refuel 0.1 LY at a time, DKFP
+.f:     ld a,(hl)               ; each (F12), then the status
+        cp FUELMX
+        jr nc,SSTAT
+        ld bc,DKFP
+        call CRSUB
+        jp p,.f1
+        call CRSUB              ; can't pay: given back
+        jr SSTAT
+.f1:    inc (hl)
+        jr .f
+SSTAT:  call HCUR               ; 8: status of here
+        ld a,TK_STAT
+        jr SDATA.w
+SDATA:  call HWALK              ; 6: data on the target
+        ld a,TK_DATA
+.w:     call SCRN               ; status, data: no letters; wait for a
+        ld a,CC_END             ; command key
+        call SHELP
+.k:     call MKEY
+        bit 4,a
+        jr z,.k
+        jr SDISP
+SMKT:   call HCUR               ; 1 2 7 9: F10's market (trading only
+        call MARKET             ; docked: MITEMC)
+        jr SDISP
+SJUMP:  call HRNG               ; H (flight): jump, if 0 < distance <= fuel
+        jr c,HOUT               ; (out of range: back to flight)
+        ld (FUEL),a
+        ld hl,(DENRG)           ; P2a: energy and shields kept for arrival
+        ld (HKEEP),hl
+        xor a                   ; the target is here now
+        ld (HDST),a
+        call HWALK              ; its number
+        call SETCUR
+        call DTUN               ; tunnel over the screen on show
+        ld (HJUMP),a            ; (A <> 0)
+        jp FLY
+SCHT:   call CHART              ; 4 5: the short-range chart; O / P choose
+        ld a,TK_CHH             ; the target
+        call SHELP
         ld hl,CLIST
 .cur:   ld (HCP),hl
 .k:     call HMARK              ; marker and text on, key, off again
@@ -131,43 +198,24 @@ HUPD:   call FLIPW
 .o1:    sub 7
         ld l,a
         jr .cur
-.q:     cp 4                    ; A, Q: back to flight (SMC: F12 sets 8
-        jr c,.out               ; while docked, so SPACE leaves too)
-        ld hl,(HDST)            ; SPACE: jump if 0 < distance <= fuel
-        ld a,h
-        or a
-        jr nz,.k
-        or l
-        jr z,.k
-        ld a,(FUEL)
-        sub l
+.q:     cp 4                    ; A, Q: nothing; a command key: its screen
         jr c,.k
-        ld (FUEL),a
-        ld hl,(DENRG)           ; P2a: energy and shields kept for arrival
-        ld (HKEEP),hl
-        call HWALK              ; the target's number
-        call SETCUR
-        call HTUN               ; tunnel over the chart (HMARK left EOR on)
-        ld (HJUMP),a            ; (NC here, C from .q: kept to .out's jp)
-.out:   ld hl,(KR+KACC)         ; KEYFR: turns summed while on the chart
-                                ; dropped (one LD each: KEYFR can't split
-                                ; it), speed restored; flags kept
-        ld (KR+KACC+2),hl
-        ld hl,(KP+KACC)
-        ld (KP+KACC+2),hl
+        jp SDISP
+        ASSERT SCHT-SBASE < 256
+
+;---- HOUT: back to flight from a screen (flight; HUPD's AF on the stack) ---
+HOUT:   call HDROP              ; turns summed meanwhile dropped, speed back
         pop hl
         ld a,h
         ld (USPEED),a
-        jp nc,FLY               ; jumped: start the new system
-        ld a,GM_EOR             ; (P2c's screens leave ink on)
+        ld a,GM_EOR
         call GMODE
-.rep:   ld c,0                  ; the chart's buffer back to a flight (SMC:
-                                ; F12 makes it RET while docked)
+        ld c,0                  ; the screens' buffer back to a flight
         ld a,VIEWH              ; picture: view clear, planet and sun not
         call CLRLINES           ; drawn, dust at its old positions (EOR;
         call BSTB               ; this buffer's dust offset is the other
-        call INV2               ; one's, UDOLD, 6 <-> 8)
-        ld a,(UDOLD)
+        call INV2               ; one's, UDOLD, 6 <-> 8), dashboard copied
+        ld a,(UDOLD)            ; from the other buffer (DREST)
         xor 6^8
         ld l,a
         ld h,DUST>>8
@@ -184,47 +232,77 @@ HUPD:   call FLIPW
         ld l,a
         pop bc
         djnz .d
+        call DREST
         ld a,(DRAWBUF)          ; show the other at once (STEPF draws this
         xor (SCREEN^SCREEN_B)>>8 ; one again, and FLIPW shows it)
         ld (SHOWBUF+1),a
         ret
 
-; P2c: screen for the keys in A (bit 0 status, 1 data, 2 prices; none of
-; them: back to flight), then keys up, a press, and again
-.scr:   push af
-        ld a,(CURSYS)           ; SYS = here (the chart leaves its target
-        call SETCUR             ; there): the status's name, the prices'
+; HDROP: KEYFR's turns summed since the last update dropped (one LD each:
+; KEYFR can't split it)
+HDROP:  ld hl,(KR+KACC)
+        ld (KR+KACC+2),hl
+        ld hl,(KP+KACC)
+        ld (KP+KACC+2),hl
+        ret
+
+; HRNG: NC if 0 < HDST <= fuel, A = fuel - HDST; else Carry.  Clobbers HL
+HRNG:   ld hl,(HDST)
+        ld a,h
+        or a
+        scf
+        ret nz
+        or l
+        scf
+        ret z
+        ld a,(FUEL)
+        sub l
+        ret
+
+HCUR:   ld a,(CURSYS)           ; SYS = here (the status's name, the
+        jp SETCUR               ; market's header)
+
+; SHELP: key help: token A (the screen's letters, or CC_END) on row 21, the
+; digits on row 22 (docked or flight)
+SHELP:  push af
+        ld bc,21
+        call TXAT
         pop af
-        rra
-        jr c,.st
-        rra
-        jr c,.da
-        rra
-        ccf
-        jr c,.out               ; (C: not a jump)
-        ld c,0                  ; prices: F10's rows 1..17 and header
-        ld a,VIEWH
-        call CLRLINES
-        ld a,NITEM-1
-.pr:    push af
-        ld c,a
+        call TPRINT
+        call TNL
+        ld a,(CKTAB+3)          ; $1F docked, $18 flight
+        and 1
+        add a,TK_FHLP           ; (TK_DHLP = TK_FHLP + 1)
+        jp TPRINT
+        ASSERT TK_DHLP == TK_FHLP+1
+
+; CKEY: Carry and C = the index of the first command key down, in CKTAB's
+; order (5 keys a row: 0 9 8 7 6, 1 2 3 4 5, then S docked or H in flight),
+; else NC.  The index is left in SDISP.  Digits are read a row at a time
+; (no aliasing).  Clobbers A, B, HL
+CKEY:   ld hl,CKTAB
+        ld c,0
+.r:     ld a,(hl)               ; row
+        inc hl
+        in a,($FE)
+        cpl
+        and (hl)                ; mask
+        inc hl
+        ld b,5
+.b:     rra
+        jr c,.f
         inc c
-        call MROW.c
-        pop af
-        sub 1
-        jr nc,.pr
-        call MHEAD
-        jr .sk
-.da:    call HWALK
-        ld a,TK_DATA
-        db $01                  ; (LD BC,nn: skips LD A,TK_STAT)
-.st:    ld a,TK_STAT
-        call SCRN
-.sk:    call CMREL
-        jr nz,.sk
-.sw:    call CMREL
-        jr z,.sw
-        jr .scr
+        djnz .b
+        ld a,c
+        cp 15
+        jr c,.r                 ; (NC after the last row: none)
+.f:     ld a,c
+        ld (SDISP+1),a
+        ret
+CKTAB:  db $EF,$1F              ; 0 9 8 7 6
+        db $F7,$1F              ; 1..5 (DKINIT: $18 in flight, 1..3 off)
+        db $FD,$02              ; S, bit 1 (DKINIT: $BF,$10: H, bit 4)
+CKH     equ 14                  ; H's index
 
 ;---- HWALK: SYS = the system at HTX (walking the galaxy), A = its number ----
 HWALK:  call GFIRST             ; (its LDIR leaves B = 0)

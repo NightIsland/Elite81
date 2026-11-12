@@ -45,20 +45,6 @@ API_FILEOP equ $1FF8            ; ZXpand: DE = name (HBT), A = $FF save
 
 SAVE_START:
 
-CMKEY:  ld a,$EF                ; row 6..0: bit 4 = 6, bit 3 = 7
-        in a,($FE)
-        bit 4,a
-        jr z,CMSAVE
-        bit 3,a
-        jr z,CMLOAD
-        ld a,$F7                ; DOCKED's keys 1..5
-        db $01                  ; (LD BC,nn: skips LD A,$E7)
-CMREL:  ld a,$E7                ; rows 1..5 and 6..0 at once
-        in a,($FE)
-        cpl
-        and 31
-        ret
-
 CMNEW:  call HINIT              ; new commander at Lave, then the saved one
         call CMLOAD             ; (returns only if there is none)
         jp DOCKED

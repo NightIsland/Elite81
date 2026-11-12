@@ -162,7 +162,7 @@ def model_frame():
         model_line(d, x0, y0, x1, y1)
     ell(d, S['SCA'], S['SCB'], SCX, SCY)
     ell(d, S['CPR'], S['CPR'], CPX, CPY)
-    for i, lab in enumerate(('FS', 'AS', 'FU', 'CT', 'LT')):
+    for i, lab in enumerate(('FS', 'FU', 'CT', 'LT')):     # P2e: one shield (AS gone)
         text(d, S['LX'], ROW[i], lab)
     for i, lab in enumerate(('SP', 'RL', 'DC')):
         text(d, S['RX'], ROW[i], lab)
@@ -212,8 +212,8 @@ def bars():
     """(x, top line, length, lines) of every bar for the current inputs."""
     rd = lambda lab, o=0: m.memory[S[lab] + o]
     sh, en = rd('DSHLD'), rd('DENRG')
-    out = [(LBX, ROW[0] + 1, sh * KSH >> 8, BARH), (LBX, ROW[1] + 1, sh * KSH >> 8, BARH),
-           (LBX, ROW[2] + 1, rd('FUEL') * KFU >> 8, BARH), (RBX, ROW[0] + 1, rd('USPEED') * KSP >> 8, BARH)]
+    out = [(LBX, ROW[0] + 1, sh * KSH >> 8, BARH),        # P2e: FS only, FU a row up
+           (LBX, ROW[1] + 1, rd('FUEL') * KFU >> 8, BARH), (RBX, ROW[0] + 1, rd('USPEED') * KSP >> 8, BARH)]
     for j in range(4):                                  # banks of 64, bottom (bank 1) first
         out.append((RBX, BKROW + 9 - 3 * j, min(63, max(0, en - 64 * j)) * KEN >> 8, 2))
     return out

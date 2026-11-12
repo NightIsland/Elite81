@@ -50,23 +50,24 @@ TOKENS = [
              'GROSS PRODUCTIVITY: {PROD} M CR{NL2}AVERAGE RADIUS: {RAD} KM'),
     # F10 market: units, then each item's name followed by its unit (TK_ITEM + 2i, + 1)
     ('T', 'T'), ('KG', 'KG'), ('G', 'G'), ('CR', ' CR'),
-    ('MKEYS', 'Q/A:SELECT  P:BUY  O:SELL  SPACE:DONE'),   # F10c: 4x5 market's key help
+    ('MKEYS', 'Q/A:SELECT  P:BUY  O:SELL'),   # F10c: 4x5 market's key help (P2e: digits leave)
     ('ITEM', 'FOOD'), ('', '[T]'), ('', 'TEXTILES'), ('', '[T]'), ('', 'RADIOACTIVES'), ('', '[T]'),
     ('', 'SLAVES'), ('', '[T]'), ('', 'LIQUOR/WINES'), ('', '[T]'), ('', 'LUXURIES'), ('', '[T]'),
     ('', 'NARCOTICS'), ('', '[T]'), ('', 'COMPUTERS'), ('', '[T]'), ('', 'MACHINERY'), ('', '[T]'),
     ('', 'ALLOYS'), ('', '[T]'), ('', 'FIREARMS'), ('', '[T]'), ('', 'FURS'), ('', '[T]'),
     ('', 'MINERALS'), ('', '[T]'), ('', 'GOLD'), ('', '[KG]'), ('', 'PLATINUM'), ('', '[KG]'),
     ('', 'GEM-STONES'), ('', '[G]'), ('', 'ALIEN ITEMS'), ('', '[T]'),
-    # F12 docked (rows 19..22, 4x5): "FUEL: " x.x " LIGHT YEARS", "CASH:" n.n
-    # " CR" (P2c: the numbers are controls, so the status screen shares the
-    # token), a blank row, then the key help
-    ('DOCK', 'FUEL: {FUEL} LIGHT YEARS{NL}CASH:{CASH} CR{NL}{NL}'),
-    ('DKHLP', '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH  6:SAVE  7:LOAD'),   # key help: menu (F13: 6, 7)
-    ('DKCHH', 'O/P:SELECT  Q/A/SPACE:DONE'),                    # chart from the menu
-    # P2c status screen (in flight, key 1); ratings TK_RATE + RATING (P2a: 0..8)
+    # P2e key help: row 21 the screen's letters (hyper.asm SHELP), row 22 the
+    # digits: flight (TK_FHLP), docked (TK_FHLP+1)
+    ('CHH', 'O/P:SELECT'),                                      # chart
+    ('HCOM', '4:CHART  6:DATA  7:MARKET  8:[STS]'),
+    ('FHLP', '0:FRONT VIEW  [HCOM]  H:HYPERSPACE'),
+    ('DHLP', '0:LAUNCH  3:FUEL  [HCOM]  S:SAVE'),
+    # status screen (P2c; P2e: key 8, docked and in flight; it has F12's
+    # fuel and cash rows); ratings TK_RATE + RATING (P2a: 0..8)
     ('STS', 'STATUS'),
-    ('STAT', '[STS]{NL}{NL}SYSTEM: {NAME}{NL}[DOCK]LEGAL [STS]: CLEAN{NL}RATING: {RATE}{NL}'
-             'KILLS: {KILLS}{NL}CARGO: {HOLD} T{NL}{NL}1:[STS]  2:DATA  3:PRICES  4:FLIGHT'),
+    ('STAT', '[STS]{NL}{NL}SYSTEM: {NAME}{NL}FUEL: {FUEL} LIGHT YEARS{NL}CASH:{CASH} CR{NL}{NL}'
+             'LEGAL [STS]: CLEAN{NL}RATING: {RATE}{NL}KILLS: {KILLS}{NL}CARGO: {HOLD} T'),
     ('RATE', '[HARML]'), ('', 'MOSTLY [HARML]'), ('', '[POOR]'), ('', '[AVG]'), ('', 'ABOVE [AVG]'),
     ('', 'COMPETENT'), ('', 'DANGEROUS'), ('', 'DEADLY'), ('', 'ELITE'),
 ]

@@ -63,7 +63,12 @@ DROW    equ 19                  ; fuel row (4x5 text rows, F9c): the
 DOCK_START:
 
 ;---- DKINIT -----------------------------------------------------------------
-DKINIT: ld hl,DKLAU
+DKINIT: call HDROP              ; turns summed while paused or docked
+        ld hl,$10BF             ; flight keys (P2e, CKEY): H; 1..3 off
+        ld (CKTAB+4),hl
+        ld a,$18
+        ld (CKTAB+3),a
+        ld hl,DKLAU
         ld a,(hl)
         ld (hl),0
         or a
@@ -80,10 +85,6 @@ DKINIT: ld hl,DKLAU
         ld (STBLK+S_Z+2),a
         ld hl,23845-2000-DKBEH  ; (PLINIT's planet and station z)
         ld (PPOS+S_Z),hl
-        ld hl,(KR+KACC)         ; turns summed while docked: dropped
-        ld (KR+KACC+2),hl
-        ld hl,(KP+KACC)
-        ld (KP+KACC+2),hl
         xor a
         ld (FIREL),a
         ret
@@ -93,73 +94,14 @@ DOCK:   ld a,(DRAWBUF)          ; the new picture, then the tunnel over it
         ld (SHOWBUF+1),a
         call DTUN
 DOCKED: call DISPON             ; (a new game: the display is not on yet)
-        ld a,8                  ; F11's chart while docked: SPACE leaves it,
-        ld (HUPD.q+1),a         ; and it returns without repairing a flight
-        ld a,$C9                ; picture (RET)
-        ld (HUPD.rep),a
+        ld hl,$02FD             ; docked keys (CKEY): S; 1..3 on
+        ld (CKTAB+4),hl
+        ld a,$1F
+        ld (CKTAB+3),a
         ld a,(DRAWBUF)          ; one buffer, drawn while shown
         ld (SHOWBUF+1),a
-        ld hl,(CURX)            ; target: here
-        ld (HTX),hl
-.all:   ld a,TK_DKHLP           ; the menu's key help
-        call .bot
-.dat:   call HWALK              ; data on the target (SYS = it)
-        ld a,TK_DATA
-        call SCRN
-.key:   call CMREL              ; keys 1..7: released, then a press (F13:
-        jr nz,.key              ; CMKEY handles 6 save, 7 load)
-.wait:  call CMKEY
-        jr z,.wait
-        rra
-        jr nc,.k2
-        ld a,(CURSYS)           ; 1: market
-        call SETCUR
-        call MARKET
-        jr .all
-.k2:    rra
-        jr nc,.k3
-        ld a,TK_DKCHH           ; 2: chart (its own key help), then data on
-        call .bot               ; the target
-        call HUPD.chart
-        jr .all
-.k3:    rra
-        jr c,.dat               ; 3: data
-        rra
-        jr nc,.lau
-        ld hl,FUEL              ; 4: fuel, 0.1 LY at a time
-.f:     ld a,(hl)
-        cp FUELMX
-        jr nc,.fd
-        ld bc,DKFP
-        call CRSUB
-        jp p,.f1
-        call CRSUB              ; can't pay: given back
-        jr .fd
-.f1:    inc (hl)
-        jr .f
-.fd:    ld a,TK_DKHLP
-        call .bot
-        jr .key
-.lau:   ld a,4                  ; 5: launch.  F11's chart back to flight
-        ld (HUPD.q+1),a
-        ld a,$0E                ; (LD C,n)
-        ld (HUPD.rep),a
-        ld a,1
-        ld (DKLAU),a
-        call DTUN
-        jp FLY
-
-; .bot: lines VIEWH.. cleared; fuel, cash, key help token A (rows DROW..)
-.bot:   push af
-        ld c,VIEWH
-        ld a,NLINES-VIEWH
-        call CLRLINES
-        ld bc,DROW
-        call TXAT
-        ld a,TK_DOCK            ; fuel, cash (the token's controls, P2c:
-        call TPRINT             ; hyper.asm's CFUEL, CCASH), a blank row
-        pop af                  ; the key help
-        jp TPRINT
+        ld c,2                  ; the status screen (key 8), then the keys
+        jp SCRK                 ; (hyper.asm)
 
 DTUN:   ld a,GM_EOR             ; F11's tunnel in EOR
         call GMODE
