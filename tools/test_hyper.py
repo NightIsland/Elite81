@@ -225,7 +225,7 @@ def help_bytes(letters, digits):        # P2e: lines VIEWH.. of a screen: rows 2
     text(px, 0, 21, letters)
     text(px, 0, 22, digits)
     return bytes(sum(px[y][8 * x + k] << (7 - k) for k in range(8)) ^ BG for y in range(VH, NL) for x in range(32))
-HELPB = help_bytes(flat(mktext.TOKENS[mktext.NAMES['CHH']][1]), flat(mktext.TOKENS[mktext.NAMES['FHLP']][1]))
+HELPB = help_bytes('', flat(mktext.TOKENS[mktext.NAMES['FHLP']][1]))     # (no letters row since P2e)
 def chart_ref(buf):
     """CHART's own picture in buffer buf (machine state restored after)."""
     sn = snapshot()

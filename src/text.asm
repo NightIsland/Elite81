@@ -5,7 +5,7 @@
 ;=============================================================================
 
 TEND     equ 96
-NTOK     equ 102
+NTOK     equ 100
 CC_END    equ 96
 CC_NL     equ 97
 CC_NAME   equ 98
@@ -43,15 +43,13 @@ TK_T      equ 176
 TK_KG     equ 177
 TK_G      equ 178
 TK_CR     equ 179
-TK_MKEYS  equ 180
-TK_ITEM   equ 181
-TK_CHH    equ 215
-TK_HCOM   equ 216
-TK_FHLP   equ 217
-TK_DHLP   equ 218
-TK_STS    equ 219
-TK_STAT   equ 220
-TK_RATE   equ 221
+TK_ITEM   equ 180
+TK_HCOM   equ 214
+TK_FHLP   equ 215
+TK_DHLP   equ 216
+TK_STS    equ 217
+TK_STAT   equ 218
+TK_RATE   equ 219
 
 TEXT_START:
 PAIRS:
@@ -171,113 +169,108 @@ TOKTAB:
         db 44,96
 ; 179:  CR
         db 0,40,55,96
-; 180: Q/A:SELECT  P:BUY  O:SELL{NL}
-        db 54,24,38,14,56,42,65,40,57,0,0,53,14,39,58,62
-        db 0,0,52,14,56,42,49,49,97,96
-; 181: FOOD
+; 180: FOOD
         db 43,52,52,41,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 183: TEXTILES
+; 182: TEXTILES
         db 92,61,87,65,56,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 185: RADIOACTIVES
+; 184: RADIOACTIVES
         db 84,77,52,38,40,87,86,56,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 187: SLAVES
+; 186: SLAVES
         db 56,85,86,56,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 189: LIQUOR/WINES
+; 188: LIQUOR/WINES
         db 49,46,90,89,24,60,76,73,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 191: LUXURIES
+; 190: LUXURIES
         db 49,58,61,58,94,73,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 193: NARCOTICS
+; 192: NARCOTICS
         db 51,74,40,52,87,40,56,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 195: COMPUTERS
+; 194: COMPUTERS
         db 40,52,50,53,58,92,55,56,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 197: MACHINERY
+; 196: MACHINERY
         db 75,40,45,76,80,62,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 199: ALLOYS
+; 198: ALLOYS
         db 64,49,52,62,56,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 201: FIREARMS
+; 200: FIREARMS
         db 43,46,78,74,50,56,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 203: FURS
+; 202: FURS
         db 43,58,55,56,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 205: MINERALS
+; 204: MINERALS
         db 50,76,80,64,56,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 207: GOLD
+; 206: GOLD
         db 44,52,49,41,96
-; 208: [KG]
+; 207: [KG]
         db 177,96
-; 209: PLATINUM
+; 208: PLATINUM
         db 53,85,87,51,58,50,96
-; 208: [KG]
+; 207: [KG]
         db 177,96
-; 211: GEM-STONES
+; 210: GEM-STONES
         db 67,50,22,56,57,95,73,96
-; 212: [G]
+; 211: [G]
         db 178,96
-; 213: ALIEN ITEMS
+; 212: ALIEN ITEMS
         db 64,46,82,0,46,92,50,56,96
-; 182: [T]
+; 181: [T]
         db 176,96
-; 215: O/P:SELECT{NL}
-        db 52,24,53,14,56,42,65,40,57,97,96
-; 216: 4:CHART  6:DATA  7:MARKET  8:[STS]
+; 214: 4:CHART  6:DATA  7:MARKET  8:[STS]
         db 32,14,40,45,74,57,0,0,34,14,41,81,38,0,0,35
-        db 14,75,55,48,42,57,0,0,36,14,219,96
-; 217: 0:FRONT VIEW  [HCOM]  H:HYPERSPACE
-        db 28,14,43,55,95,57,0,59,46,42,60,0,0,216,0,0
+        db 14,75,55,48,42,57,0,0,36,14,217,96
+; 215: 0:FRONT VIEW  [HCOM]  H:HYPERSPACE
+        db 28,14,43,55,95,57,0,59,46,42,60,0,0,214,0,0
         db 45,14,45,62,53,80,56,53,38,69,96
-; 218: 0:LAUNCH  3:FUEL  [HCOM]  S:SAVE
+; 216: 0:LAUNCH  3:FUEL  [HCOM]  S:SAVE
         db 28,14,85,58,51,40,45,0,0,31,14,43,58,42,49,0
-        db 0,216,0,0,56,14,56,38,86,96
-; 219: STATUS
+        db 0,214,0,0,56,14,56,38,86,96
+; 217: STATUS
         db 56,57,81,72,96
-; 220: [STS]{NL}{NL}SYSTEM: {NAME}{NL}FUEL: {FUEL} LIGHT YEARS{NL}CASH:{CASH} CR{NL}{NL}LEGAL [STS]: CLEAN{NL}RATING: {RATE}{NL}KILLS: {KILLS}{NL}CARGO: {HOLD} T
-        db 219,97,97,56,62,56,92,50,14,0,98,97,43,58,42,49
+; 218: [STS]{NL}{NL}SYSTEM: {NAME}{NL}FUEL: {FUEL} LIGHT YEARS{NL}CASH:{CASH} CR{NL}{NL}LEGAL [STS]: CLEAN{NL}RATING: {RATE}{NL}KILLS: {KILLS}{NL}CARGO: {HOLD} T
+        db 217,97,97,56,62,56,92,50,14,0,98,97,43,58,42,49
         db 14,0,108,0,49,46,44,45,57,0,62,42,74,56,97,40
-        db 38,56,45,14,109,0,40,55,97,97,65,44,64,0,219,14
+        db 38,56,45,14,109,0,40,55,97,97,65,44,64,0,217,14
         db 0,40,65,91,97,84,87,51,44,14,0,110,97,48,46,49
         db 49,56,14,0,111,97,40,74,44,52,14,0,112,0,57,96
-; 221: [HARML]
+; 219: [HARML]
         db 159,96
-; 222: MOSTLY [HARML]
+; 220: MOSTLY [HARML]
         db 50,52,56,57,49,62,0,159,96
-; 223: [POOR]
+; 221: [POOR]
         db 132,96
-; 224: [AVG]
+; 222: [AVG]
         db 131,96
-; 225: ABOVE [AVG]
+; 223: ABOVE [AVG]
         db 38,39,52,86,0,131,96
-; 226: COMPETENT
+; 224: COMPETENT
         db 40,52,50,53,42,92,51,57,96
-; 227: DANGEROUS
+; 225: DANGEROUS
         db 41,91,67,55,52,72,96
-; 228: DEADLY
+; 226: DEADLY
         db 41,42,38,41,49,62,96
-; 229: ELITE
+; 227: ELITE
         db 42,49,46,92,96
 TEXT_END:
 

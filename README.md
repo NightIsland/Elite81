@@ -23,14 +23,15 @@ Load `build/elite81.p` in an emulator set to **32K RAM with WRX hi-res enabled**
 `build/elite81.p` starts docked at Lave (F12), on the status screen.
 **Keys (P2e): the digits are Elite's red function keys**, docked and in
 flight; any digit leaves any screen for its own, letters act only inside a
-screen; every screen is full-screen, its key help on the bottom two rows.
+screen (not listed: the bottom row lists the digits); every screen is
+full-screen.
 Docked: 0 launch (tunnel, then flight with the station behind and the planet
 ahead), 1 / 2 / 7 / 9 market (Q / A select, P buy, O sell), 3 refuel (0.2 Cr
 per 0.1 LY) then status, 4 / 5 short-range chart (O / P choose the target),
 6 data on the target, 8 status (system, fuel, cash, legal status, rating,
 kills, cargo), S save (F13: ZXpand or tape; a loaded save, and GAME OVER,
 start with the saved commander).  In flight: 0 back to the front view, 4 / 5
-chart, 6 data, 7 / 9 market (prices only: no trading), 8 status (flight
+chart, 6 data, 7 / 9 market (prices only: no cursor, no trading), 8 status (flight
 pauses on a screen; 1-3 do nothing); H hyperspace to the chart's target
 if it is in range, from flight or from any screen (fuel falls by the
 distance; 7.0 LY at the start).  The chart keeps its cursor (and so the

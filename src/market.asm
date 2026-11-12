@@ -14,12 +14,12 @@
 ; free hold (ending under "held") "T"; then the 17 items from row MR0: name,
 ; unit, price, for sale, held (numbers right-aligned).  The 4x5 font (F10c,
 ; the only font since F9c): 64 columns, 6-line rows; the whole screen
-; cleared, row 1 blank, items on rows 2..18, key help on rows 21, 22 (SHELP;
-; MRHLP).  A trade
+; cleared, row 1 blank, items on rows 2..18, the digits' key help on row
+; MRHLP (SHELP).  A trade
 ; redraws its row and row 0.
 ; Keys (read from the ports every frame; held keys repeat): Q / A cursor up
-; / down, P buy, O sell (P2e: docked only; in flight the market is view
-; only), any command key (a digit, S, H: hyper.asm's CKEY) done: MARKET
+; / down, P buy, O sell (P2e: docked only; in flight the market is a view,
+; with no cursor, waiting only for a command key), any command key (a digit, S, H: hyper.asm's CKEY) done: MARKET
 ; returns, the dispatcher reads which.  The cursor is an EOR ">" in column 0.
 ;
 ; Entry points                                              Clobbers
@@ -49,7 +49,7 @@ NTON    equ 13                  ; items 0..12 count against the hold
 HOLD    equ 20
 MRH     equ 6                   ; lines per text row
 MR0     equ 2                   ; first item row (row 1 left blank)
-MRHLP   equ 21                  ; key help row
+MRHLP   equ 22                  ; key help row (SHELP: the digits)
 MCNAM   equ 2                   ; columns: name, unit, and one past the last
 MCUNI   equ 16                  ; character of price, for sale and held
 MCPRI   equ 30                  ; (right-aligned)
@@ -108,8 +108,7 @@ MKMKT:  ld hl,MTAB
 MARKET: ld c,0                  ; whole screen clear, key help at the bottom
         ld a,NLINES
         call CLRLINES
-        ld a,TK_MKEYS           ; key help (P2e: rows 21, 22: SHELP)
-        call SHELP
+        call SHELP              ; key help (P2e: the digits, row MRHLP)
         ld a,NITEM-1            ; all item rows, then the header
 .s:     push af
         call MROW
@@ -117,6 +116,11 @@ MARKET: ld c,0                  ; whole screen clear, key help at the bottom
         sub 1
         jr nc,.s
         call MHEAD
+        ld a,(CKTAB+3)          ; in flight a view (P2e): no cursor, no
+        rra                     ; letter keys; a command key leaves it
+        jr c,.k
+        pop hl
+        jp SDATA.k
 .k:     call MCURS
         call MKEY
         push af
@@ -234,12 +238,7 @@ MCURS:  ld a,(MCUR)             ; ">" at column 0 of the cursor's row (EOR)
 
 ; MITEMC: the cursor's item; MITEM: item A.  HL -> its quantity for sale,
 ; DE -> units held, BC = price in 0.1 Cr
-MITEMC: ld a,(CKTAB+3)          ; P2e: trading docked only ($1F; flight
-        rra                     ; $18: the buy / sell is dropped)
-        jr c,.d
-        pop hl
-        jp MARKET.k
-.d:     ld a,(MCUR)
+MITEMC: ld a,(MCUR)
 MITEM:  ld c,a
         ld b,0
         ld hl,CARGO

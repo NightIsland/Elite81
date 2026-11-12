@@ -8,11 +8,11 @@
 ;   docked   0 launch, 1 2 7 9 market (F10, trading), 3 refuel then status,
 ;            4 5 chart, 6 data on the target, 8 status, S save (F13)
 ;   flight   0 back to the front view, 4 5 chart, 6 data, 7 9 market (view
-;            only: MITEMC drops the trade), 8 status, H hyperspace
+;            only), 8 status, H hyperspace
 ; Any command key leaves any screen for its own (MKEY returns it as bit 4);
-; letters act only inside a screen (chart O / P; market Q / A, P, O).  Every
-; screen is full-screen (144 lines), with its key help on rows 21 (its
-; letters) and 22 (the digits of the mode: SHELP).  Docked: one buffer,
+; letters act only inside a screen (chart O / P; docked market Q / A, P, O;
+; the in-flight market is a view: no cursor, no letter keys).  Every screen
+; is full-screen (144 lines), with the digits of the mode on row 22 (SHELP).  Docked: one buffer,
 ; drawn while shown; the status is the first screen.  In flight (HUPD): a
 ; command key pauses flight, the screens are drawn in the back buffer, which
 ; is shown; 0 (or H out of range) goes back (HOUT): our speed restored and
@@ -48,7 +48,7 @@
 ;            command key is down (returns to the loop, or jumps: FLY)
 ;   SCRK     the screen for CKEY index C (DOCKED: C = 2, the status)
 ;   CKEY     Carry, C = the first command key down (index), else NC
-;   SHELP    the key help rows: A = the screen's letters token (or CC_NL)
+;   SHELP    the key help row: the digits of the mode
 ;   HDROP    KEYFR's turns summed since the last update dropped
 ;   HWALK    SYS = the target system (HTX), A = its number
 ;=============================================================================
@@ -151,8 +151,7 @@ SSTAT:  call HCUR               ; 8: status of here
 SDATA:  call HWALK              ; 6: data on the target
         ld a,TK_DATA
 .w:     call SCRN               ; status, data: no letters; wait for a
-        ld a,CC_NL              ; command key
-        call SHELP
+        call SHELP              ; command key
 .k:     call MKEY
         bit 4,a
         jr z,.k
@@ -174,9 +173,9 @@ SJUMP:  call HRNG               ; H (flight): jump, if 0 < distance <= fuel
         inc (hl)
         jr S0.t
 SCHT:   call CHART              ; 4 5: the short-range chart; O / P choose
-        ld a,TK_CHH             ; the target; the cursor where it was left
-        call SHELP              ; (HCP: same system, same list; a jump and a
-        ld hl,(HCP)             ; new game set it to the first star)
+        call SHELP              ; the target; the cursor where it was left
+        ld hl,(HCP)             ; (HCP: same system, same list; a jump and a
+                                ; new game set it to the first star)
         ld h,CLIST>>8
 .cur:   ld (HCP),hl
 .k:     call HMARK              ; marker and text on, key, off again
@@ -267,13 +266,10 @@ HRNG:   ld hl,(HDST)
 HCUR:   ld a,(CURSYS)           ; SYS = here (the status's name, the
         jp SETCUR               ; market's header)
 
-; SHELP: key help: token A (the screen's letters, ending in a new line; or
-; CC_NL) on row 21, the digits on row 22 (docked or flight)
-SHELP:  push af
-        ld bc,21
+; SHELP: key help: the digits of the mode (docked or flight) on row MRHLP
+; (the screens' letter keys are not listed: user, 12 Nov)
+SHELP:  ld bc,MRHLP
         call TXAT
-        pop af
-        call TPRINT
         ld a,(CKTAB+3)          ; $1F docked, $18 flight
         and 1
         add a,TK_FHLP           ; (TK_DHLP = TK_FHLP + 1)

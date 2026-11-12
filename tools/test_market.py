@@ -171,7 +171,6 @@ SMALL, RH = 1, S['MRH']             # the 4x5 font, the only one since F9c
 NCOL, NROW = (64 if SMALL else 42), NL // RH
 R0 = S['MR0']                            # first item row (4x5: row 1 blank)
 AREA = NL * 32                           # the market owns the whole screen
-HELP = mktext.TOKENS[mktext.NAMES['MKEYS']][1].replace('{NL}', '')
 def flat(t): return re.sub(r'\[(\w+)\]', lambda q: flat(mktext.TOKENS[mktext.NAMES[q.group(1)]][1]), t)
 DHELP = flat(mktext.TOKENS[mktext.NAMES['DHLP']][1])     # P2e: row 22, the digits (docked)
 def text(px, col, row, s):          # 4x5, 64 columns (SCHR)
@@ -243,8 +242,7 @@ def screen_model(st, cursor):
     if cursor:
         text(px, 0, st['cur'] + R0, '>')
     if SMALL:
-        text(px, 0, S['MRHLP'], HELP)
-        text(px, 0, S['MRHLP'] + 1, DHELP)
+        text(px, 0, S['MRHLP'], DHELP)      # P2e: the digits only
     return tobytes(px)[:AREA]
 
 def state():
@@ -332,8 +330,7 @@ for run, (sysn, f, cash, cargo) in enumerate([
             got = [r[0], r[R0], r[R0 + 1]]
             check('Lave read back', got == want and all(not r[k] for k in range(1, R0)), (got, want))
             if SMALL:
-                check('key help read back', r[S['MRHLP']] == HELP and r[S['MRHLP'] + 1] == DHELP,
-                      r[S['MRHLP']:S['MRHLP'] + 2])
+                check('key help read back', r[S['MRHLP']] == DHELP, r[S['MRHLP']])
         mask = seq[k]
         low = mask & -mask                               # MARKET acts on the lowest bit
         if k < len(seq) - 1:

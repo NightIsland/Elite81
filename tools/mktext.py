@@ -50,16 +50,14 @@ TOKENS = [
              'GROSS PRODUCTIVITY: {PROD} M CR{NL2}AVERAGE RADIUS: {RAD} KM'),
     # F10 market: units, then each item's name followed by its unit (TK_ITEM + 2i, + 1)
     ('T', 'T'), ('KG', 'KG'), ('G', 'G'), ('CR', ' CR'),
-    ('MKEYS', 'Q/A:SELECT  P:BUY  O:SELL{NL}'),   # F10c: 4x5 market's key help (P2e: digits leave)
     ('ITEM', 'FOOD'), ('', '[T]'), ('', 'TEXTILES'), ('', '[T]'), ('', 'RADIOACTIVES'), ('', '[T]'),
     ('', 'SLAVES'), ('', '[T]'), ('', 'LIQUOR/WINES'), ('', '[T]'), ('', 'LUXURIES'), ('', '[T]'),
     ('', 'NARCOTICS'), ('', '[T]'), ('', 'COMPUTERS'), ('', '[T]'), ('', 'MACHINERY'), ('', '[T]'),
     ('', 'ALLOYS'), ('', '[T]'), ('', 'FIREARMS'), ('', '[T]'), ('', 'FURS'), ('', '[T]'),
     ('', 'MINERALS'), ('', '[T]'), ('', 'GOLD'), ('', '[KG]'), ('', 'PLATINUM'), ('', '[KG]'),
     ('', 'GEM-STONES'), ('', '[G]'), ('', 'ALIEN ITEMS'), ('', '[T]'),
-    # P2e key help: row 21 the screen's letters (hyper.asm SHELP), row 22 the
-    # digits: flight (TK_FHLP), docked (TK_FHLP+1)
-    ('CHH', 'O/P:SELECT{NL}'),                                      # chart
+    # P2e key help, row 22 (hyper.asm SHELP): the digits, flight (TK_FHLP),
+    # docked (TK_FHLP+1); the screens' letter keys are not listed (user)
     ('HCOM', '4:CHART  6:DATA  7:MARKET  8:[STS]'),
     ('FHLP', '0:FRONT VIEW  [HCOM]  H:HYPERSPACE'),
     ('DHLP', '0:LAUNCH  3:FUEL  [HCOM]  S:SAVE'),

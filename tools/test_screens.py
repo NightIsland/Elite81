@@ -11,8 +11,8 @@ MKEY trapped (a digit: the command bit and CKEY's index): at every wait for
 a key the buffer on show is, all 144 lines, pixel for pixel: status = a
 model (rule, text from the commander), data = F9's DATA picture of the
 target, market = a model of F10's screen (header, 17 rows, cursor), chart =
-CHART's picture EOR the target marker; plus the key help rows (21: the
-screen's letters, 22: the digits of the mode).  Docked: one buffer, shown;
+CHART's picture EOR the target marker; plus the key help row (22: the
+digits of the mode; no letter keys listed).  Docked: one buffer, shown;
 trading and refuelling change the commander, nothing else does.  In flight:
 the other buffer is never touched, P / O in the market trade nothing, and
 back in flight (0, or H out of range) the view is clear with its dust
@@ -226,12 +226,9 @@ def ocr(px, row):                       # read a text row back
 def flat(t): return re.sub(r'\[(\w+)\]', lambda q: flat(mktext.TOKENS[mktext.NAMES[q.group(1)]][1]), t)
 def tok(n): return flat(mktext.TOKENS[mktext.NAMES[n]][1]).replace('{NL}', '')
 DIGITS = {True: tok('DHLP'), False: tok('FHLP')}
-LETTERS = {'chart': tok('CHH'), 'market': tok('MKEYS')}
 def docked(): return mem(CKT + 3, CKT + 6) == DOCKED_KEYS
-def helprows(px, screen):
-    if screen in LETTERS:
-        text(px, 0, 21, LETTERS[screen])
-    text(px, 0, 22, DIGITS[docked()])
+def helprows(px, screen):               # the digits of the mode; no letter keys listed
+    text(px, 0, S['MRHLP'], DIGITS[docked()])
 
 RATINGS = ['HARMLESS', 'MOSTLY HARMLESS', 'POOR', 'AVERAGE', 'ABOVE AVERAGE', 'COMPETENT',
            'DANGEROUS', 'DEADLY', 'ELITE']
@@ -270,7 +267,8 @@ def market_model():                     # F10's header, rows MR0.., cursor, key 
         rtext(px, C_PRI, i + MR0, tenths(4 * m.memory[MKT + 2 * i]))
         rtext(px, C_SAL, i + MR0, str(m.memory[MKT + 2 * i + 1]))
         rtext(px, C_HLD, i + MR0, str(m.memory[CARGO + i]))
-    text(px, 0, m.memory[S['MCUR']] + MR0, '>')
+    if docked():                        # in flight the market is a view: no cursor
+        text(px, 0, m.memory[S['MCUR']] + MR0, '>')
     helprows(px, 'market')
     return px
 def ref_of(label, buf, **regs):
