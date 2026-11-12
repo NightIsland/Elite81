@@ -110,22 +110,33 @@ def glyphs():
     return sorted((c for c in cs if c != ' '), key=lambda c: ZX[c])
 
 
+MAXCOL = 64                     # 4x5 font: 64 columns (F9c)
+
+
+def checklines():
+    """Each line of fixed text (token refs expanded, controls counted as 0)
+    fits the 64 columns; NL / NL2 start a new line."""
+    def flat(t):
+        return re.sub(r'\[(\w+)\]', lambda q: flat(TOKENS[NAMES[q.group(1)]][1]), t)
+    for n, t in TOKENS:
+        for line in re.split(r'\{NL2?\}', flat(t)):
+            assert len(re.sub(r'\{\w+\}', '', line)) <= MAXCOL, (n, line)
+
+
 def fontbytes():
-    """(GF0, GIDX for codes GF0..63, MSX glyphs x 7 rows, small glyphs x 5)."""
+    """(GF0, GIDX for codes GF0..63, 4x5 glyphs x 5 rows).  F9c: one font."""
     g = glyphs()
     gf0 = ZX[g[0]]
     idx = [0] * (64 - gf0)
-    msx, sml = [], []
+    sml = []
     for k, c in enumerate(g):
         idx[ZX[c] - gf0] = k
-        m = fontdata.MSX[c]
-        assert m[7] == 0 and not any(r & 3 for r in m), c
-        msx += m[:7]
-        sml += fontdata.SMALL.get(c, [0] * 5)
-    return gf0, idx, msx, sml
+        sml += fontdata.SMALL[c]
+    return gf0, idx, sml
 
 
 if __name__ == '__main__':
+    checklines()
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
     L = [';' + '=' * 77,
          '; text.asm - F9 static text: name pairs and recursive tokens.',
@@ -150,14 +161,11 @@ if __name__ == '__main__':
         for k in range(0, len(b), 16):
             L.append('        db ' + ','.join(str(x) for x in b[k:k + 16]))
     L += ['TEXT_END:', '']
-    gf0, idx, msx, sml = fontbytes()
-    L += [f'; F9b fonts: {len(glyphs())} glyphs ({"".join(glyphs())}), space skipped',
+    gf0, idx, sml = fontbytes()
+    L += [f'; F9c font (4x5 only): {len(glyphs())} glyphs ({"".join(glyphs())}), space skipped',
           f'GF0      equ {gf0}', 'FONT_START:', 'GIDX:                   ; ZX81 code GF0..63 -> glyph']
     for k in range(0, len(idx), 16):
         L.append('        db ' + ','.join(str(x) for x in idx[k:k + 16]))
-    L.append('FMSX:                   ; MSX 6x8: 7 rows each (row 8 blank), bits 7-2')
-    for k in range(0, len(msx), 14):
-        L.append('        db ' + ','.join(f'${x:02X}' for x in msx[k:k + 14]))
     L.append('FSML:                   ; 4x5: 5 rows each, bits 7-5')
     for k in range(0, len(sml), 15):
         L.append('        db ' + ','.join(f'${x:02X}' for x in sml[k:k + 15]))
@@ -165,4 +173,4 @@ if __name__ == '__main__':
     open(os.path.join(root, 'src', 'text.asm'), 'w').write('\n'.join(L))
     n = 64 + sum(len(b) for b in table())
     f = fontbytes()
-    print(f'src/text.asm: {len(TOKENS)} tokens, {n} bytes; fonts {len(f[1]) + len(f[2]) + len(f[3])} bytes')
+    print(f'src/text.asm: {len(TOKENS)} tokens, {n} bytes; font {len(f[1]) + len(f[2])} bytes')

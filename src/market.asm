@@ -12,12 +12,9 @@
 ;
 ; Screen (MARKET): row 0 system name, cash (ending under the prices) " CR",
 ; free hold (ending under "held") "T"; then the 17 items from row MR0: name,
-; unit, price, for sale, held (numbers right-aligned).  Two fonts (F10c),
-; chosen at build time: the 4x5 font (default, user 12 Nov: 64 columns,
-; 6-line rows; the whole screen cleared, row 1 blank, items on rows 2..18,
-; key help on row MRHLP; TCHR switched to SCHR while MARKET runs, as CHART
-; does) or, with -DMSXMKT, MSX 6x8 (42 columns, 8-line rows, items on rows
-; 1..17 over all NLINES lines; column = low byte of TXCUR, F9b).  A trade
+; unit, price, for sale, held (numbers right-aligned).  The 4x5 font (F10c,
+; the only font since F9c): 64 columns, 6-line rows; the whole screen
+; cleared, row 1 blank, items on rows 2..18, key help on row MRHLP.  A trade
 ; redraws its row and row 0.
 ; Keys (read from the ports every frame; held keys repeat): Q / A cursor up
 ; / down, P buy, O sell, SPACE done.  The cursor is an EOR ">" in column 0.
@@ -46,8 +43,6 @@ MKTWSZ  equ 63
 NITEM   equ 17
 NTON    equ 13                  ; items 0..12 count against the hold
 HOLD    equ 20
-        IFNDEF MSXMKT
-MSMALL  equ 1                   ; 4x5 font, 64 columns (default, user 12 Nov)
 MRH     equ 6                   ; lines per text row
 MR0     equ 2                   ; first item row (row 1 left blank)
 MRHLP   equ 21                  ; key help row
@@ -56,23 +51,9 @@ MCUNI   equ 16                  ; character of price, for sale and held
 MCPRI   equ 30                  ; (right-aligned)
 MCSAL   equ 42
 MCHLD   equ 54
-        ELSE
-MSMALL  equ 0                   ; MSX 6x8, 42 columns (-DMSXMKT)
-MRH     equ 8
-MR0     equ 1
-MCNAM   equ 2
-MCUNI   equ 15
-MCPRI   equ 24
-MCSAL   equ 31
-MCHLD   equ 38
-        ENDIF
-MCX     equ 4*MSMALL+1-MSMALL       ; column -> MCOL's unit (4x5: pixels)
-        MACRO MCOL              ; A = column x MCX on the current row
-        IF MSMALL
+MCX     equ 4                   ; column -> pixels (SCPX)
+        MACRO MCOL              ; A = pixel x on the current row
         ld (SCPX),a
-        ELSE
-        ld (TXCUR),a
-        ENDIF
         ENDM
         ASSERT (MKTWS & $FF) + MKTWSZ <= $100
 
@@ -120,18 +101,13 @@ MKMKT:  ld hl,MTAB
         ld (MKT+2*NITEM-1),a    ; alien items: none for sale
         ret
 
-MARKET:
-        IF MSMALL
-        ld hl,SCHR              ; 4x5 font while the market runs
-        ld (TCHR+1),hl
-        ld c,0                  ; whole screen clear, key help at the bottom
+MARKET: ld c,0                  ; whole screen clear, key help at the bottom
         ld a,NLINES
         call CLRLINES
         ld c,MRHLP
         call MRSET
         ld a,TK_MKEYS
         call TPRINT
-        ENDIF
         ld a,NITEM-1            ; all item rows, then the header
 .s:     push af
         call MROW
@@ -152,7 +128,7 @@ MARKET:
         rra
         jr c,.dn
         rra
-        jr nc,.x                ; SPACE
+        ret nc                  ; SPACE
         dec (hl)                ; Q: up
         jp p,.k
         ld (hl),NITEM-1
@@ -199,12 +175,6 @@ MARKET:
         call MROW
         call MHEAD
         jr .k
-.x:
-        IF MSMALL
-        ld hl,MCHR
-        ld (TCHR+1),hl
-        ENDIF
-        ret
 
 ; MKEY: wait for a key: A = bit 0 P, 1 O, 2 A, 3 Q, 4 SPACE (1 = down),
 ; on a new press, or every 4th frame once held for 20
@@ -317,43 +287,15 @@ CRADD:  push hl
 
 MCLR:   push bc                 ; clear text row C, cursor to its column 0
         ld a,c
-        IF MSMALL
         add a,a
         add a,c
         add a,a
-        ELSE
-        add a,a
-        add a,a
-        add a,a
-        ENDIF
         ld c,a
         ld a,MRH
         call CLRLINES
         pop bc
-MRSET:                          ; cursor to column 0 of text row C
-        IF MSMALL
-        ld a,c                  ; SCL = DRAWBUF page + 6 C lines, SCPX 0
-        add a,a
-        add a,c
-        add a,a
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld a,(DRAWBUF)
-        add a,h
-        ld h,a
-        ld (SCL),hl
-        xor a
-        ld (SCPX),a
-        ret
-        ELSE
-        ld b,0
+MRSET:  ld b,0                  ; cursor to column 0 of text row C
         jp TXAT
-        ENDIF
 
 MHEAD:  ld c,0                  ; row 0: name, " CR", "T", cash, free hold
         call MCLR
@@ -447,10 +389,8 @@ MNUM:   exx
 .c:     ld a,0                  ; SMC: column - digits - "."
         sub b
         sub c
-        IF MSMALL
         add a,a
         add a,a
-        ENDIF
         MCOL
 .dg:    ld a,b                  ; last digit of tenths: "." first
         cp c
@@ -490,7 +430,7 @@ MNUM:   exx
         exx
         pop de
         ret
-.pr:    push hl                 ; TCHR (MCHR, SCHR) keep the alternate set
+.pr:    push hl                 ; TCHR (SCHR) keeps the alternate set
         push de
         push bc
         call TCHR

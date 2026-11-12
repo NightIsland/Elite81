@@ -363,7 +363,7 @@ GVIEW:  di
 .h:     ld c,0
         ld a,NLINES
         call CLRLINES
-        ld bc,16                ; help line: column 0, text row 16 (dashboard)
+        ld bc,22                ; help line: column 0, text row 22 (dashboard)
         call TXAT
         ld hl,GVHELP
         call TSTR

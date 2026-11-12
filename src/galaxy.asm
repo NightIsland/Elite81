@@ -5,9 +5,8 @@
 ; (s0 s1 s2 -> s1 s2 s0+s1+s2), data and name from the seeds as in Elite
 ; (TT24, cpl, TT25).  Text is tokenised (src/text.asm, tools/mktext.py):
 ; TPRINT prints one token byte, recursively.  Screens draw into DRAWBUF's
-; view (lines 0..VIEWH-1).  F9b fonts: text screens in the MSX 6x8 font,
-; 42 columns of 8-line rows (MCHR); charts in the 4x5 font (SCHR, 4-pixel
-; cells at any line); TCHR is switched between them.
+; view (lines 0..VIEWH-1).  One font (F9c): the 4x5 font, 64 columns of
+; 6-line rows (4-pixel cells; SCHR = TCHR draws at any pixel and line).
 ;
 ; Entry points                                              Clobbers
 ;   GINIT    token table TOKIX; galaxy 1, current Lave (7)   all but IX,IY
@@ -19,12 +18,13 @@
 ;   CHART    short-range chart round the current system     all but IX,IY
 ;   DATA     A = system: its data screen (distance from current)  all
 ;   SCRN     A = token: clear the view, rule, print the token from row 0
-;   TXAT     B = column (0..41), C = text row: TXCUR (and SCUR)  A,HL
-;   TPRINT   A = token byte (char, pair, control, token) at TXCUR, which
-;            advances; lines are <= 42 characters (no wrap)  all but IX,IY
+;   TXAT     B = column (0..63), C = text row (6 lines): SCL, SCPX  A,HL
+;   TPRINT   A = token byte (char, pair, control, token) at SCL/SCPX,
+;            which advance; lines are <= 64 characters (no wrap)  all but IX,IY
 ;   TSTR     print the token bytes at HL up to TEND             all
 ;   TNUM     HL unsigned in decimal; TNUMD the same /10 with one decimal
-;   TNL      text cursor to column 0 of the next row         HL
+;   TNL      text cursor to column 0 of the next row      A,DE,HL
+;   TCHR     A = char 0..63 (= SCHR)                 all but IX,IY
 ;
 ; SYS (the last system generated): SYSX, SYSY (galaxy coordinates), SGOV,
 ; SECO, STECH (0-based, shown +1), SPOP (in 100 millions), SNAME (pair
@@ -43,14 +43,11 @@ SNAME   equ GALWS+24            ; <= 4 pairs + TEND
 CURSYS  equ GALWS+30
 CURX    equ GALWS+31            ; CURX, CURY: current system's coordinates
 CURY    equ GALWS+32
-TXCUR   equ GALWS+33            ; text cursor (screen address of the cell)
-SCL     equ GALWS+35            ; 4x5 font cursor: line start address,
-SCPX     equ GALWS+37            ; pixel x
+SCL     equ GALWS+35            ; text cursor: line start address,
+SCPX    equ GALWS+37            ; pixel x
 CLP     equ GALWS+38            ; chart list: end, current name
 CNP     equ GALWS+40
-TXOFF   equ GALWS+42            ; MSX text: extra lines x 32 below the row
-GALWSZ  equ 43
-MX0     equ 2                   ; MSX text: x = MX0 + 6 column (42 columns)
+GALWSZ  equ 42
         ASSERT (CLIST & $FF) + 7*21 <= $100
         ASSERT (TOKIX & $FF) == 0 && NTOK <= 128
 
@@ -175,12 +172,8 @@ TWIST:  ld hl,(SEED)
         ret
 
 ;---- screens ------------------------------------------------------------------
-CHART:  ld hl,SCHR              ; charts print in the 4x5 font
-        ld (TCHR+1),hl
-        xor a
-        ld (SCPX),a
-        ld a,TK_SRC
-        call SCRN               ; title from the top left (TXAT: SCL)
+CHART:  ld a,TK_SRC
+        call SCRN               ; title from the top left
         ld hl,CLIST
         ld (CLP),hl
         call GFIRST             ; pass 1: stars, and a list of them
@@ -239,7 +232,7 @@ CHART:  ld hl,SCHR              ; charts print in the 4x5 font
         ld hl,CLIST             ; pass 2: each name where the screen is
 .p:     ld a,(CLP)              ; still empty
         cp l
-        jr z,.end
+        ret z
         ld b,(hl)
         inc hl
         ld c,(hl)
@@ -281,9 +274,6 @@ CHART:  ld hl,SCHR              ; charts print in the 4x5 font
         ld de,5
         add hl,de
         jr .p
-.end:   ld hl,MCHR
-        ld (TCHR+1),hl
-        ret
 
 ; .try: A = top line t; Z and the name printed if cells B..B+D-1 are paper
 ; on lines t-1..t+5 (t in 11..106), else NZ.  Keeps BC, DE
@@ -364,14 +354,25 @@ SCRN:   push af
         jr TPRINT
 
 ;---- text ---------------------------------------------------------------------
-TXAT:   ld a,(DRAWBUF)
+TXAT:   ld a,b
+        add a,a
+        add a,a
+        ld (SCPX),a
+        ld a,c                  ; SCL = DRAWBUF page + 6 C lines
+        add a,a
         add a,c
+        add a,a
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld a,(DRAWBUF)
+        add a,h
         ld h,a
-        ld l,b
-        ld (TXCUR),hl
-        ld (SCL),hl             ; (4x5 font: x 0 on its first line if B = 0)
-        xor a
-        ld (TXOFF),a
+        ld (SCL),hl
 TRET:   ret
 
 CECO:   ld a,(SECO)
@@ -453,13 +454,36 @@ TPAIR:  add a,a
         ld a,(hl)               ; second ("A?": TEND, prints nothing)
         jr TPRINT
 
-TCHR:   jp MCHR                 ; SMC: MCHR (text screens) or SCHR (charts)
-
-TNL:    ld hl,(TXCUR)
-        inc h
-        ld l,0
-        ld (TXCUR),hl
+; SCHR: A = char 0..63 in the 4x5 font at pixel SCPX of the line starting
+; at SCL; advances 4 pixels
+TCHR:
+SCHR:   ld hl,SCPX
+        or a
+        jr z,.n
+        call GLYPH
+        add hl,de               ; x 5 rows
+        ld de,FSML
+        add hl,de
+        ex de,hl
+        ld hl,(SCL)
+        ld a,(SCPX)
+        ld b,5
+        call DRAWG
+        ld hl,SCPX
+.n:     ld a,(hl)
+        add a,4
+        ld (hl),a
         ret
+
+TNL:    ld de,6*32              ; next row: 6 lines down, column 0
+TNLD:   ld hl,(SCL)
+        add hl,de
+        ld (SCL),hl
+        xor a
+        ld (SCPX),a
+        ret
+CNL2:   ld de,8*32              ; data screen: rows 8 lines apart
+        jr TNLD
 
 TCTL:   add a,a                 ; A = byte - 128 (-32..-1): entry 2*(byte-96)
         ld e,a
@@ -474,16 +498,6 @@ TCTL:   add a,a                 ; A = byte - 128 (-32..-1): entry 2*(byte-96)
 
 CTAB:   dw TRET,TNL,CNAME,CDIST,CECO,CGOV,CTECH,CPOP,CSPEC,CPROD,CRAD,CNL2
         ASSERT CC_END == 96 && CC_RAD == 106 && CC_NL2 == 107
-
-CNL2:   call TNL                ; new line, then 2 lines lower (MCHR rows
-        ld hl,TXOFF             ; 10 apart: data screen)
-        ld a,(hl)
-        add a,64
-        ld (hl),a
-        ret nc
-        ld hl,TXCUR+1
-        inc (hl)
-        ret
 
 CNAME:  ld hl,SNAME
         jr TSTR
@@ -577,51 +591,6 @@ GDIST:  ld hl,CURX              ; 4 sqrt(dx^2 + (dy/2)^2) in 0.1 LY (Elite)
         ld h,0
         add hl,hl
         add hl,hl
-        ret
-
-; MCHR: A = char 0..63 in the MSX 6x8 font at column L of TXCUR (x =
-; MX0 + 6 col) on text row page H
-MCHR:   ld hl,TXCUR
-        or a
-        jr z,.n                 ; space
-        call GLYPH
-        add hl,hl               ; x 7 rows
-        sbc hl,de
-        ld de,FMSX
-        add hl,de
-        ex de,hl
-        ld hl,(TXCUR)
-        ld a,(TXOFF)            ; line start: row page + TXOFF lines
-        ld c,l
-        ld l,a
-        ld a,c
-        add a,a
-        add a,c
-        add a,a
-        add a,MX0
-        ld b,7
-        call DRAWG
-        ld hl,TXCUR
-.n:     inc (hl)
-        ret
-
-; SCHR: A = char in the 4x5 font at pixel SCPX of the line starting at SCL
-SCHR:   ld hl,SCPX
-        or a
-        jr z,.n
-        call GLYPH
-        add hl,de               ; x 5 rows
-        ld de,FSML
-        add hl,de
-        ex de,hl
-        ld hl,(SCL)
-        ld a,(SCPX)
-        ld b,5
-        call DRAWG
-        ld hl,SCPX
-.n:     ld a,(hl)
-        add a,4
-        ld (hl),a
         ret
 
 ; DRAWG: EOR B rows of the glyph at DE (pixels from bit 7) at pixel A of

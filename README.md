@@ -13,7 +13,7 @@ Reference prototype (do not edit): `Resources/TestRenderer`.
                             #    at $C000); build/card.p (F2 test card), build/demo.p
                             #    (M1 demo), build/galaxy.p (F9/F10 viewer)
     tools/mkblue.py         # regenerate src/blueprints.asm (ship blueprints)
-    tools/mktext.py         # regenerate src/text.asm (F9 text tokens and name pairs)
+    tools/mktext.py         # regenerate src/text.asm (text tokens, name pairs, 4x5 font glyphs)
     tools/build.sh -DINVERT=0   # black-on-white build
 
 ## Run
@@ -54,10 +54,8 @@ there, so it takes no room from the game (harness only; T1).
     python3 tools/test_flight.py --png build/flight.png # F5 flight model, dust, schedule (~1 min)
     python3 tools/test_dash.py --png build/dash.png     # F6 dashboard and scanner (~1 min)
     python3 tools/test_combat.py --png build/combat.png # F8 combat (~2 min)
-    python3 tools/test_galaxy.py --png build/galaxy.png  # F9/F9b galaxy 1 vs Elite, chart, data screens, fonts (-n 256: all; --scom scom32.asm: glyphs vs X3)
+    python3 tools/test_galaxy.py --png build/galaxy.png  # F9 galaxy 1 vs Elite, chart, data screens, 4x5 font (-n 256: all; --scom scom32.asm: glyphs vs X3)
     python3 tools/test_market.py --png build/market.png  # F10 market vs Elite's formula, trading rules, screen
-    # F10c: 4x5-font market build: assemble with -DBUILD_TEST -DSMALLMKT, copy build/test.p and
-    #   build/test_ext.bin to test_small.p / test_small_ext.bin, then: test_market.py --p build/test_small.p --sym <its .sym>
     python3 tools/test_hyper.py --png build/hyper.png    # F11 chart target, range, fuel, jump, arrival, flight picture after the chart
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type

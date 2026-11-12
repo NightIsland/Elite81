@@ -191,16 +191,15 @@ def market(eco, f):                     # Elite GVL (see test_market.py)
 def px_of(buf):                         # view of a buffer -> pixel rows (1 = ink)
     v = mem(buf, buf + VSIZE)
     return [[((v[y * 32 + x // 8] ^ BG) >> (7 - (x & 7))) & 1 for x in range(256)] for y in range(VH)]
-def text(px, col, row, s):              # MSX 6x8 (MCHR), EOR
+def text(px, col, row, s):              # 4x5 (SCHR), 64 columns, 6-line rows, EOR
     for ch in s:
         if ch != ' ':
-            x0 = S['MX0'] + 6 * col
-            for yy, b in enumerate(fontdata.MSX[ch][:7]):
-                for xx in range(6):
+            for yy, b in enumerate(fontdata.SMALL[ch]):
+                for xx in range(3):
                     if b & (0x80 >> xx):
-                        px[row * 8 + yy][x0 + xx] ^= 1
+                        px[row * 6 + yy][4 * col + xx] ^= 1
         col += 1
-        assert col <= 42
+        assert col <= 64
 def tenths(v): return f"{v // 10}.{v % 10}"
 def marker(px, cur, k, fuel):           # what HMARK EORs for CLIST entry k
     t = G[visible(cur)[k]]

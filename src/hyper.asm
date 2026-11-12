@@ -39,8 +39,8 @@ HTX     equ HYPWS+4             ; target x, y (galaxy)
 HDST    equ HYPWS+6             ; distance to it, 0.1 LY
 HYPWSZ  equ 8
 FUELMX  equ 70                  ; 7.0 LY
-HCOL    equ 14                  ; chart row 0: target, distance / fuel from
-                                ; this MSX column
+HCOL    equ 20                  ; chart row 0: target, distance / fuel from
+                                ; this 4x5 column (the title ends at 16)
         ASSERT (DUST & $FF) == 0 && (CLIST & $FF) == 0
         ASSERT ((23845|2000) & $8000) == 0 ; PLINIT's planet, station z: bit 15
                                           ; clear, so SET 7 adds 32,768

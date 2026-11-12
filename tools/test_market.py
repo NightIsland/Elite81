@@ -167,24 +167,18 @@ check('MKMKT Lave f 0', mem(MKT, MKT + 34) == bytes(b for pq in mk for b in pq))
 # ---- 3. screen model -------------------------------------------------------------
 ZX = mktext.ZX
 def blank(): return [[0] * 256 for _ in range(NL)]
-SMALL, RH = S['MSMALL'], S['MRH']   # F10c: 4x5 font build (-DSMALLMKT) or MSX
+SMALL, RH = 1, S['MRH']             # the 4x5 font, the only one since F9c
 NCOL, NROW = (64 if SMALL else 42), NL // RH
 R0 = S['MR0']                            # first item row (4x5: row 1 blank)
 AREA = NL * 32                           # the market owns the whole screen
 HELP = mktext.TOKENS[mktext.NAMES['MKEYS']][1]
-def text(px, col, row, s):          # MSX 6x8, 42 columns (MCHR) / 4x5, 64 (SCHR)
+def text(px, col, row, s):          # 4x5, 64 columns (SCHR)
     for ch in s:
         if ch != ' ':
-            if SMALL:
-                for yy, b in enumerate(fontdata.SMALL[ch]):
-                    for xx in range(3):
-                        if b & (0x80 >> xx):
-                            px[row * RH + yy][4 * col + xx] ^= 1
-            else:
-                for yy, b in enumerate(fontdata.MSX[ch][:7]):
-                    for xx in range(6):
-                        if b & (0x80 >> xx):
-                            px[row * RH + yy][S['MX0'] + 6 * col + xx] ^= 1
+            for yy, b in enumerate(fontdata.SMALL[ch]):
+                for xx in range(3):
+                    if b & (0x80 >> xx):
+                        px[row * RH + yy][4 * col + xx] ^= 1
         col += 1
         assert col <= NCOL, s
 def rtext(px, end, row, s): text(px, end - len(s), row, s)
@@ -198,14 +192,13 @@ def tobytes(px):
             out.append(v ^ BG)
     return bytes(out)
 GL = mktext.glyphs()
-MGLY = {tuple(g[:7]): c for c, g in fontdata.MSX.items() if c in GL}
 SGLY = {tuple(g): c for c, g in fontdata.SMALL.items() if c in GL}
 def ocr(buf, rows=NROW):            # read the text back from the screen
     lines = []
     for row in range(rows):
         s = ''
         for col in range(NCOL):
-            x0, w, h = (4 * col, 3, 5) if SMALL else (S['MX0'] + 6 * col, 6, 7)
+            x0, w, h = 4 * col, 3, 5
             g = []
             for y in range(h):
                 v = 0
@@ -214,7 +207,7 @@ def ocr(buf, rows=NROW):            # read the text back from the screen
                     if (m.memory[SCR[buf] + (row * RH + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
                         v |= 0x80 >> k
                 g.append(v)
-            s += ' ' if not any(g) else (SGLY if SMALL else MGLY).get(tuple(g), '#')
+            s += ' ' if not any(g) else SGLY.get(tuple(g), '#')
         lines.append(s.rstrip())
     return lines
 def sysname():
@@ -260,8 +253,6 @@ def state():
 def mnum_case(v, dec, col, cash=False):
     m.set_memory_block(SCR[0], bytes([BG]) * 32 * RH)
     call('MRSET', c=0)
-    tchr = S['SCHR'] if SMALL else S['MCHR']        # (MARKET itself switches it)
-    m.memory[S['TCHR'] + 1], m.memory[S['TCHR'] + 2] = tchr & 255, tchr >> 8
     if cash:
         m.set_memory_block(CASH, v.to_bytes(4, 'little'))
         t = call('MNUMC', a=col, e=dec)
@@ -270,7 +261,6 @@ def mnum_case(v, dec, col, cash=False):
     s = tenths(v) if dec else str(v)
     want = ' ' * (col - len(s)) + s
     got = ocr(0, 1)[0]
-    m.memory[S['TCHR'] + 1], m.memory[S['TCHR'] + 2] = S['MCHR'] & 255, S['MCHR'] >> 8
     check(f'MNUM {v} {dec} {col} {cash}', got == want, (got, want))
     return t
 tn = []
@@ -352,7 +342,7 @@ for run, (sysn, f, cash, cargo) in enumerate([
     check(f'MARKET run {run} exit', pos[0] == len(seq))
     check(f'MARKET run {run} final screen', mem(SCR[buf], SCR[buf] + AREA) == screen_model(model, False))
     check(f'MARKET run {run} below the market', below == mem(SCR[buf] + AREA, SCR[buf] + NL * 32))
-    check(f'MARKET run {run} TCHR back to MCHR', m.memory[S['TCHR'] + 1] | m.memory[S['TCHR'] + 2] << 8 == S['MCHR'])
+    check(f'MARKET run {run} TCHR is SCHR', S['TCHR'] == S['SCHR'])
     check(f'MARKET run {run} other buffer', other == mem(SCR[1 - buf], SCR[1 - buf] + NL * 32))
 # draw time alone: the whole screen, then one row + header (a trade)
 call('SETCUR', a=7); call('MINIT')

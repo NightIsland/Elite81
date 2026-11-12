@@ -45,7 +45,7 @@ def mem(lo, hi): return bytes(m.memory[lo:hi])
 def setbuf(b): m.memory[S['DRAWBUF']] = SCR[b] >> 8
 ALLOWED = set(range(WS, WS + S['GALWSZ'])) | set(range(S['STACKTOP'] - 64, S['STACKTOP']))
 ALLOWED |= set(range(S['CLIST'], S['CLIST'] + 7 * 21)) | set(range(S['TOKIX'], S['TOKIX'] + 256))
-for mod in ('GFX', 'MATHS', 'GALAXY'):  # SMC (GMODE, TCHR, MCHR, chart masks), work bytes
+for mod in ('GFX', 'MATHS', 'GALAXY'):  # SMC (GMODE, DRAWG, chart masks), work bytes
     ALLOWED |= set(range(S[mod + '_START'], S[mod + '_END']))
 LOW = (0x4009, 0xC000)
 
@@ -209,10 +209,10 @@ check('TOKIX', [m.memory[S['TOKIX'] + 2 * i] | m.memory[S['TOKIX'] + 2 * i + 1] 
 check('pairs', mem(S['PAIRS'], S['PAIRS'] + 64) == bytes(mktext.pairbytes()))
 
 # ---- 4. fonts ------------------------------------------------------------------
-gf0, idx, fm, fs = mktext.fontbytes()
+gf0, idx, fs = mktext.fontbytes()
 check('GF0', S['GF0'] == gf0)
 check('GIDX', mem(S['GIDX'], S['GIDX'] + len(idx)) == bytes(idx))
-check('FMSX', mem(S['FMSX'], S['FMSX'] + len(fm)) == bytes(fm))
+check('no MSX table', 'FMSX' not in S and 'MCHR' not in S)
 check('FSML', mem(S['FSML'], S['FSML'] + len(fs)) == bytes(fs))
 if a.scom:                          # the glyphs as X3 showed them
     sys.argv = ['fonts.py', a.scom]
@@ -222,27 +222,21 @@ if a.scom:                          # the glyphs as X3 showed them
     exec(x3[x3.index('asm = open'):].replace("asm = open(sys.argv[1]).read()", f"asm = open({a.scom!r}).read()"),
          ns)
     for k, c in enumerate(mktext.glyphs()):
-        check(f'X3 small {c}', fs[5 * k:5 * k + 5] == ns['SMALL'][c])
-        check(f'X3 msx {c}', fm[7 * k:7 * k + 7] == ns['MSX'][c][:7] and ns['MSX'][c][7] == 0)
+        if c in ns['SMALL']:     # ('>' came later, with F10)
+            check(f'X3 small {c}', fs[5 * k:5 * k + 5] == ns['SMALL'][c])
 
 # ---- 5. screens: pixel models --------------------------------------------------
 ZX = mktext.ZX
 def blank(): return [[0] * 256 for _ in range(VH)]
-def text(px, col, row, s):          # MSX 6x8, 42 columns (MCHR); \v = NL2
-    off = 0
+def text(px, col, row, s):          # 4x5, 64 columns, 6-line rows; \v = NL2 (8 lines)
+    y = 6 * row
     for ch in s:
         if ch in '\n\v':
-            col, row = 0, row + 1
-            off += 2 if ch == '\v' else 0
+            col, y = 0, y + (8 if ch == '\v' else 6)
             continue
-        x0 = S['MX0'] + 6 * col
-        if ch != ' ':
-            for yy, b in enumerate(fontdata.MSX[ch][:7]):
-                for xx in range(6):
-                    if b & (0x80 >> xx):
-                        px[row * 8 + off + yy][x0 + xx] ^= 1
+        small(px, col, y, ch)
         col += 1
-        assert col <= 42, s
+        assert col <= 64, s
 def small(px, cell, y, s):          # 4x5 in 4-pixel cells (SCHR)
     for ch in s:
         if ch != ' ':
@@ -261,22 +255,22 @@ def tobytes(px):
             for k in range(8): v |= row[xb * 8 + k] << (7 - k)
             out.append(v ^ BG)
     return bytes(out)
-MGLY = {tuple(g[:7]): c for c, g in fontdata.MSX.items() if c in mktext.glyphs()}
-DATAY = [0, 16, 32, 42, 52, 62, 72, 82, 92]     # data screen text lines (NL2: 10 apart)
-def ocr(buf, ys=DATAY):             # read MSX text back from the screen
+SGLY = {tuple(g): c for c, g in fontdata.SMALL.items() if c in mktext.glyphs()}
+DATAY = [0, 12, 24, 32, 40, 48, 56, 64, 72]     # data screen text lines (NL2: 8 apart)
+def ocr(buf, ys=DATAY):             # read 4x5 text back from the screen
     lines = []
     for top in ys:
         s = ''
-        for col in range(42):
-            x0, g = S['MX0'] + 6 * col, []
-            for y in range(7):
+        for col in range(64):
+            g = []
+            for y in range(5):
                 v = 0
-                for k in range(6):
-                    x = x0 + k
+                for k in range(3):
+                    x = 4 * col + k
                     if (m.memory[SCR[buf] + (top + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
                         v |= 0x80 >> k
                 g.append(v)
-            s += ' ' if not any(g) else MGLY.get(tuple(g), '#')
+            s += ' ' if not any(g) else SGLY.get(tuple(g), '#')
         lines.append(s.rstrip())
     return lines
 
