@@ -120,6 +120,7 @@ MAIN_END:
         INCLUDE "hyper.asm"
         INCLUDE "dock.asm"
         INCLUDE "save.asm"
+        INCLUDE "shop.asm"      ; F15 equipment shop
         IFDEF WITH_TEST
         INCLUDE "test.asm"      ; test card and viewers (not in the game build)
         ENDIF

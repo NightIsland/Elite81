@@ -342,7 +342,7 @@ check('docked: the docked keys (S; 1..3 on)', mem(S['CKTAB'] + 3, S['CKTAB'] + 6
 check('new game: target here', rd16(HTX) == rd16(S['CURX']))
 rb = [ocr(DB, r) for r in (0, 2, 3, 4, 22)]
 check('docked: the status screen', rb == ['STATUS', 'SYSTEM: LAVE', 'FUEL: 7.0 LIGHT YEARS', 'CASH:       100.0 CR',
-                                          '0:LAUNCH  3:FUEL  4:CHART  6:DATA  7:MARKET  8:STATUS  S:SAVE'], rb)
+                                          '0:LAUNCH  3:EQUIP  4:CHART  6:DATA  7:MARKET  8:STATUS  S:SAVE'], rb)   # F15: 3 the shop
 shot = px_of(DB)
 
 IX = {'0': 0, '9': 1, '8': 2, '7': 3, '6': 4, '1': 5, '2': 6, '3': 7, '4': 8, '5': 9, 'S': 11}

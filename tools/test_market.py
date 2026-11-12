@@ -231,7 +231,7 @@ def screen_model(st, cursor):
     text(px, 0, 0, st['name'])
     rtext(px, C_PRI, 0, tenths(st['cash']))
     text(px, C_PRI, 0, ' CR')
-    rtext(px, C_HLD, 0, str(20 - sum(st['cargo'][:13])))
+    rtext(px, C_HLD, 0, str(st['hold'] - sum(st['cargo'][:13])))
     text(px, C_HLD, 0, 'T')
     for i, (nm, *_r) in enumerate(QQ23):
         p, q = st['mkt'][i]
@@ -249,7 +249,8 @@ def screen_model(st, cursor):
 def state():
     return dict(name=sysname(), cash=int.from_bytes(mem(CASH, CASH + 4), 'little', signed=True),
                 cargo=list(mem(CARGO, CARGO + 17)), cur=m.memory[MCUR],
-                mkt=[tuple(mem(MKT + 2 * i, MKT + 2 * i + 2)) for i in range(17)])
+                mkt=[tuple(mem(MKT + 2 * i, MKT + 2 * i + 2)) for i in range(17)],
+                hold=35 if m.memory[S['EQUIP']] & 1 else 20)     # F15: the large cargo bay
 
 # ---- 4. MNUM / MNUMC ---------------------------------------------------------------
 def mnum_case(v, dec, col, cash=False):
@@ -285,7 +286,7 @@ def apply(st, key):
         st['cur'] = (i + 1) % 17
     elif key == KP:
         p, q = st['mkt'][i]
-        if i < 13 and sum(st['cargo'][:13]) >= 20: return
+        if i < 13 and sum(st['cargo'][:13]) >= st['hold']: return
         if st['cargo'][i] >= 200 or q == 0 or st['cash'] < 4 * p: return
         st['cash'] -= 4 * p
         st['mkt'][i] = (p, q - 1)
@@ -303,18 +304,27 @@ for run, (sysn, f, cash, cargo) in enumerate([
         (7, 0x55, 30, [0] * 17),                       # nearly broke
         (rnd.randrange(256), rnd.randrange(256), 2**31 - 5000, [0] * 17),
         (rnd.randrange(256), rnd.randrange(256), 500000, [1] * 11 + [4, 5] + [198, 199, 200, 1]),
-        (rnd.randrange(256), rnd.randrange(256), 123456, [rnd.randrange(3) for _ in range(17)])]):
+        (rnd.randrange(256), rnd.randrange(256), 123456, [rnd.randrange(3) for _ in range(17)]),
+        (7, 0, 50000, [0] * 17),                       # F15: the large cargo bay (35 t)
+        (7, 0x2A, 50000, [3] * 6 + [0] * 11)]):
+    m.memory[S['EQUIP']] = 0 if run < 5 else (1 if run == 5 else 15)
     call('SETCUR', a=sysn)
     m.memory[MFL] = f
     call('MKMKT')
     m.set_memory_block(CASH, cash.to_bytes(4, 'little'))
     m.set_memory_block(CARGO, bytes(cargo))
     m.memory[MCUR] = 5 if run == 0 else rnd.randrange(17)
+    if run == 5:
+        m.memory[MCUR] = 0
+        for i in range(17):
+            m.memory[MKT + 2 * i + 1] = 63
     model = state()
     buf = run & 1
     seq = [rnd.choice([KP, KP, KP, KO, KO, KA, KQ, KA | KQ, KP | KSP]) for _ in range(a.n)] + [KSP]
     if run == 3:                                         # sell up to 255 for sale
         seq = [KO] * 8 + seq
+    if run == 5:                                         # F15: fill the 35 t hold (40 buys)
+        seq = [KP] * 40 + seq
     pos = [0]
     last = [None]
     def hook():
@@ -346,6 +356,7 @@ for run, (sysn, f, cash, cargo) in enumerate([
     check(f'MARKET run {run} below the market', below == mem(SCR[buf] + AREA, SCR[buf] + NL * 32))
     check(f'MARKET run {run} TCHR is SCHR', S['TCHR'] == S['SCHR'])
     check(f'MARKET run {run} other buffer', other == mem(SCR[1 - buf], SCR[1 - buf] + NL * 32))
+m.memory[S['EQUIP']] = 0                                 # (F15 runs)
 # draw time alone: the whole screen, then one row + header (a trade)
 call('SETCUR', a=7); call('MINIT')
 seqs = iter([KSP])

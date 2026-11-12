@@ -25,7 +25,8 @@ PAIRS = ['AL', 'LE', 'XE', 'GE', 'ZA', 'CE', 'BI', 'SO', 'US', 'ES', 'AR', 'MA',
          'ED', 'OR', 'QU', 'AN', 'TE', 'IS', 'RI', 'ON']      # 'A' = "A?"
 CTRL = ['END', 'NL', 'NAME', 'DIST', 'ECO', 'GOV', 'TECH', 'POP', 'SPEC',
         'PROD', 'RAD', 'NL2',
-        'FUEL', 'CASH', 'RATE', 'KILLS', 'HOLD']    # P2c: commander values (hyper.asm)
+        'FUEL', 'CASH', 'RATE', 'KILLS', 'HOLD',    # P2c: commander values (hyper.asm)
+        'EQUIP']                                    # F15: equipment owned (shop.asm)
 
 TOKENS = [
     ('INDUS', 'INDUSTRIAL'), ('AGRI', 'AGRICULTURAL'),
@@ -60,14 +61,21 @@ TOKENS = [
     # docked (TK_FHLP+1); the screens' letter keys are not listed (user)
     ('HCOM', '4:CHART  6:DATA  7:MARKET  8:[STS]'),
     ('FHLP', '0:FRONT VIEW  [HCOM]  H:HYPERSPACE'),
-    ('DHLP', '0:LAUNCH  3:FUEL  [HCOM]  S:SAVE'),
+    ('DHLP', '0:LAUNCH  3:[EQP]  [HCOM]  S:SAVE'),
     # status screen (P2c; P2e: key 8, docked and in flight; it has F12's
     # fuel and cash rows); ratings TK_RATE + RATING (P2a: 0..8)
     ('STS', 'STATUS'),
-    ('STAT', '[STS]{NL}{NL}SYSTEM: {NAME}{NL}FUEL: {FUEL} LIGHT YEARS{NL}CASH:{CASH} CR{NL}{NL}'
-             'LEGAL [STS]: CLEAN{NL}RATING: {RATE}{NL}KILLS: {KILLS}{NL}CARGO: {HOLD} T'),
+    ('STAT', '[STS]{NL}{NL}SYSTEM: {NAME}{NL}[EQN]: {FUEL} LIGHT YEARS{NL}CASH:{CASH} CR{NL}{NL}'
+             'LEGAL [STS]: CLEAN{NL}RATING: {RATE}{NL}KILLS: {KILLS}{NL}CARGO: {HOLD} T{EQUIP}'),
     ('RATE', '[HARML]'), ('', 'MOSTLY [HARML]'), ('', '[POOR]'), ('', '[AVG]'), ('', 'ABOVE [AVG]'),
     ('', 'COMPETENT'), ('', 'DANGEROUS'), ('', 'DEADLY'), ('', 'ELITE'),
+    # F15 equipment shop (shop.asm): docked key 3; rows TK_EQN + item (Elite's
+    # order); the status's EQUIPMENT: line (CEQUIP: TK_EQH, then the names)
+    ('EQP', 'EQUIP'),
+    ('EQN', 'FUEL'), ('', '[ADJ1]CARGO BAY'), ('', 'BEAM LASER'), ('', '[EQN] SCOOPS'),
+    ('', 'EXTRA ENERGY UNIT'),
+    ('OWN', 'OWNED'),
+    ('EQH', '{NL}{NL}[EQP]MENT: '),
 ]
 NAMES = {n: i for i, (n, _) in enumerate(TOKENS) if n}
 END = 96

@@ -6,7 +6,8 @@
 ;   price    = (base + (f & mask) + e*factor) mod 256       (x 0.4 Cr)
 ;   quantity = (bq + (f & mask) - e*factor) mod 256, 0 if bit 7, & 63;
 ; alien items are never for sale.  Credits CASH: 32-bit, 0.1 Cr.  Hold:
-; items 0..12 (tonnes) share HOLD = 20 t; gold, platinum, gem-stones and
+; items 0..12 (tonnes) share HOLD = 20 t (F15: HOLDBY 35 t with the large
+; cargo bay, MFREE); gold, platinum, gem-stones and
 ; alien items 200 each (Elite's tnpr).  One unit per trade, as Elite's
 ; later versions.
 ;
@@ -44,6 +45,7 @@ MKT     equ MKTWS+22            ; per item: price, quantity for sale (34)
 MCUR    equ MKTWS+56            ; cursor (item)
 MKOLD   equ MKTWS+57            ; keys down last frame
 MKRPT   equ MKTWS+58            ; frames to the next repeat
+MLIM    equ MKTWS+59            ; rows for LSEL (F15: market, shop)
 MKTWSZ  equ 63
 NITEM   equ 17
 NTON    equ 13                  ; items 0..12 count against the hold
@@ -105,7 +107,9 @@ MKMKT:  ld hl,MTAB
         ld (MKT+2*NITEM-1),a    ; alien items: none for sale
         ret
 
-MARKET: call CLRALL             ; whole screen clear, key help at the bottom
+MARKET: ld a,NITEM              ; rows for LSEL (F15)
+        ld (MLIM),a
+        call CLRALL             ; whole screen clear, key help at the bottom
         call SHELP              ; key help (P2e: the digits, row MRHLP)
         ld a,NITEM-1            ; all item rows, then the header
 .s:     push af
@@ -119,52 +123,12 @@ MARKET: call CLRALL             ; whole screen clear, key help at the bottom
         jr c,.k
         pop hl
         jp SDATA.k
-.k:     call MCURS
-        call MKEY
-        push af
-        call MCURS
-        pop af
-        ld hl,MCUR
+.k:     call LSEL
         rra
         jr c,.buy
         rra
-        jr c,.sell
-        rra
-        jr c,.dn
-        rra
-        ret nc                  ; SPACE
-        dec (hl)                ; Q: up
-        jp p,.k
-        ld (hl),NITEM-1
-        jr .k
-.dn:    inc (hl)                ; A: down
-        ld a,(hl)
-        sub NITEM
-        jr c,.k
-        ld (hl),a
-        jr .k
-.buy:   ld a,(hl)
-        cp NTON
-        jr nc,.b1
-        call MUSED
-        cp HOLD
-        jr nc,.k                ; hold full
-.b1:    call MITEMC
-        ld a,(de)
-        cp 200
-        jr nc,.k
-        ld a,(hl)
-        or a
-        jr z,.k                 ; none for sale
-        call CRSUB
-        jp p,.b2
-        call CRSUB              ; can't afford it: give it back
-        jr .r
-.b2:    dec (hl)
-        ex de,hl
-        inc (hl)
-        jr .r
-.sell:  call MITEMC
+        ret nc                  ; a command key
+        call MITEMC             ; O: sell
         ld a,(de)
         or a
         jr z,.k
@@ -175,6 +139,24 @@ MARKET: call CLRALL             ; whole screen clear, key help at the bottom
         inc (hl)
         jr nz,.r
         dec (hl)                ; for sale stays <= 255
+        jr .r
+.buy:   ld a,(hl)
+        cp NTON
+        jr nc,.b1
+        call MFREE
+        jr z,.k                 ; hold full
+.b1:    call MITEMC
+        ld a,(de)
+        cp 200
+        jr nc,.k
+        ld a,(hl)
+        or a
+        jr z,.k                 ; none for sale
+        call CRSUB
+        jr c,.r                 ; can't afford it
+        dec (hl)
+        ex de,hl
+        inc (hl)
 .r:     ld a,(MCUR)
         call MROW
         call MHEAD
@@ -227,6 +209,35 @@ MKEY:   ld hl,SV_FRAMES         ; next TV frame
         ret
 MKROWS: db $FB,$FD              ; Q, A (bit 0 of each row)
 
+;LSEL: the cursor (MCUR) over MLIM rows: Q / A move it (wrapping), until
+; P, O or a command key: MKEY's A, HL = MCUR (F15: market and shop)
+LSEL:   call MCURS
+        call MKEY
+        push af
+        call MCURS
+        pop af
+        ld hl,MCUR
+        ld c,a                  ; (P, O first: as F10's loop)
+        and 3
+        ld a,c
+        ret nz
+        bit 2,a
+        jr nz,.dn
+        bit 3,a
+        ret z                   ; P, O, a command key
+        dec (hl)                ; Q: up
+        jp p,LSEL
+        ld a,(MLIM)
+        dec a
+        ld (hl),a
+        jr LSEL
+.dn:    inc (hl)                ; A: down
+        ld a,(MLIM)
+        cp (hl)
+        jr nz,LSEL
+        ld (hl),0
+        jr LSEL
+
 MCURS:  ld a,(MCUR)             ; ">" at column 0 of the cursor's row (EOR)
         add a,MR0
         ld c,a
@@ -253,6 +264,16 @@ MITEM:  ld c,a
         rl b
         ret
 
+MFREE:  call MUSED              ; A = free tonnes (F15: HOLDBY with the
+        ld hl,EQUIP             ; large cargo bay), Z if none.  Clobbers B, HL
+        bit 0,(hl)              ; (EQ_BAY)
+        jr z,$+4
+        sub HOLDBY-HOLD
+        neg
+        add a,HOLD
+        ret
+        ASSERT EQ_BAY == 1
+
 MUSED:  ld hl,CARGO             ; A = tonnes held of items 0..12
         ld b,NTON
         xor a
@@ -261,9 +282,13 @@ MUSED:  ld hl,CARGO             ; A = tonnes held of items 0..12
         djnz .s
         ret
 
-; CRSUB: CASH -= BC (BC negated); CRADD: CASH += BC (signed).  S = the new
-; cash is negative.  Keep BC, DE, HL
-CRSUB:  xor a
+; CRSUB: CASH -= BC if it is enough (NC, BC negated), else Carry, CASH
+; unchanged (F15: given back here).  CRADD: CASH += BC (signed), Carry out
+; of the top byte.  Keep DE, HL
+CRSUB:  call .n                 ; Carry: no borrow, the cash was enough
+        ccf
+        ret nc
+.n:     xor a                   ; (not enough: back, Carry out set)
         sub c
         ld c,a
         sbc a,a
@@ -323,9 +348,7 @@ MHEAD:  ld c,0                  ; row 0: name, " CR", "T", cash, free hold
 MHNUM:  ld e,1
         ld a,MCPRI
         call MNUMC
-        call MUSED
-        neg
-        add a,HOLD
+        call MFREE
         ld l,a
         ld h,0
         ld e,h

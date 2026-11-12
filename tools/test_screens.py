@@ -2,7 +2,7 @@
 """P2c/P2e tests: the screens, docked and in flight, in the Z80 emulator.
 
 P2e's key map (Elite's function keys on the digits): docked 0 launch, 1 2 7 9
-market (trading), 3 refuel then status, 4 5 chart, 6 data on the target, 8
+market (trading), 3 equip ship (F15's shop), 4 5 chart, 6 data on the target, 8
 status, S save; in flight 0 back to the front view, 4 5 chart, 6 data, 7 9
 market (view only), 8 status, H hyperspace; 1..3 nothing in flight.
 CKEY on the ports: every one of the 40 keys alone, in both modes, gives its
@@ -10,10 +10,14 @@ index (or none).  The screens are driven through the real dispatcher with
 MKEY trapped (a digit: the command bit and CKEY's index): at every wait for
 a key the buffer on show is, all 144 lines, pixel for pixel: status = a
 model (rule, text from the commander), data = F9's DATA picture of the
-target, market = a model of F10's screen (header, 17 rows, cursor), chart =
+target, market = a model of F10's screen (header, 17 rows, cursor), shop =
+a model of F15's (header, the items the tech level offers, prices or OWNED,
+cursor), chart =
 CHART's picture EOR the target marker; plus the key help row (22: the
 digits of the mode; no letter keys listed).  Docked: one buffer, shown;
-trading and refuelling change the commander, nothing else does.  In flight:
+trading and the shop change the commander, nothing else does.  F15: the
+shop's buys (fuel fill-up, each item; owned, can't afford, tech levels) and
+the status's EQUIPMENT: rows.  In flight:
 the other buffer is never touched, P / O in the market trade nothing, and
 back in flight (0, or H out of range) the view is clear with its dust
 redrawn, the planet and sun records invalid, the dashboard lines and state
@@ -45,6 +49,7 @@ SSIZE, VSIZE = NL * 32, VH * 32
 SCR = (S['SCREEN'], S['SCREEN_B'])
 FUEL, HTX, HDST, CASH, CARGO, MKT = S['FUEL'], S['HTX'], S['HDST'], S['CASH'], S['CARGO'], S['MKT']
 KILLS, RATING, CKT, MKEY = S['KILLS'], S['RATING'], S['CKTAB'], S['MKEY']
+EQUIP = S['EQUIP']                                      # F15
 CMB = (S['MKTWS'], S['CMDRX'] + S['CMDRXSZ'])           # the commander block
 def cmdr():                             # ... less the chart's cursor, target, distance
     b = bytearray(mem(*CMB))
@@ -244,6 +249,9 @@ def status_model():
             4: [(0, 'CASH:'), (S['DCASH'] - len(c), c + ' CR')],
             6: [(0, 'LEGAL STATUS: CLEAN')], 7: [(0, 'RATING: ' + RATINGS[m.memory[RATING]])],
             8: [(0, f'KILLS: {rd16(KILLS)}')], 9: [(0, f'CARGO: {used()} T')]}
+    eq = [EQNAMES[i + 1] for i in range(4) if m.memory[EQUIP] >> i & 1]
+    for k, nm in enumerate(eq):         # F15: "EQUIPMENT: " two rows down, one name a row
+        rows[11 + k] = [(S['ECOL'], nm)] + ([(0, 'EQUIPMENT:')] if k == 0 else [])
     for row, parts in rows.items():
         for col, s in parts:
             text(px, col, row, s)
@@ -254,13 +262,15 @@ ITEMS = [(flat(mktext.TOKENS[mktext.NAMES['ITEM'] + 2 * i][1]), flat(mktext.TOKE
 check('17 items, units T / KG / G', [u for _, u in ITEMS] == ['T'] * 13 + ['KG', 'KG', 'G', 'T'] and
       ITEMS[0][0] == 'FOOD' and ITEMS[16][0] == 'ALIEN ITEMS')
 C_NAM, C_UNI, C_PRI, C_SAL, C_HLD, MR0 = (S[k] for k in ('MCNAM', 'MCUNI', 'MCPRI', 'MCSAL', 'MCHLD', 'MR0'))
-def market_model():                     # F10's header, rows MR0.., cursor, key help
-    px = blank()
+def header(px):                         # F10's header row (F15: the bay's 35 t)
     text(px, 0, 0, G[m.memory[S['CURSYS']]]['name'])
     rtext(px, C_PRI, 0, tenths(cash()))
     text(px, C_PRI, 0, ' CR')
-    rtext(px, C_HLD, 0, str((20 - used()) & 255))
+    rtext(px, C_HLD, 0, str(((35 if m.memory[EQUIP] & 1 else 20) - used()) & 255))
     text(px, C_HLD, 0, 'T')
+def market_model():                     # F10's header, rows MR0.., cursor, key help
+    px = blank()
+    header(px)
     for i, (nm, un) in enumerate(ITEMS):
         text(px, C_NAM, i + MR0, nm)
         text(px, C_UNI, i + MR0, un)
@@ -270,6 +280,37 @@ def market_model():                     # F10's header, rows MR0.., cursor, key 
     if docked():                        # in flight the market is a view: no cursor
         text(px, 0, m.memory[S['MCUR']] + MR0, '>')
     helprows(px, 'market')
+    return px
+# F15: the shop.  Elite's items (cassette EQSHP: item n offered if n <= tech
+# level + 3; Elite's numbers fuel 0, bay 2, beam 5, scoops 6, energy unit 9)
+EQNAMES = ['FUEL', 'LARGE CARGO BAY', 'BEAM LASER', 'FUEL SCOOPS', 'EXTRA ENERGY UNIT']
+EQELITE = [0, 2, 5, 6, 9]
+EQPRICE = [None, 4000, 10000, 5250, 15000]              # 0.1 Cr
+def tech(n):                            # Elite's TT24, 0-based (shown + 1)
+    s = [0x5A4A, 0x0248, 0xB753]
+    for _ in range(4 * n):
+        s[:] = [s[1], s[2], (s[0] + s[1] + s[2]) & 0xFFFF]
+    gov = (s[1] >> 3) & 7
+    eco = (s[0] >> 8) & 7
+    if gov <= 1:
+        eco |= 2
+    return (eco ^ 7) + ((s[1] >> 8) & 3) + ((gov + 1) >> 1)
+def offered():                          # the shop's items here
+    t = tech(m.memory[S['CURSYS']])
+    return [i for i in range(5) if EQELITE[i] <= t + 3]
+def shop_model():
+    px = blank()
+    header(px)
+    for i in offered():
+        text(px, C_NAM, i + MR0, EQNAMES[i])
+        if i == 0:
+            rtext(px, C_PRI, i + MR0, tenths(2 * (70 - rd16(FUEL))))
+        elif m.memory[EQUIP] >> (i - 1) & 1:
+            rtext(px, C_PRI, i + MR0, 'OWNED')
+        else:
+            rtext(px, C_PRI, i + MR0, tenths(EQPRICE[i]))
+    text(px, 0, m.memory[S['MCUR']] + MR0, '>')
+    helprows(px, 'shop')
     return px
 def ref_of(label, buf, **regs):
     """label's own picture (DATA, CHART) in buffer buf; memory, registers
@@ -334,7 +375,7 @@ check('CKEY: 5 and 6 at once: 6 (its row first)', m.f & 1 and m.c == 4)
 keys.clear()
 
 # ---- the session driver ----------------------------------------------------------------
-SCREEN_OF = {'docked': {'1': 'market', '2': 'market', '7': 'market', '9': 'market', '3': 'status',
+SCREEN_OF = {'docked': {'1': 'market', '2': 'market', '7': 'market', '9': 'market', '3': 'shop',
                         '4': 'chart', '5': 'chart', '6': 'data', '8': 'status', '0': None},
              'flight': {'7': 'market', '9': 'market', '4': 'chart', '5': 'chart', '6': 'data',
                         '8': 'status', '0': None, 'H': None}}
@@ -363,7 +404,7 @@ def session(entry, seq, first=None, scr=None, allowed=ALLOWED):
         s_ = st['scr']
         buf = db() << 8
         check(f'{mode} {s_}: drawn in the buffer on show', m.memory[S['SHOWBUF'] + 1] == db() and buf == shown)
-        want = {'status': status_model, 'market': market_model,
+        want = {'status': status_model, 'market': market_model, 'shop': shop_model,
                 'data': lambda: data_model(buf), 'chart': lambda: chart_model(buf)}[s_]()
         got = px_of(buf)
         ok = got == want
@@ -429,6 +470,7 @@ def commander(cur=None, tgt=None, rating=None):
     m.set_memory_block(CARGO, bytes(cg))
     m.set_memory_block(MKT, bytes(v for _ in range(17) for v in (rnd.randrange(256), rnd.randrange(64))))
     m.memory[S['MCUR']] = rnd.randrange(17)
+    m.memory[EQUIP] = rnd.randrange(16)             # F15
     return cur, tgt
 
 def back_ok(name, shown, back, before_back, spd):
@@ -527,6 +569,7 @@ for name, first, seq in (('H from flight', 'H', []), ('H from the status', '8', 
     jump_case(name + ', exactly the fuel', first, seq, 7, near, dn, True)
 restore(sn)                             # from the chart: its marker chooses the target
 commander(cur=7, tgt=7)
+wr16(FUEL, 70)                          # (F15: commander() draws more randoms now)
 k = vis.index(near)
 stop, _, _ = session(HUPD3, ['P'] * k + ['H'], first='4', allowed=TRADE)
 check('H from the chart: jumps to the star chosen', stop == S['FLY'] and m.memory[S['CURSYS']] == near)
@@ -574,16 +617,41 @@ m.memory[S['MCUR']] = 0
 docked_session('docked trade', ['1', 'P', 'P', 'P', 'O', '8'])
 check('docked: the market trades (3 bought, 1 sold)', (m.memory[CARGO], m.memory[MKT + 1], cash()) ==
       (2, 28, 1000 - 2 * 80), (m.memory[CARGO], m.memory[MKT + 1], cash()))
-for fuel0, cash0 in ((30, 50), (0, 1000), (69, 1), (70, 5), (0, 139)):
+check('F15: tech levels as GSYS has them', all((call('GSYS', a=n), m.memory[S['STECH']])[1] == tech(n)
+                                               for n in range(256)))
+call('SETCUR', a=7)
+for fuel0, cash0 in ((30, 50), (0, 1000), (69, 1), (70, 5), (0, 139)):  # F15: the shop's fuel row
     wr16(FUEL, fuel0)
     m.set_memory_block(CASH, cash0.to_bytes(4, 'little'))
-    stop, t_fuel, seen = docked_session(f'refuel {fuel0} {cash0}', ['3'])
+    m.memory[EQUIP] = 0
+    stop, t_fuel, seen = docked_session(f'refuel {fuel0} {cash0}', ['3', 'P', '8'])
     n = min(70 - fuel0, cash0 // S['DKFP'])
     check(f'refuel {fuel0}, {cash0} Cr', (rd16(FUEL), cash()) == (fuel0 + n, cash0 - S['DKFP'] * n) and
-          seen == ['status', 'status'], (rd16(FUEL), cash(), seen))
+          seen == ['status', 'shop', 'shop', 'status'], (rd16(FUEL), cash(), seen))
+# F15: each item bought (cash exact, flag set), owned, can't afford; every tech level's rows
+bytech = {}
+for n in range(256):
+    bytech.setdefault(min(tech(n), 7), n)
+check('F15: systems of tech level 0..7 (0-based)', sorted(bytech) == list(range(8)), sorted(bytech))
+for t_, n in sorted(bytech.items()):
+    call('SETCUR', a=n)
+    off = offered()
+    check(f'F15: tech {t_}: rows', off == [i for i, e in enumerate(EQELITE) if e <= t_ + 3], off)
+    for i in off[1:]:
+        for cash0, owned in ((EQPRICE[i] + 7, 0), (EQPRICE[i] - 1, 0), (10 ** 6, 1 << (i - 1)), (EQPRICE[i], 0)):
+            eq0 = owned | (0b1010 & ~(1 << (i - 1)))      # other items as they may be
+            m.memory[EQUIP] = eq0
+            m.set_memory_block(CASH, cash0.to_bytes(4, 'little'))
+            wr16(FUEL, 35)
+            m.memory[S['MCUR']] = 9
+            docked_session(f'F15 buy {EQNAMES[i]} at tech {t_}, {cash0}', ['3'] + ['A'] * i + ['P', 'P', '8'])
+            buys = not owned and cash0 >= EQPRICE[i]
+            want = (eq0 | (1 << (i - 1)) if buys else eq0, cash0 - EQPRICE[i] if buys else cash0, 35)
+            check(f'F15 buy {EQNAMES[i]} at tech {t_}, {cash0} Cr, owned {owned}: flag, cash once, fuel',
+                  (m.memory[EQUIP], cash(), rd16(FUEL)) == want, ((m.memory[EQUIP], cash(), rd16(FUEL)), want))
 for k in range(a.n):                    # random docked sessions
     commander()
-    seq = [rnd.choice(['1', '2', '4', '5', '6', '7', '8', '9', 'P', 'O', 'A', 'Q']) for _ in range(rnd.randrange(1, 7))]
+    seq = [rnd.choice(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'P', 'O', 'A', 'Q']) for _ in range(rnd.randrange(1, 7))]
     bad = fails
     docked_session(f'docked session {k}', seq)
     if fails != bad:
@@ -603,12 +671,14 @@ _, t_idle = run(HUPD3, guard=False)
 print(f"HUPD after FLIPW, no key: {t_idle} T (CKEY)")
 for s_ in ('status', 'data', 'market', 'chart'):
     print(f"flight {s_}: open, draw, back {T[s_]:,} T ({T[s_] / 22909 / 50:.2f} s at F1's 22,909 T per frame)")
-print(f"docked: refuel + status {t_fuel:,} T")
+print(f"docked: shop, fill up, status {t_fuel:,} T")
 
 if a.png:
     from PIL import Image
-    order = [('flight', 'status'), ('flight', 'data'), ('flight', 'market'), ('flight', 'chart')]
-    im = Image.new('1', (2 * 256 + 8, 2 * NL + 8), 1)
+    order = [('flight', 'status'), ('flight', 'data'), ('flight', 'market'), ('flight', 'chart'),
+             ('docked', 'shop'), ('docked', 'status')]                   # F15: the shop
+    pngs.update({k: v for k, v in PNG.items() if k[0] == 'docked'})
+    im = Image.new('1', (2 * 256 + 8, 3 * NL + 16), 1)
     for j, key in enumerate(order):
         px = pngs[key]
         ox, oy = (j % 2) * (256 + 8), (j // 2) * (NL + 8)

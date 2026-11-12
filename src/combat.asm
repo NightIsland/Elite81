@@ -88,7 +88,9 @@ S_SEED  equ S_TYPE+5
 
 FIREM   equ $04                 ; M: KEYS+7 ($7F row) bit 2
 LASRATE equ 8                   ; frames between our shots
-LDMG    equ 24                  ; our laser's damage
+LDMG    equ 24                  ; our laser's damage (F15: x2 beam laser)
+SCOOPD  equ 2                   ; F15: scoop within +-SCOOPD x 65,536 of the
+                                ; sun's centre (0.1 LY every 32 frames)
 EDMG    equ 12                  ; their laser's damage to us
 ECD     equ 32                  ; frames between their shots
 CDMG    equ 64                  ; collision damage to us
@@ -222,7 +224,11 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         cp CENY-HM
         jr c,.hn
         ex de,hl
+        ld a,(EQUIP)            ; F15: the beam laser does twice the damage
+        and EQ_BEAM
         ld a,LDMG
+        jr z,$+3
+        add a,a
         call HURT
 .hn:    pop de
         pop hl
@@ -366,9 +372,44 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         ld a,(hl)               ; DENRG
         or a
         jr z,DEAD
+        ld a,(EQUIP)            ; F15: +2 with the extra energy unit
+        and EQ_EEU
+        rrca
+        rrca
+        rrca
         inc a
-        jr z,$+3
+        add a,(hl)
+        jr nc,$+4
+        ld a,$FF
         ld (hl),a
+        ld a,(EQUIP)            ; F15: fuel scoops, moving, the sun's centre
+        and EQ_SCP              ; within +-SCOOPD x 65,536 in every axis:
+        jr z,.ns                ; fuel +0.1 LY every 32 frames (to FUELMX)
+        ld a,(USPEED)
+        or a
+        jr z,.ns
+        ld hl,SPOS+2
+        ld b,3
+.sc:    ld a,(hl)
+        add a,SCOOPD
+        cp 2*SCOOPD
+        jr nc,.ns
+        inc hl
+        inc hl
+        inc hl
+        djnz .sc
+        ld a,(SV_FRAMES)        ; once per 32 frames: FRAMES (counting down)
+        and 31                  ; passed a multiple of 32 in this update's
+        ld hl,UFR               ; UFR frames
+        cp (hl)
+        jr nc,.ns
+        ld hl,FUEL
+        ld a,(hl)
+        cp FUELMX
+        jr nc,.ns
+        inc (hl)
+.ns:
+        ASSERT EQ_EEU == 8
         ld hl,LCROSS            ; crosshair
         ld b,4
         call LINES

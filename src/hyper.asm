@@ -5,7 +5,7 @@
 ; Command keys are Elite's red function keys on the digits (CKEY reads the
 ; rows 0 9 8 7 6 and 1..5 apart: no aliasing), plus S docked or H in flight
 ; (CKTAB's last two rows are set by DOCKED and DKINIT; in flight 1..3 are off):
-;   docked   0 launch, 1 2 7 9 market (F10, trading), 3 refuel then status,
+;   docked   0 launch, 1 2 7 9 market (F10, trading), 3 equip ship (F15),
 ;            4 5 chart, 6 data on the target, 8 status, S save (F13)
 ;   flight   0 back to the front view, 4 5 chart, 6 data, 7 9 market (view
 ;            only), 8 status, H hyperspace
@@ -38,7 +38,7 @@
 ; new game).
 ;
 ; Status (P2c; token STAT): system, fuel, cash, legal status, rating, kills,
-; tonnes of cargo; the values are control codes of the token printer
+; tonnes of cargo, equipment (F15); the values are control codes of the token printer
 ; (CFUEL.. below; CTAB lives here with them).
 ;
 ; Entry points (none touch IX, IY or AF'; all clobber everything)
@@ -135,17 +135,8 @@ S0:     ld a,(CKTAB+3)          ; 0: launch (docked) / front view (flight)
 .t:     call DTUN               ; tunnel over the screen on show
         jp FLY
 SSAVE:  jp CMSAVE               ; S (docked)
-SFUEL:  ld hl,FUEL              ; 3 (docked): refuel 0.1 LY at a time, DKFP
-.f:     ld a,(hl)               ; each (F12), then the status
-        cp FUELMX
-        jr nc,SSTAT
-        ld bc,DKFP
-        call CRSUB
-        jp p,.f1
-        call CRSUB              ; can't pay: given back
-        jr SSTAT
-.f1:    inc (hl)
-        jr .f
+SFUEL:  jp SHOP                 ; 3 (docked): F15's equipment shop (fuel
+                                ; its first row)
 SSTAT:  call HCUR               ; 8: status of here
         ld a,TK_STAT
         jr SDATA.w
@@ -322,8 +313,9 @@ HWALK:  call GFIRST             ; (its LDIR leaves B = 0)
 ;---- the token printer's control codes (TCTL, galaxy.asm; mktext.py CTRL) ----
 CTAB:   dw TRET,TNL,CNAME,CDIST,CECO,CGOV,CTECH,CPOP,CSPEC,CPROD,CRAD,CNL2
         dw CFUEL,CCASH,CRATE,CKILL,CHOLD        ; P2c
+        dw CEQUIP                               ; F15 (shop.asm)
         ASSERT CC_END == 96 && CC_RAD == 106 && CC_NL2 == 107
-        ASSERT CC_FUEL == 108 && CC_HOLD == 112
+        ASSERT CC_FUEL == 108 && CC_HOLD == 112 && CC_EQUIP == 113
 
 CFUEL:  ld hl,(FUEL)            ; x.x light years
         jp TNUMD

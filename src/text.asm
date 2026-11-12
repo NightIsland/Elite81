@@ -5,7 +5,7 @@
 ;=============================================================================
 
 TEND     equ 96
-NTOK     equ 100
+NTOK     equ 108
 CC_END    equ 96
 CC_NL     equ 97
 CC_NAME   equ 98
@@ -23,6 +23,7 @@ CC_CASH   equ 109
 CC_RATE   equ 110
 CC_KILLS  equ 111
 CC_HOLD   equ 112
+CC_EQUIP  equ 113
 TK_INDUS  equ 128
 TK_AGRI   equ 129
 TK_RICH   equ 130
@@ -50,6 +51,10 @@ TK_DHLP   equ 216
 TK_STS    equ 217
 TK_STAT   equ 218
 TK_RATE   equ 219
+TK_EQP    equ 228
+TK_EQN    equ 229
+TK_OWN    equ 234
+TK_EQH    equ 235
 
 TEXT_START:
 PAIRS:
@@ -243,17 +248,17 @@ TOKTAB:
 ; 215: 0:FRONT VIEW  [HCOM]  H:HYPERSPACE
         db 28,14,43,55,95,57,0,59,46,42,60,0,0,214,0,0
         db 45,14,45,62,53,80,56,53,38,69,96
-; 216: 0:LAUNCH  3:FUEL  [HCOM]  S:SAVE
-        db 28,14,85,58,51,40,45,0,0,31,14,43,58,42,49,0
-        db 0,214,0,0,56,14,56,38,86,96
+; 216: 0:LAUNCH  3:[EQP]  [HCOM]  S:SAVE
+        db 28,14,85,58,51,40,45,0,0,31,14,228,0,0,214,0
+        db 0,56,14,56,38,86,96
 ; 217: STATUS
         db 56,57,81,72,96
-; 218: [STS]{NL}{NL}SYSTEM: {NAME}{NL}FUEL: {FUEL} LIGHT YEARS{NL}CASH:{CASH} CR{NL}{NL}LEGAL [STS]: CLEAN{NL}RATING: {RATE}{NL}KILLS: {KILLS}{NL}CARGO: {HOLD} T
-        db 217,97,97,56,62,56,92,50,14,0,98,97,43,58,42,49
-        db 14,0,108,0,49,46,44,45,57,0,62,42,74,56,97,40
-        db 38,56,45,14,109,0,40,55,97,97,65,44,64,0,217,14
-        db 0,40,65,91,97,84,87,51,44,14,0,110,97,48,46,49
-        db 49,56,14,0,111,97,40,74,44,52,14,0,112,0,57,96
+; 218: [STS]{NL}{NL}SYSTEM: {NAME}{NL}[EQN]: {FUEL} LIGHT YEARS{NL}CASH:{CASH} CR{NL}{NL}LEGAL [STS]: CLEAN{NL}RATING: {RATE}{NL}KILLS: {KILLS}{NL}CARGO: {HOLD} T{EQUIP}
+        db 217,97,97,56,62,56,92,50,14,0,98,97,229,14,0,108
+        db 0,49,46,44,45,57,0,62,42,74,56,97,40,38,56,45
+        db 14,109,0,40,55,97,97,65,44,64,0,217,14,0,40,65
+        db 91,97,84,87,51,44,14,0,110,97,48,46,49,49,56,14
+        db 0,111,97,40,74,44,52,14,0,112,0,57,113,96
 ; 219: [HARML]
         db 159,96
 ; 220: MOSTLY [HARML]
@@ -272,6 +277,22 @@ TOKTAB:
         db 41,42,38,41,49,62,96
 ; 227: ELITE
         db 42,49,46,92,96
+; 228: EQUIP
+        db 42,90,46,53,96
+; 229: FUEL
+        db 43,58,42,49,96
+; 230: [ADJ1]CARGO BAY
+        db 151,40,74,44,52,0,39,38,62,96
+; 231: BEAM LASER
+        db 83,38,50,0,85,56,80,96
+; 232: [EQN] SCOOPS
+        db 229,0,56,40,52,52,53,56,96
+; 233: EXTRA ENERGY UNIT
+        db 42,61,57,84,0,82,80,44,62,0,58,51,46,57,96
+; 234: OWNED
+        db 52,60,51,88,96
+; 235: {NL}{NL}[EQP]MENT: 
+        db 97,97,228,50,82,57,14,0,96
 TEXT_END:
 
 ; F9c font (4x5 only): 42 glyphs (:()>-/.0123456789ABCDEFGHIKLMNOPQRSTUVWXYZ), space skipped

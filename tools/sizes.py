@@ -12,9 +12,9 @@ import re, sys
 MODULES = {'MAIN': 'F0', 'DISPLAY': 'F1', 'GFX': 'F2', 'MATHS': 'F3',
            'SHIP': 'F4', 'FLIGHT': 'F5', 'DASH': 'F6', 'PLANET': 'F7',
            'COMBAT': 'F8', 'GALAXY': 'F9', 'MARKET': 'F10', 'HYPER': 'F11',
-           'DOCK': 'F12', 'SAVE': 'F13'}
+           'DOCK': 'F12', 'SAVE': 'F13', 'SHOP': 'F15'}
 UNBUDGETED = {'TEST'}           # test cards etc.: reported, never checked
-STATIC = {'MTAB': 65, 'BLUE': 842, 'TEXT': 881, 'FONT': 100}  # static data: fixed budgets, not code (S1: measured)
+STATIC = {'MTAB': 65, 'BLUE': 842, 'TEXT': 942, 'FONT': 100}  # static data: fixed budgets, not code (S1: measured; F15 TEXT +61)
 
 args = [a for a in sys.argv[1:] if not a.startswith('--budget')]
 over = dict(a.split('=', 1)[1].split('=') for a in sys.argv[1:]

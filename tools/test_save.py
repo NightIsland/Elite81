@@ -214,7 +214,7 @@ def tenths(v): return f"{v // 10}.{v % 10}"
 def shown():
     b = m.memory[S['SHOWBUF'] + 1] << 8
     return [ocr(b, r) for r in (0, 2, 3, 4, 22)]
-HELP = '0:LAUNCH  3:FUEL  4:CHART  6:DATA  7:MARKET  8:STATUS  S:SAVE'
+HELP = '0:LAUNCH  3:EQUIP  4:CHART  6:DATA  7:MARKET  8:STATUS  S:SAVE'   # F15: 3 the shop
 def screen_model(sysn, fuel, cr):       # the docked status screen (P2e), its rows 0, 2, 3, 4, 22
     c = tenths(cr)
     return ['STATUS', 'SYSTEM: ' + G[sysn]['name'], f'FUEL: {tenths(fuel)} LIGHT YEARS',
@@ -241,6 +241,7 @@ def random_cmdr():
     blk[FUEL - BLK:FUEL - BLK + 2] = bytes([rnd.randrange(71), 0])
     blk[CASH - BLK + 3] &= 0x3F         # (cash printed to 9 digits)
     blk[S['RATING'] - BLK] %= 9         # (P2e's status screen prints the rating: 0..8)
+    blk[S['EQUIP'] - BLK] &= 15         # (F15: equipment bits 0..3)
     m.set_memory_block(BLK, bytes(blk))
     n = rnd.randrange(256)
     sub('SETCUR', n)
