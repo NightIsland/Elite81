@@ -74,6 +74,7 @@ TOKENS = [
     ('EQP', 'EQUIP'),
     ('EQN', 'FUEL'), ('', '[ADJ1]CARGO BAY'), ('', 'BEAM LASER'),
     ('', 'EXTRA ENERGY UNIT'),            # (fuel scoops deferred, 12 Nov)
+    ('', 'DOCKING COMPUTERS'),            # F15b
     ('OWN', 'OWNED'),
     ('EQH', '{NL}{NL}[EQP]MENT: '),
 ]

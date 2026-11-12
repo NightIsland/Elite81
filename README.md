@@ -28,7 +28,7 @@ full-screen.
 Docked: 0 launch (tunnel, then flight with the station behind and the planet
 ahead), 1 / 2 / 7 / 9 market (Q / A select, P buy, O sell), 3 equip ship (F15:
 Q / A select, P buy: fuel fills up at 0.2 Cr per 0.1 LY, large cargo bay 35 t,
-beam laser x2 damage, extra energy unit; Elite's
+beam laser x2 damage, extra energy unit, docking computer; Elite's
 prices and tech levels), 4 / 5 short-range chart (O / P choose the target),
 6 data on the target, 8 status (system, fuel, cash, legal status, rating,
 kills, cargo, equipment), S save (F13: ZXpand or tape; a loaded save, and GAME OVER,
@@ -42,7 +42,8 @@ To dock, fly round to the planet side of the station, roll with its spin
 until the slot is level (within ~20 degrees), line up on the slot itself and
 come in below 40% speed (SP bar).  Anything else is a bump (damage, pushed
 back) below speed 5 and a crash above it.  The tolerances are the DOCKING
-constants in src/dock.asm.  GAME OVER restarts docked at Lave with a new
+constants in src/dock.asm.  F15b: with the docking computer (shop, tech level
+8+), C anywhere in the safe zone docks at once.  GAME OVER restarts docked at Lave with a new
 commander (or the saved one).  In flight: O/P roll, Q/A dive/climb, SPACE/Z
 faster/slower, M fire (keys read every frame; ZXpand+ joystick too;
 roll/pitch rates and ramps: the HANDLING constants in `src/flight.asm`); up

@@ -5,7 +5,7 @@
 ;=============================================================================
 
 TEND     equ 96
-NTOK     equ 107
+NTOK     equ 108
 CC_END    equ 96
 CC_NL     equ 97
 CC_NAME   equ 98
@@ -53,8 +53,8 @@ TK_STAT   equ 218
 TK_RATE   equ 219
 TK_EQP    equ 228
 TK_EQN    equ 229
-TK_OWN    equ 233
-TK_EQH    equ 234
+TK_OWN    equ 234
+TK_EQH    equ 235
 
 TEXT_START:
 PAIRS:
@@ -287,9 +287,11 @@ TOKTAB:
         db 83,38,50,0,85,56,80,96
 ; 232: EXTRA ENERGY UNIT
         db 42,61,57,84,0,82,80,44,62,0,58,51,46,57,96
-; 233: OWNED
+; 233: DOCKING COMPUTERS
+        db 41,52,40,48,76,44,0,40,52,50,53,58,92,55,56,96
+; 234: OWNED
         db 52,60,51,88,96
-; 234: {NL}{NL}[EQP]MENT: 
+; 235: {NL}{NL}[EQP]MENT: 
         db 97,97,228,50,82,57,14,0,96
 TEXT_END:
 

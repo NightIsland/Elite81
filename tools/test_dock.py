@@ -48,12 +48,15 @@ z81.load(m, a.p, S)
 TRAP = 0x3FF0
 m.memory[TRAP] = 0x76
 once = [0]                              # keys 1..5: pressed for one read of row $F7
+ckey = [0]                              # F15b: C down
 def port_in(port):
     if (port & 0xFF) == 0xCF or port & 1:
         return 0xFF
     v = 0
     if port >> 8 == 0xF7 and once[0]:
         v, once[0] = once[0], 0
+    if port >> 8 == 0xFE and ckey[0]:       # F15b: C held (row $FE bit 3)
+        v |= 8
     return 0xFF & ~v
 m.set_input_callback(port_in)
 m.set_output_callback(lambda p, v: None)
@@ -324,6 +327,46 @@ check('speed edge: 4 bumps, 5 crashes', (dk_case([30, 0, 0], faced(0), 4), dk_ca
 check('bump: energy to 0', dk_case([0, 0, -50], faced(0), 0, shield=3, energy=10) == 'bump')
 print(f"DKUPD: {a.n} random cases + edges: {counts}")
 
+# ---- 1b. F15b: the docking computer: C in the safe zone docks, anywhere, any speed, attitude ----
+EQUIP, EQ_DC = S['EQUIP'], S['EQ_DC']
+def c_case(pos, axes, speed, safe, eq):
+    """DKUPD with C held: DOCK (nothing changed) if the computer is owned and
+    we are in the safe zone; else exactly dk_case's outcome without C."""
+    m.memory[EQUIP] = eq
+    ckey[0] = 1
+    n0 = dict(counts)
+    if eq & EQ_DC and safe:
+        blk = SLOT
+        for k, v in enumerate(pos):
+            wr24(blk + 3 * k, v)
+        for k, ax in enumerate(axes):
+            for c in range(3):
+                wr16(blk + SSIDE + 6 * k + 2 * c, ax[c])
+        m.memory[blk + S['S_TYPE']] = S['T_CORIOLIS']
+        m.memory[S['PLSAFE']] = 1
+        wr16(S['STPTR'], blk)
+        m.memory[S['USPEED']] = speed
+        sn = snapshot()
+        stop, _ = run(S['DKUPD'], (S['CBUPD'], S['DOCK']))
+        diff = [hex(0x4000 + i) for i, (x, y) in enumerate(zip(sn, snapshot())) if x != y
+                and not S['STACKTOP'] - S['STACKSIZE'] <= 0x4000 + i < S['STACKTOP']]
+        check(f'C docks: {pos} speed {speed} eq {eq:04b}', stop == S['DOCK'] and not diff, (hex(stop), diff[:6]))
+    else:
+        dk_case(pos, axes, speed, safe=safe)     # (checks the outcome without C)
+    ckey[0] = 0
+    counts.update(n0)
+    m.memory[EQUIP] = 0
+for i in range(a.n):
+    pos = [rnd.choice((rnd.randint(-300, 300), rnd.randint(-16000, 16000))) for _ in range(3)]
+    axes = rotation()
+    sp = rnd.choice((0, 5, 16, 40))
+    eq = rnd.randrange(16)
+    c_case(pos, axes, sp, safe=1 if rnd.random() > 0.2 else 0, eq=eq)
+for eq in (EQ_DC, 15, 0, 15 & ~EQ_DC):
+    for safe in (1, 0):
+        c_case([0, 0, 100], faced(math.pi / 2), 40, safe, eq)   # (a crash without the computer)
+print(f"F15b: C with and without the computer, in and out of the safe zone: {a.n} random cases + edges")
+
 # ---- 2. new game: DKINIT -> HINIT -> docked at Lave -----------------------------------
 call('MKRECIP')
 for b in SCR:
@@ -423,6 +466,32 @@ for roll, x, sp, want in ((0.0, 0, 12, 'dock'), (math.pi, 6, 12, 'dock'), (math.
         stop, t_dock = run(S['DOCK'], (WAIT,), call=False, guard=False)
         check('DOCK -> docked: status, docked keys', stop == WAIT and ocr(m.memory[S['DRAWBUF']] << 8, 0) == 'STATUS'
               and mem(S['CKTAB'] + 3, S['CKTAB'] + 6) == bytes([0x1F, 0xFD, 0x02]))
+
+# ---- 7a. F15b: C while flying in the safe zone: DOCK, then docked as a manual dock ends ---------
+for eq, want in ((S['EQ_DC'], 'dock'), (0, 'none')):
+    call('FLINIT')
+    call('CBINIT')
+    blk = S['STBLK']
+    wr24(blk + SZ, 1500)                # in the safe zone, nowhere near the slot, rolled, fast
+    wr24(blk, -400)
+    for k, ax in enumerate(faced(1.0)):
+        for c in range(3):
+            wr16(blk + SSIDE + 6 * k + 2 * c, ax[c])
+    m.memory[S['DENRG']] = 255
+    m.memory[S['EQUIP']] = eq
+    for _ in range(3):
+        update(30)                      # (into a slot: the safe zone)
+    ckey[0] = 1
+    stop = update(30)
+    ckey[0] = 0
+    got = 'dock' if stop == S['DOCK'] else 'none'
+    check(f'F15b: C in flight, equipment {eq:04b}: {want}', got == want and m.memory[S['PLSAFE']] == 1, (got, m.memory[S['PLSAFE']]))
+    if stop == S['DOCK']:
+        stop, _ = run(S['DOCK'], (WAIT,), call=False, guard=False)
+        check('F15b: C -> docked: status, docked keys (as a manual dock)', stop == WAIT and
+              ocr(m.memory[S['DRAWBUF']] << 8, 0) == 'STATUS' and mem(S['CKTAB'] + 3, S['CKTAB'] + 6) == bytes([0x1F, 0xFD, 0x02])
+              and m.memory[S['SHOWBUF'] + 1] == m.memory[S['DRAWBUF']])
+m.memory[S['EQUIP']] = 0
 
 # ---- 7b. FLY clears both buffers whichever one DRAWBUF is (GAME OVER, docking, a jump) ----
 for start in (0, 1):

@@ -14,6 +14,8 @@
 ; All pass: dock (DOCK: tunnel, then DOCKED).  Else, as Elite: at
 ; speed >= DKSLOW we crash (energy 0: CBUPD shows GAME OVER); slower, we
 ; take DKDMG and bounce (speed 0, station 256 further ahead).
+; F15b: with the docking computer (EQ_DC), C anywhere in the safe zone docks
+; at once (DOCK: tunnel, then docked), whatever our position, speed, attitude.
 ;
 ; Docked (DOCKED): the docked keys set (CKTAB: S; 1..3 on), one buffer,
 ; drawn while shown, the status screen first; then hyper.asm's screens and
@@ -102,7 +104,14 @@ DTUN:   ld a,GM_EOR             ; F11's tunnel in EOR
 DKUPD:  ld a,(PLSAFE)
         or a
         jp z,CBUPD
-        ld hl,(STPTR)           ; in a slot: 16-bit words exact
+        ld a,(EQUIP)            ; F15b: docking computer (fast-dock): C in
+        and EQ_DC               ; the safe zone docks, as a manual dock ends
+        jr z,.nc
+        ld a,$FE                ; (row SHIFT Z X C V: C is bit 3)
+        in a,($FE)
+        and 8
+        jp z,DOCK
+.nc:        ld hl,(STPTR)           ; in a slot: 16-bit words exact
         call DCO
         jp c,CBUPD
         call DCO

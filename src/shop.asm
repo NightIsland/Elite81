@@ -6,7 +6,8 @@
 ; per item offered: name, price (right-aligned under the market's prices).
 ; Items in Elite's order, offered as Elite's EQSHP does (item n if n <= tech
 ; level + 3, 0-based, n Elite's number): FUEL and LARGE CARGO BAY always,
-; BEAM LASER from tech level 2, EXTRA ENERGY UNIT 6 (shown +1).  (Fuel
+; BEAM LASER from tech level 2, EXTRA ENERGY UNIT 6, DOCKING COMPUTERS 7
+; (F15b) (shown +1).  (Fuel
 ; scoops deferred, 12 Nov: the sun can't be reached yet.)  Elite's prices.  Q / A select, P buy (no selling, as Elite),
 ; O nothing; any command key leaves (P2e).  FUEL fills up 0.1 LY at a time at
 ; DKFP each while the cash lasts (F12's key 3, P2e); its price is that of a
@@ -15,9 +16,9 @@
 ; (as F10's trades).
 ;
 ; Equipment: one bit per item in EQUIP (CMDRX+4: saved by F13, cleared by
-; MINIT): item n (1..3) is bit n-1 (EQ_BAY .. EQ_EEU).  Effects (in their
+; MINIT): item n (1..4) is bit n-1 (EQ_BAY .. EQ_DC).  Effects (in their
 ; modules): F10 hold 20 -> 35 t (MFREE); F8 laser damage x2, energy +2 per
-; update (CBUPD).
+; update (CBUPD); F12 C docks in the safe zone (DKUPD, F15b).
 ;
 ; Entry points (none touch IX, IY or AF'; all clobber everything)
 ;   SHOP     the shop screen and keys (hyper.asm's dispatcher, key 3 docked)
@@ -29,6 +30,7 @@ EQUIP   equ CMDRX+4             ; equipment bits (F15)
 EQ_BAY  equ 1                   ; large cargo bay: hold 35 t
 EQ_BEAM equ 2                   ; beam laser: damage x2
 EQ_EEU  equ 4                   ; extra energy unit: recharge x2
+EQ_DC   equ 8                   ; docking computer (F15b): C docks (DKUPD)
 HOLDBY  equ 35                  ; the hold with the large cargo bay
 ECOL    equ 11                  ; status: the names from this column
         ASSERT MR0 == 2 && DKFP == 2
@@ -125,7 +127,7 @@ EROW:   ld c,a
         ld a,MCPRI
         jp MNUM
 
-; EITEM: A = item 1..3: BC = its price (0.1 Cr), E = its bit, HL = EQUIP,
+; EITEM: A = item 1..4: BC = its price (0.1 Cr), E = its bit, HL = EQUIP,
 ; Z if not owned.  Clobbers A, D
 EITEM:  ld e,a
         add a,a
@@ -172,8 +174,9 @@ CEQUIP: ld a,(EQUIP)
         jr nz,.l
         ret
 
-EQPRI:  dw 4000,10000,15000     ; bay, beam, energy unit (0.1 Cr)
-EQTEC:  db 2,6,$FF              ; tech level (0-based) for beam, energy
-                                ; unit; end
+EQPRI:  dw 4000,10000,15000,15000 ; bay, beam, energy unit, docking
+                                ; computer (0.1 Cr)
+EQTEC:  db 2,6,7,$FF            ; tech level (0-based) for beam, energy
+                                ; unit, docking computer; end
 
 SHOP_END:

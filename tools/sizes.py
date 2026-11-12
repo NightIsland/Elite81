@@ -14,7 +14,7 @@ MODULES = {'MAIN': 'F0', 'DISPLAY': 'F1', 'GFX': 'F2', 'MATHS': 'F3',
            'COMBAT': 'F8', 'GALAXY': 'F9', 'MARKET': 'F10', 'HYPER': 'F11',
            'DOCK': 'F12', 'SAVE': 'F13', 'SHOP': 'F15'}
 UNBUDGETED = {'TEST'}           # test cards etc.: reported, never checked
-STATIC = {'MTAB': 65, 'BLUE': 842, 'TEXT': 933, 'FONT': 100}  # static data: fixed budgets, not code (S1: measured; F15 TEXT +52)
+STATIC = {'MTAB': 65, 'BLUE': 842, 'TEXT': 949, 'FONT': 100}  # static data: fixed budgets, not code (S1: measured; F15 TEXT +52, F15b +16)
 
 args = [a for a in sys.argv[1:] if not a.startswith('--budget')]
 over = dict(a.split('=', 1)[1].split('=') for a in sys.argv[1:]
