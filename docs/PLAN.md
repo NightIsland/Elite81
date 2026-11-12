@@ -65,6 +65,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | P2a | Combat & flight feedback: enemy laser lines, no free refill on jump, bounties, kills and rating | M4 | +110 | not started | | phase 2, priority 1 |
 | P2b | Dashboard restyle (Elite/ELEET layout in 32 lines, 4×5 labels, fuel gauge, rate markers scaled) | M4 | +120 (DASH total 1,170) | not started | | phase 2, priority 2; parallel with P2a |
 | P2c | Screens in flight: status (commander/ship), target data, market prices (view only) | M4 | +200 code, text from `TEXT` | not started | | phase 2, priority 3 |
+| P2d | Each system looks different: planet size/distance and sun position from the system's seeds | M4 | +60 | not started | | phase 2; user's play report 12 Nov; parallel with P2a–b |
 | F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | not started | | phase 2, priority 4; parallel with P2a–c |
 | F15 | Equipment shop (cargo bay, energy unit, laser, fuel scoops) | P2c, F13 | +250 code, text from `TEXT` | not started | | phase 2, priority 5; may need reserves (species/productivity −100, compass change detection −60) or a smaller shop |
 | F14 | Performance & polish | M4 | headroom | not started | | |
@@ -927,6 +928,11 @@ Order agreed with the user: what you need to play properly, then what makes it E
 - Keys in flight (pausing it, as F11's chart does) for: **status** (commander: system, cash, fuel, legal status, rating, kills, cargo summary; ship: speed, energy, equipment once F15 exists), **data on the target system** (F9's `DATA` for F11's target), **market prices** (F10's screen, **view only**: no trading in flight). Generalise F11's chart enter/return-to-flight repair (dust redraw, planet records, turns dropped) so every screen shares it.
 - Text via the token printer in the 4×5 font; keys chosen not to clash with flight (suggest digits 1–4, as F12's docked menu).
 - Accept: each screen pixel-exact against its model; returning to flight leaves both buffers identical to a run that never opened it (F11's lockstep test generalised); team check.
+
+### P2d — Each system looks different (12 Nov, user's play report)
+- **Now:** every arrival is the same scene: F7's `PLINIT` start positions plus F11's fixed 32,768 offset; no system data is used.
+- **Do:** on arrival (and at a new game), derive from the current system's seed bytes (`SSEED`) and radius (F9's record): **planet** projected size via its radius (e.g. scale `PLR` with Elite's radius 2,816–6,911 km into a sensible range) and its distance and small off-axis offset; **sun** position (direction in the sky: left/right/up/down, distance) and, if cheap, size. Keep the station ahead within reach and outside the safe zone on arrival as F11 does; keep planet/sun behaviour (hold, damage, compass) unchanged.
+- Accept: `test_planet`/`test_hyper` updated: positions and sizes equal a model of the seed mapping for a sample of systems (incl. Lave); arrival invariants kept (station outside the safe zone, planet ahead); team check: several systems look clearly different.
 
 ### F13 — Save/load (phase 2, priority 4)
 - Save and load the commander block ($B840–$B89F) and the current system: ZXpand+ file when present, else tape (ROM SAVE/LOAD of a byte block, or a header the ROM accepts); load offered at start, save from the docked menu. Accept: a saved commander restores exactly (harness: write/read the block through a stubbed device); team check on ZXpand+ / tape in the emulator.
