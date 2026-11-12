@@ -70,7 +70,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | P2e | Elite's function keys on the digits, full-screen screens, one shield bar | P2c, F13 | net ≤ 0 (34 bytes free) | not started | | spec below; user, 12 Nov |
 | X4 | Static data (and a dashboard image) above $8000 in a longer .P | — | frees ≈ 2.6K below $8000 | **shelved** (12 Nov): emulators can't load it reliably | | `bigp_test.p`, `single_preview.p` |
 | S1 | Squeeze pass: code space below $8000 for F15 | P2e | frees ≥ 300 | not started | | spec below |
-| F15 | Equipment shop (cargo bay, energy unit, laser, fuel scoops) | P2c, F13 | +250 code, text from `TEXT` | not started | | phase 2, priority 5; may need reserves (species/productivity −100, compass change detection −60) or a smaller shop |
+| F15 | Equipment shop (cargo bay, energy unit, laser, fuel scoops) | P2c, F13 | +250 code, text from `TEXT` | not started | | phase 2, priority 5; may need S1's savings, the compass reserve (−60) or a smaller shop; species/productivity are a last resort (user, 12 Nov) |
 | F14 | Performance & polish | M4 | headroom | not started | | |
 | | **Total code** | | built 10,315 | | | measured 9 Nov: 3,448 free below $8000 + test card 821, against F8b item 2 (≤ 210) + F9–F13 (1,900) + text (≈ 1,200): ≈ 960 left for phase 2 |
 
@@ -1023,7 +1023,7 @@ Order agreed with the user: what you need to play properly, then what makes it E
 Goal: room for F15 (≈ 250) and F14 polish. Each item reported with bytes saved and any T cost; behaviour unchanged unless stated.
 - **Sine table from a quarter wave:** `SINTAB` is 256 stored bytes (MTAB); keep 65 (0..64), build the full page at start into an upper-RAM page (mirror and negate: exact, tests unchanged). ≈ −170.
 - **Any other table or data below $8000 that can be built at start** into the pools (≈ 1.25K free above $8000), the same way; list candidates with sizes.
-- **Reserves already agreed:** data-screen species and productivity lines (≈ −100); dashboard compass change detection (≈ −60).
+- **Reserve:** dashboard compass change detection (≈ −60). **Not** the data screen's species and productivity lines: the user keeps them (12 Nov) as a last resort only, cut only if nothing else can be done.
 - **CT / LT:** labels with no bar behind them (cabin and laser temperature are not modelled): drop them, or say what wiring them up would cost.
 - **Init code that runs once** (table builders, `GINIT`'s token index, `DINIT`): look for overlap and shared loops.
 - **Duplicate small blocks** across modules (key reads, number printing, clear-and-print sequences): fold where it removes real duplication (house style: no single-use extraction).
