@@ -10,14 +10,15 @@
 ; alien items 200 each (Elite's tnpr).  One unit per trade, as Elite's
 ; later versions.
 ;
-; Screen (MARKET): 18 text rows.  Row 0: system name, cash (ending under the
-; prices) " CR", free hold (ending under "held") "T"; rows 1..17 the items:
-; name, unit, price, for sale, held (numbers right-aligned).  Two fonts
-; (F10c), chosen at build time by -DSMALLMKT: MSX 6x8 (default: 42 columns,
-; 8-line rows over all NLINES lines; column = low byte of TXCUR, F9b) or the
-; 4x5 font (64 columns, 6-line rows: 108 lines, inside the view; TCHR is
-; switched to SCHR while MARKET runs, as CHART does).  The screen is drawn
-; once; a trade redraws its row and row 0.
+; Screen (MARKET): row 0 system name, cash (ending under the prices) " CR",
+; free hold (ending under "held") "T"; then the 17 items from row MR0: name,
+; unit, price, for sale, held (numbers right-aligned).  Two fonts (F10c),
+; chosen at build time: the 4x5 font (default, user 12 Nov: 64 columns,
+; 6-line rows; the whole screen cleared, row 1 blank, items on rows 2..18,
+; key help on row MRHLP; TCHR switched to SCHR while MARKET runs, as CHART
+; does) or, with -DMSXMKT, MSX 6x8 (42 columns, 8-line rows, items on rows
+; 1..17 over all NLINES lines; column = low byte of TXCUR, F9b).  A trade
+; redraws its row and row 0.
 ; Keys (read from the ports every frame; held keys repeat): Q / A cursor up
 ; / down, P buy, O sell, SPACE done.  The cursor is an EOR ">" in column 0.
 ;
@@ -45,27 +46,29 @@ MKTWSZ  equ 63
 NITEM   equ 17
 NTON    equ 13                  ; items 0..12 count against the hold
 HOLD    equ 20
-        IFDEF SMALLMKT
-MSMALL  equ 1                   ; 4x5 font, 64 columns
+        IFNDEF MSXMKT
+MSMALL  equ 1                   ; 4x5 font, 64 columns (default, user 12 Nov)
 MRH     equ 6                   ; lines per text row
+MR0     equ 2                   ; first item row (row 1 left blank)
+MRHLP   equ 21                  ; key help row
 MCNAM   equ 2                   ; columns: name, unit, and one past the last
 MCUNI   equ 16                  ; character of price, for sale and held
 MCPRI   equ 30                  ; (right-aligned)
 MCSAL   equ 42
 MCHLD   equ 54
         ELSE
-MSMALL  equ 0                   ; MSX 6x8, 42 columns
+MSMALL  equ 0                   ; MSX 6x8, 42 columns (-DMSXMKT)
 MRH     equ 8
+MR0     equ 1
 MCNAM   equ 2
 MCUNI   equ 15
 MCPRI   equ 24
 MCSAL   equ 31
 MCHLD   equ 38
         ENDIF
-        MACRO MCOL              ; A = column on the current row
+MCX     equ 4*MSMALL+1-MSMALL       ; column -> MCOL's unit (4x5: pixels)
+        MACRO MCOL              ; A = column x MCX on the current row
         IF MSMALL
-        add a,a
-        add a,a
         ld (SCPX),a
         ELSE
         ld (TXCUR),a
@@ -121,6 +124,13 @@ MARKET:
         IF MSMALL
         ld hl,SCHR              ; 4x5 font while the market runs
         ld (TCHR+1),hl
+        ld c,0                  ; whole screen clear, key help at the bottom
+        ld a,NLINES
+        call CLRLINES
+        ld c,MRHLP
+        call MRSET
+        ld a,TK_MKEYS
+        call TPRINT
         ENDIF
         ld a,NITEM-1            ; all item rows, then the header
 .s:     push af
@@ -238,7 +248,7 @@ MKEY:   ld hl,SV_FRAMES         ; next TV frame
 MKROWS: db $7F,$FB,$FD          ; SPACE, Q, A (bit 0 of each row)
 
 MCURS:  ld a,(MCUR)             ; ">" at column 0 of the cursor's row (EOR)
-        inc a
+        add a,MR0
         ld c,a
         call MRSET
         ld a,18
@@ -349,11 +359,11 @@ MHEAD:  ld c,0                  ; row 0: name, " CR", "T", cash, free hold
         call MCLR
         ld a,CC_NAME
         call TPRINT
-        ld a,MCPRI
+        ld a,MCPRI*MCX
         MCOL
         ld a,TK_CR
         call TPRINT
-        ld a,MCHLD
+        ld a,MCHLD*MCX
         MCOL
         ld a,TK_T
         call TPRINT
@@ -369,11 +379,13 @@ MHNUM:  ld e,1
         ld a,MCHLD
         jr MNUM
 
-MROW:   ld c,a                  ; item A on row A+1
+MROW:   ld c,a                  ; item A on row A+MR0
+        DUP MR0
         inc c
+        EDUP
         push af
         call MCLR
-        ld a,MCNAM
+        ld a,MCNAM*MCX
         MCOL
         pop af
         push af
@@ -381,7 +393,7 @@ MROW:   ld c,a                  ; item A on row A+1
         add a,TK_ITEM
         push af
         call TPRINT
-        ld a,MCUNI
+        ld a,MCUNI*MCX
         MCOL
         pop af
         inc a
@@ -435,6 +447,10 @@ MNUM:   exx
 .c:     ld a,0                  ; SMC: column - digits - "."
         sub b
         sub c
+        IF MSMALL
+        add a,a
+        add a,a
+        ENDIF
         MCOL
 .dg:    ld a,b                  ; last digit of tenths: "." first
         cp c

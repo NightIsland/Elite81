@@ -168,8 +168,10 @@ check('MKMKT Lave f 0', mem(MKT, MKT + 34) == bytes(b for pq in mk for b in pq))
 ZX = mktext.ZX
 def blank(): return [[0] * 256 for _ in range(NL)]
 SMALL, RH = S['MSMALL'], S['MRH']   # F10c: 4x5 font build (-DSMALLMKT) or MSX
-NCOL, NROW = (64 if SMALL else 42), 18
-AREA = NROW * RH * 32                    # bytes of screen the market owns
+NCOL, NROW = (64 if SMALL else 42), NL // RH
+R0 = S['MR0']                            # first item row (4x5: row 1 blank)
+AREA = NL * 32                           # the market owns the whole screen
+HELP = mktext.TOKENS[mktext.NAMES['MKEYS']][1]
 def text(px, col, row, s):          # MSX 6x8, 42 columns (MCHR) / 4x5, 64 (SCHR)
     for ch in s:
         if ch != ' ':
@@ -238,13 +240,15 @@ def screen_model(st, cursor):
     text(px, C_HLD, 0, 'T')
     for i, (nm, *_r) in enumerate(QQ23):
         p, q = st['mkt'][i]
-        text(px, C_NAM, i + 1, nm)
-        text(px, C_UNI, i + 1, QQ23[i][3])
-        rtext(px, C_PRI, i + 1, tenths(4 * p))
-        rtext(px, C_SAL, i + 1, str(q))
-        rtext(px, C_HLD, i + 1, str(st['cargo'][i]))
+        text(px, C_NAM, i + R0, nm)
+        text(px, C_UNI, i + R0, QQ23[i][3])
+        rtext(px, C_PRI, i + R0, tenths(4 * p))
+        rtext(px, C_SAL, i + R0, str(q))
+        rtext(px, C_HLD, i + R0, str(st['cargo'][i]))
     if cursor:
-        text(px, 0, st['cur'] + 1, '>')
+        text(px, 0, st['cur'] + R0, '>')
+    if SMALL:
+        text(px, 0, S['MRHLP'], HELP)
     return tobytes(px)[:AREA]
 
 def state():
@@ -332,7 +336,10 @@ for run, (sysn, f, cash, cargo) in enumerate([
             want = [textrow([(0, 'LAVE'), (C_PRI - 5, '100.0'), (C_PRI, ' CR'), (C_HLD - 2, '20'), (C_HLD, 'T')]),
                     textrow([(C_NAM, 'FOOD'), (C_UNI, 'T'), (C_PRI - 3, '3.6'), (C_SAL - 2, '16'), (C_HLD - 1, '0')]),
                     textrow([(C_NAM, 'TEXTILES'), (C_UNI, 'T'), (C_PRI - 3, '6.0'), (C_SAL - 2, '15'), (C_HLD - 1, '0')])]
-            check('Lave read back', r[:3] == want, (r[:3], want))
+            got = [r[0], r[R0], r[R0 + 1]]
+            check('Lave read back', got == want and all(not r[k] for k in range(1, R0)), (got, want))
+            if SMALL:
+                check('key help read back', r[S['MRHLP']] == HELP, r[S['MRHLP']])
         mask = seq[k]
         low = mask & -mask                               # MARKET acts on the lowest bit
         if k < len(seq) - 1:
