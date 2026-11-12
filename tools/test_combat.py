@@ -90,7 +90,7 @@ allow(C0, C0 + NSLOT * CSZ)
 allow(S['CASH'], S['CASH'] + 4)                         # P2a: bounties
 allow(S['CMDRX'], S['CMDRX'] + S['CMDRXSZ'])            # P2a: KILLS, RATING
 allow(S['HWN'], S['HWN'] + 512)                         # F7b sun half-widths, states (planet on)
-allow(S['GALAXY_START'], S['GALAXY_END'])               # TEMPORARY "S": SCHR's work bytes
+allow(S['GALAXY_START'], S['GALAXY_END'])               # safe-zone "S": SCHR's work bytes
 allow(S['SCL'], S['SCPX'] + 1)                          # and its text cursor
 LOW = (0x4009, 0xC000)
 
@@ -523,7 +523,7 @@ for case in ('flee', 'trader', 'safe', 'far'):
     else:
         check('out of range: no shots', shots == 0 and angle_to_us(0) < 11)
 
-# ---- shields recharge 1 per update (user's play test); TEMPORARY "S" in the safe zone ------------------
+# ---- shields recharge 1 per update (user's play test); "S" in the safe zone (permanent) ----------------
 reset()
 m.memory[S['DSHLD']], m.memory[S['DENRG']] = 100, 100
 for fr in (1, 4, 7):

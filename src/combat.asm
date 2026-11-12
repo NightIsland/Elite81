@@ -32,8 +32,9 @@
 ;     Elite's thresholds (8 16 32 64 128 512 2560 6400 kills: Harmless,
 ;     Mostly Harmless, Poor, Average, Above Average, Competent, Dangerous,
 ;     Deadly, Elite = 0..8)
-;   crosshair redrawn (ink); TEMPORARY (SAFEIND): "S" below the compass
-;     while in the safe zone (user's testing aid, 12 Nov)
+;   crosshair redrawn (ink); "S" below the compass while in the safe zone
+;     (as Elite; user's play test, 12 Nov: without it you can't tell where
+;     the safe zone ends)
 ; Damage to us (OUCH): DSHLD absorbs, the rest comes off DENRG (F6 shows
 ; both).
 ;
@@ -96,8 +97,8 @@ EXPLEN  equ 48                  ; explosion frames
 NEDOT   equ 16                  ; dots in a cloud
 FIRER   equ $0C                 ; they fire within 3,072 units
 CLOSE   equ $02                 ; and break away within 512
-SAFEIND equ 1                   ; TEMPORARY: "S" while in the safe zone
-SIX     equ 192                 ; its byte (x 192-199), lines SIY..SIY+4
+SIX     equ 192                 ; safe-zone "S": its byte (x 192-199),
+                                ; lines SIY..SIY+4
 SIY     equ VIEWH+22
         ASSERT (SIX & 7) == 0 && SIY+4 < NLINES
 
@@ -372,11 +373,10 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         ld hl,LCROSS            ; crosshair
         ld b,4
         call LINES
-        IF SAFEIND              ; TEMPORARY testing aid (user, 12 Nov; for the
-        ld bc,SIX<<8|SIY        ; architect to keep or drop): "S" on the
-        ld de,(SIX+7)<<8|(SIY+4) ; dashboard below the compass while in the
-        call CLRBOX             ; safe zone; that byte is cleared every update
-        ld a,(PLSAFE)           ; (nothing else draws there)
+        ld bc,SIX<<8|SIY        ; "S" on the dashboard below the compass
+        ld de,(SIX+7)<<8|(SIY+4) ; while in the safe zone, as Elite; that
+        call CLRBOX             ; byte is cleared every update (nothing
+        ld a,(PLSAFE)           ; else draws there)
         or a
         jp z,DASH
         ld a,(DRAWBUF)
@@ -388,7 +388,6 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         ld (SCPX),a
         ld a,$38                ; S
         call SCHR
-        ENDIF
         jp DASH
 
 ;---- DEAD: GAME OVER in the view for 3 s, then start again -----------------
