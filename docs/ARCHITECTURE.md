@@ -12,6 +12,7 @@ Last revised: 2026-10-31 (v2 — after reviewing `Resources/TestRenderer`).
 
 - **Machine:** Sinclair ZX81 (PAL, 50 Hz), Z80 @ 3.25 MHz, 8K ROM. **Memory map must fit 16K RAM at $4000–$7FFF.**
 - **Test hardware:** ZX81 + ZXpand+ (as used by the TestRenderer prototype), and EightyOne with WRX on. ZXpand+ joystick and AY sound are optional extras: the game must also run with keyboard only and no sound.
+- **Emulators (12 Nov):** day-to-day on the user's Mac ZX81 emulator (32K + WRX); anything needing ZXpand+ (F13 save/load, ZXpand joystick) on **EightyOne (PC)** — the Mac emulator has no ZXpand+ option and ZEsarUX's ZXpand configuration didn't work.
 - **Graphics:** WRX true hi-res bitmap, 1 bit per pixel, 32 bytes per line (see §4).
 - **Hardware requirement (must be stated to anyone running it):** WRX needs RAM that answers during Z80 refresh cycles — ZXpand/ZXpand+, a WRX-modified static RAM pack, or a modern WRX-capable 16K expansion. The original Sinclair 16K pack (dynamic RAM) cannot show WRX.
 - **Assembler:** sjasmplus (z00m128), built with `make USE_LUA=0` (the Lua submodule is not needed). v1.24.0 reproduces the prototype's `.P` files byte for byte.
