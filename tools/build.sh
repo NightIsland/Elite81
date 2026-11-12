@@ -19,4 +19,4 @@ mkdir -p build
 python3 tools/sizes.py build/elite81.sym docs/PLAN.md
 "$SJ" --nologo --msg=war -Isrc -DBUILD_TEST --sym=build/test.sym --lst=build/test.lst "$@" src/main.asm   # what the tests load: build/test.p
 cmp -s build/test.p build/elite81.p || { echo "build/test.p's game differs from build/elite81.p" >&2; exit 1; }
-"$SJ" --nologo --msg=war -Isrc -DBUILD_DEMO --sym=build/demo.sym "$@" src/main.asm   # M1 demo: build/demo.p
+# retired 12 Nov (no longer fit below $8000; T1): "$SJ" --nologo --msg=war -Isrc -DBUILD_DEMO --sym=build/demo.sym "$@" src/main.asm   # M1 demo: build/demo.p

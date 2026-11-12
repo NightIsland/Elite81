@@ -21,7 +21,9 @@ BG       equ $00
         ENDIF
 
 ; ---- stack ------------------------------------------------------------------
-STACKTOP  equ $8000                     ; $7F80-$7FFF; code runs below $8000
+STACKTOP  equ $BA00                     ; $B980-$B9FF: in upper RAM (data only; the
+                                        ; NMI's pushes are fine there), architect 12 Nov:
+                                        ; frees 128 bytes below $8000 for code
 STACKSIZE equ 128
 
 ; ---- maths (F3) -------------------------------------------------------------

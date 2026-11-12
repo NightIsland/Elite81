@@ -108,8 +108,9 @@ $0000-$1FFF  ROM: font at $1E00; display chain $0220/$029B/$02A4
 $4009-$407C  system variables (in the .P)
 $407D-$4081  "1 REM" header
 $4082-....   code + static data (the REM line), then line 2, D_FILE (25 x $76), VARS
+....         CMDR: 98-byte commander slot after VARS' end marker, before E_LINE (F13: the save is the whole .P)
 ....         free (FREE_LO..FREE_HI)
-$7F80-$7FFF  stack (SP = $8000)
+(free up to $7FFF: the stack moved to upper RAM, 12 Nov)
 $8000-$91FF  screen A        } WRX buffers, 144 x 32 each
 $9200-$A3FF  screen B        }
 $A400-$A5FF  quarter squares (MKSQ at start; game INIT must call it)
@@ -131,10 +132,12 @@ $B840-$B87F  F10: MKTWS (MFLUCT, CASH, CARGO contiguous for F13; market, cursor,
 $B880-$B887  F11: HYPWS (FUEL word, chart cursor, target x/y, distance)
 $B888-$B89F  CMDRX: commander extras (kills, rating, legal, equipment, missiles) — phase 2
 $B8A0-$B8FF  pool (96)
-$B900-$BDFF  pool (F4f's slot pages; F4f reverted 11 Nov)
+$B900-$B97F  pool
+$B980-$B9FF  stack (STACKTOP $BA00), moved from $7F80 on 12 Nov
+$BA00-$BDFF  pool
 $BE00-$BEFF  F9b: chart star list (placement of names)
 $BF00-$BFFF  F9b: token address table (built by GINIT)
-(pool: $B880-$B8FF, $B900-$BDFF)
+(pool: $B8A0-$B8FF, $B900-$B97F, $BA00-$BDFF)
 ```
 
 ## 5a. 32K memory rules (6 Nov)

@@ -29,6 +29,7 @@
 ;   4 FUEL    refuel 0.1 LY at a time, DKFP (0.2 Cr, as Elite) each, up to
 ;             FUELMX or the cash
 ;   5 LAUNCH  tunnel, then FLY with DKLAU set
+;   6 SAVE, 7 LOAD the commander: F13 (save.asm: CMKEY in the key wait)
 ; FLY's start (DKINIT, in place of HINIT): a launch keeps the commander
 ; (CBINIT: bodies as at the start, then the station DKBEH behind us and the
 ; planet as far ahead of it as at the start; KEYFR's turns summed while
@@ -111,15 +112,9 @@ DOCKED: call DISPON             ; (a new game: the display is not on yet)
         jr nz,.w
         ld a,TK_DATA
         call SCRN
-.key:   ld a,$F7                ; keys 1..5 (one row): released, then a press
-        in a,($FE)
-        cpl
-        and 31
-        jr nz,.key
-.wait:  ld a,$F7
-        in a,($FE)
-        cpl
-        and 31
+.key:   call CMREL              ; keys 1..7: released, then a press (F13:
+        jr nz,.key              ; CMKEY handles 6 save, 7 load)
+.wait:  call CMKEY
         jr z,.wait
         rra
         jr nc,.k2

@@ -191,7 +191,7 @@ def text(px, col, row, s):              # 4x5 (SCHR, F9c), EOR: 64 columns, 6-li
         col += 1
         assert col <= 64, s
 def tenths(v): return f"{v // 10}.{v % 10}"
-HELP = '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH'
+HELP = '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH  6:SAVE  7:LOAD'
 CHH = 'O/P:SELECT  Q/A/SPACE:DONE'
 def bottom_model(fuel, cr, help=HELP):  # rows DROW..: fuel, cash, blank, key help
     px = [[0] * 256 for _ in range(NL)]
@@ -290,7 +290,7 @@ def dk_case(pos, axes, speed, safe=1, shield=None, energy=None):
         exp = snapshot()
         restore(sn)
     diff = [hex(0x4000 + i) for i in range(len(exp)) if exp[i] != after[i]
-            and not 0x7F80 <= 0x4000 + i < 0x8000           # (stack, DQ)
+            and not S['STACKTOP'] - S['STACKSIZE'] <= 0x4000 + i < S['STACKTOP']   # (stack, DQ)
             and not S['DQ'] <= 0x4000 + i < S['DQ'] + 3]
     check(f'{want} {pos} roof {axes[1][0]} nose {axes[2][2]} speed {speed} sh {sh} en {en}',
           stop == (S['DOCK'] if want == 'dock' else S['CBUPD']) and not diff, (hex(stop), diff[:6]))

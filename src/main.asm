@@ -119,6 +119,7 @@ MAIN_END:
         INCLUDE "market.asm"
         INCLUDE "hyper.asm"
         INCLUDE "dock.asm"
+        INCLUDE "save.asm"
         IFDEF WITH_TEST
         INCLUDE "test.asm"      ; test card and viewers (not in the game build)
         ENDIF
@@ -140,11 +141,13 @@ L2END:
 DFILE   db $76                  ; collapsed display file
         ds 24,$76
 VARSA   db $80
+CMDR    ds CMSZ,0               ; F13: commander slot (save.asm), saved and
+                                ; loaded with the program; E_LINE follows it
 ELINE:
 
 ;---- memory map checks ------------------------------------------------------
 FREE_LO  equ ELINE+5+32         ; ROM calculator stack margin above E_LINE
-FREE_HI  equ STACKTOP-STACKSIZE ; $7F80
+FREE_HI  equ SCREEN             ; $8000: code and static data end here (stack in upper RAM)
         ASSERT FREE_LO <= FREE_HI
         ASSERT (SCREEN & $FF) == 0 && (SCREEN_B & $FF) == 0
         ASSERT SCREEN_B+NLINES*32 <= SQLO
