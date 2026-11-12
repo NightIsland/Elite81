@@ -62,7 +62,11 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | F11 | Hyperspace & fuel | F8, F9 | 390 (raised 11 Nov) | done (11 Nov), accepted, merged; emulator check passed | HYPER 384 (flight.asm: FLY's two calls retargeted, 0 bytes) | all suites pass, both builds (new `test_hyper.py`); C chart in flight (paused), O/P target, SPACE jump, Q/A back; fuel 7.0 LY; tunnel; arrival with planet ahead, station outside the safe zone; **test build (game + card + demo) has 2 bytes free**: F12 won't fit it |
 | T1 | Test code out of the way: test card/demo/viewers at $C000 in a separate test image | F11 | 0 (tools only) | done (11 Nov), merged: `test.p` byte-identical to `elite81.p`, test code in `test_ext.bin` at $C000 (1,183 bytes); all 12 suites pass | 0 game bytes; test card + demo 1,183 at $C000 | every suite passes unchanged, both builds; `test.p` = `elite81.p` byte for byte (`build.sh` checks it); `prof --table` unchanged; F12 has the game's 1,185 free bytes |
 | F12 | Docking, launch, docked menu | F8, F10, F11 | 500 | done (12 Nov), merged: **M4 reached** — trade, jump, fight, dock in one game; all 13 suites pass; play-tested twice (docking made stricter); final team check of `build/elite81.p` pending | **500** (+4 HYPER: shared tunnel `HTUN`; +5 FLIGHT: FLY's buffer fix, F5 now 2,131 of 2,131; +130 static text) | **M4**: all suites pass, both builds (new `test_dock.py`); starts docked at Lave; 4×5 text (F9c); keys 1–5: market, chart (F11's, no jump docked), data on the target, fuel (0.2 Cr / 0.1 LY), launch; docking: on the slot's axis in the station's frame, speed < 16, slot ±20° of horizontal, slot facing us; crash at speed ≥ 5, bump below; no new workspace; game 785 bytes free; play test 2: fixed a stale buffer after GAME OVER/docking (FLY), key help per screen; `card.p`/`galaxy.p` not built |
-| F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | optional | | |
+| P2a | Combat & flight feedback: enemy laser lines, no free refill on jump, bounties, kills and rating | M4 | +110 | not started | | phase 2, priority 1 |
+| P2b | Dashboard restyle (Elite/ELEET layout in 32 lines, 4×5 labels, fuel gauge, rate markers scaled) | M4 | +120 (DASH total 1,170) | not started | | phase 2, priority 2; parallel with P2a |
+| P2c | Screens in flight: status (commander/ship), target data, market prices (view only) | M4 | +200 code, text from `TEXT` | not started | | phase 2, priority 3 |
+| F13 | Save/load commander (ZXpand+ file or tape) | F12 | 150 | not started | | phase 2, priority 4; parallel with P2a–c |
+| F15 | Equipment shop (cargo bay, energy unit, laser, fuel scoops) | P2c, F13 | +250 code, text from `TEXT` | not started | | phase 2, priority 5; may need reserves (species/productivity −100, compass change detection −60) or a smaller shop |
 | F14 | Performance & polish | M4 | headroom | not started | | |
 | | **Total code** | | built 10,315 | | | measured 9 Nov: 3,448 free below $8000 + test card 821, against F8b item 2 (≤ 210) + F9–F13 (1,900) + text (≈ 1,200): ≈ 960 left for phase 2 |
 
@@ -901,7 +905,36 @@ Branch **`f12`** (worktree `.worktrees/f12`), rebased on `main` at `02a728d` (F9
 - **Note from F7 (7 Nov):** `DRAWSHIP` does not draw the station within 2r = 176 units; docking must handle that range (approach checks before it, then the docking sequence).
 - Approach checks, docked loop with menu (market, chart, data, launch), launch tunnel. Accept: M4 loop end to end (team check).
 
-### F13 — Save/load (optional)
+## Phase 2 (12 Nov, user's priorities)
+
+Order agreed with the user: what you need to play properly, then what makes it Elite. Space: 785 bytes free below $8000 at M4; the list totals ≈ 1,000, so the equipment shop (F15) is the item that gets squeezed — measured once P2a–P2c and F13 are in. Reserves if needed: data-screen species and productivity (≈ −100), the dashboard compass's change detection (≈ −60).
+
+**Commander block (all phase 2 state, so F13 saves one block):** `MKTWS` $B840–$B87F (fluctuation, cash, cargo, market, …) + `HYPWS` $B880–$B887 (fuel, chart) + **`CMDRX` $B888–$B89F (new, allocated): kills (word), rating, legal status (reserved), equipment flags (F15), missiles (reserved)**. F13 saves $B840–$B89F, plus the current system.
+
+### P2a — Combat & flight feedback
+- **Enemy laser lines:** when an enemy fires and hits (F8's `OUCH`), draw its beam for one update (from its projected centre towards the view's edge/centre, ink, cleared like our laser, telling F7b's held planet via `PLDMG`).
+- **No free refill on jump:** arrival keeps energy and shields (F11 currently refills them in `DINIT`).
+- **Bounties and rating:** a kill pays a bounty by type (Elite-like: Cobra trader 0, pirate Cobra/Sidewinder/Viper a few Cr; added to `CASH`), counts kills (word in `CMDRX`), and Elite's rating from the kill count (Harmless … Elite thresholds) for P2c's status screen.
+- Accept: tests for each (beam drawn and erased in both buffers, energy kept on arrival, bounty and kill count per type, rating thresholds); team check.
+
+### P2b — Dashboard restyle (user, 12 Nov)
+- **Look:** Elite's layout as ELEET06 has it (`build/x3*`/ELEET06 screenshot in the architect thread: left FS AS FU CT LT AL bars, centre scanner + compass, right SP RL DC and energy banks 1–4), **shrunk to our 32 dashboard lines** (`VIEWH` 112 stays), labels in the **4×5 font** (replacing the ROM-font labels). Show what the game has: shields (FS/AS may both show our one shield, or split it if F8 has a direction), FU (fuel, new), EN as banks, SP, RL, DC; CT/LT/AL may be left out or shown as static frames for later.
+- **Rate markers:** RL and DC scaled by `RLIM`/`PLIM` so each reaches end to end (DC only reached a third since pitch went 24 → 8).
+- Keep F6's change-only redraw per buffer and its cost target (≤ 10K T per update with 3 ships).
+- Accept: `test_dash` model updated (pixel-exact layout, bars at min/mid/max, markers at ± full rate); team check against ELEET06's look.
+
+### P2c — Screens in flight (user, 12 Nov)
+- Keys in flight (pausing it, as F11's chart does) for: **status** (commander: system, cash, fuel, legal status, rating, kills, cargo summary; ship: speed, energy, equipment once F15 exists), **data on the target system** (F9's `DATA` for F11's target), **market prices** (F10's screen, **view only**: no trading in flight). Generalise F11's chart enter/return-to-flight repair (dust redraw, planet records, turns dropped) so every screen shares it.
+- Text via the token printer in the 4×5 font; keys chosen not to clash with flight (suggest digits 1–4, as F12's docked menu).
+- Accept: each screen pixel-exact against its model; returning to flight leaves both buffers identical to a run that never opened it (F11's lockstep test generalised); team check.
+
+### F13 — Save/load (phase 2, priority 4)
+- Save and load the commander block ($B840–$B89F) and the current system: ZXpand+ file when present, else tape (ROM SAVE/LOAD of a byte block, or a header the ROM accepts); load offered at start, save from the docked menu. Accept: a saved commander restores exactly (harness: write/read the block through a stubbed device); team check on ZXpand+ / tape in the emulator.
+
+### F15 — Equipment shop (phase 2, priority 5)
+- Docked menu entry: buy large cargo bay (35 t), extra energy unit (faster recharge), beam laser (more damage), fuel scoops (fuel from the sun); flags in `CMDRX`; effects in the existing modules. Spec to be sized against the space left after P2a–P2c and F13.
+
+### F13 — Save/load (old entry)
 - Commander block via ZXpand+ file save or tape.
 
 ### F14 — Performance & polish
