@@ -4,8 +4,8 @@
 ; The ZX81 way: data travels with the program.  The commander slot CMDR
 ; (CMSZ bytes) is part of the .P itself, between the end of VARS and E_LINE
 ; (main.asm), so SAVE writes the whole game with the commander in it and
-; LOADing that file brings it back.  Docked menu (F12's keys 1..5, plus):
-;   6 SAVE  the commander block $B840-$B89F (MKTWS, HYPWS, CMDRX), the
+; LOADing that file brings it back.  Docked (P2e: hyper.asm's dispatcher):
+;   S SAVE  the commander block $B840-$B89F (MKTWS, HYPWS, CMDRX), the
 ;           current system and a "saved" mark are copied into CMDR, then the
 ;           program is saved as JAMESON: ZXpand overlay ROM present (its API
 ;           at $1FF2-$1FFF; the internal ROM has the font's blank top row of
@@ -16,20 +16,15 @@
 ;           and CDFLAG to FAST now / SLOW wanted (as the ROM's SET-FAST, and as
 ;           the .P has it, so the ROM restarts the display after LOADing it).
 ;           BREAK (SPACE) during a tape save: the ROM's error return goes
-;           through ERR_SP, which points at CMBRK: back to the docked menu.
-;   7 LOAD  the commander in CMDR, if one was saved (the file loaded, or the
-;           last save in this session, e.g. after GAME OVER): block copied
-;           back, its system made current (SETCUR), then the docked menu.
+;           through ERR_SP, which points at CMBRK: back to DOCKED.
 ; New game (CMNEW, from DKINIT: power on or GAME OVER): F11's new commander,
-; then the saved one if CMDR holds one, then docked.  So LOAD "JAMESON"
-; (SD card or tape) starts with that commander, and GAME OVER brings back the
-; last save; 7 does the same from the docked menu.
+; then the saved one if CMDR holds one (CMLOAD: block copied back, its system
+; made current), then docked.  So LOAD "JAMESON" (SD card or tape) starts
+; with that commander, and GAME OVER brings back the last save.  (P2e: the
+; LOAD key, 7, is gone: this auto-load does it.)
 ;
 ; Entry points (none touch IX, IY or AF')
-;   CMKEY    DOCKED's key wait: 6 save, 7 load (neither returns: both end in
-;            DOCKED, SP reset); else Z = none of 1..5 down, A = keys 1..5
-;            (bits 0..4)                                Clobbers A, BC
-;   CMREL    Z = keys 1..0 all up (both rows read at once)  Clobbers A
+;   CMSAVE   S (docked): save, then DOCKED (SP reset)
 ;   CMNEW    DKINIT's new game: HINIT, the saved commander if any, DOCKED
 ;=============================================================================
 

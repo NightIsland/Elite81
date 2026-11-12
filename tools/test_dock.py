@@ -6,15 +6,12 @@ station in a slot (PLSAFE) within DKR in every axis, else straight on to
 CBUPD with nothing changed; near: docks (DOCK) when z > 0, |x|, |y| < z/2,
 |roof x hi| >= 53 and nose z hi <= -58, else crashes (energy 0) at speed >=
 DKSLOW or bumps (speed 0, station z + 256, DKDMG through OUCH).
-DOCKED (new game through DKINIT: F11's commander, then docked at Lave; keys
-1..5 on the port, MKEY trapped): the view is DATA's own picture of the target,
-rows 19..22 fuel, cash and the key help (4x5 model, read back); 4 refuels 0.1 LY
-for 0.2 Cr until full or broke; 1 the market (SETCUR, MARKET), cash shown
-after; 2 F11's chart: O / P choose, Q / A / SPACE leave without a jump, then
-the data screen of the chosen star (independent galaxy model); 5 launches:
-tunnel over the screen, patches restored, FLY reached; DKINIT after it: the
-commander kept, station DKBEH behind, planet ahead, KEYFR sums and the fire
-latch cleared; arrival goes to F11.  Flight: after a launch nothing docks
+DOCKED (new game through DKINIT: F11's commander, then docked at Lave): the
+docked keys set and the status screen up (P2e: read back; the docked screens
+and keys themselves are test_screens.py's); 0 launches: tunnel over the
+screen, FLY reached; DKINIT after it: the commander kept, station DKBEH
+behind, planet ahead, KEYFR sums and the fire latch cleared, the flight keys
+set; arrival goes to F11.  Flight: after a launch nothing docks
 or crashes; flying at a station with the slot facing us and horizontal
 docks through STEPF and DKUPD; with the slot vertical it crashes.  No writes
 outside the allowed areas; T-states; a PNG of the docked screen.
@@ -44,7 +41,7 @@ FUEL, HTX, CASH = S['FUEL'], S['HTX'], S['CASH']
 DKR, DKSLOW, DKDMG, DKBEH, DKFP = (S[k] for k in ('DKR', 'DKSLOW', 'DKDMG', 'DKBEH', 'DKFP'))
 DKFAST, DKHOR, DKSIDE, DKROOF = (S[k] for k in ('DKFAST', 'DKHOR', 'DKSIDE', 'DKROOF'))
 SZ, SNOSE, SSIDE = S['S_Z'], S['S_NOSE'], S['S_SIDE']
-DROW, WAIT = S['DROW'], S['DOCKED.wait']
+WAIT = S['MKEY']                        # P2e: every screen waits in MKEY
 
 m = z80.Z80Machine()
 z81.load(m, a.p, S)
@@ -191,16 +188,6 @@ def text(px, col, row, s):              # 4x5 (SCHR, F9c), EOR: 64 columns, 6-li
         col += 1
         assert col <= 64, s
 def tenths(v): return f"{v // 10}.{v % 10}"
-HELP = '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH  6:SAVE  7:LOAD'
-CHH = 'O/P:SELECT  Q/A/SPACE:DONE'
-def bottom_model(fuel, cr, help=HELP):  # rows DROW..: fuel, cash, blank, key help
-    px = [[0] * 256 for _ in range(NL)]
-    text(px, 0, DROW, f'FUEL: {tenths(fuel)} LIGHT YEARS')
-    text(px, 0, DROW + 1, 'CASH:')
-    c = tenths(cr)
-    text(px, S['DCASH'] - len(c), DROW + 1, c + ' CR')
-    text(px, 0, DROW + 3, help)
-    return tobytes(px)[VSIZE:]
 GL = mktext.glyphs()
 SGLY = {tuple(g): c for c, g in fontdata.SMALL.items() if c in GL}
 def ocr(buf, row):
@@ -348,84 +335,29 @@ m.memory[S['HJUMP']] = 0
 m.memory[S['DKLAU']] = 0
 stop, t_new = run(S['DKINIT'], (WAIT,), guard=False)
 DB = SCR[1]
-check('new game: docked', stop == WAIT)
+check('new game: docked, waiting for a key', stop == WAIT)
 check('new game: Lave, 100.0 Cr, 7.0 LY', (m.memory[S['CURSYS']], cash(), rd16(FUEL)) == (7, 1000, 70))
 check('docked: one buffer, shown', m.memory[S['SHOWBUF'] + 1] == m.memory[S['DRAWBUF']] == DB >> 8)
-check('docked: chart patched (no jump, no repair)', m.memory[S['HUPD.q'] + 1] == 8 and m.memory[S['HUPD.rep']] == 0xC9)
-check('docked: target = here', rd16(HTX) == rd16(S['CURX']))
-
-def data_ref(n):
-    """DATA's own view for system n (state restored)."""
-    sn = snapshot()
-    call('DATA', a=n)
-    v = mem(DB, DB + VSIZE)
-    restore(sn)
-    return v
-def screen_ok(name, n, fuel=None, cr=None):
-    fuel = rd16(FUEL) if fuel is None else fuel
-    cr = cash() if cr is None else cr
-    check(f'{name}: view = data on {G[n]["name"]}', mem(DB, DB + VSIZE) == data_ref(n))
-    check(f'{name}: rows {DROW}.. (fuel {fuel}, cash {cr})', mem(DB + VSIZE, DB + SSIZE) == bottom_model(fuel, cr),
-          [ocr(DB, r) for r in range(DROW, DROW + 4)])
-screen_ok('docked at Lave', 7)
-rb = [ocr(DB, r) for r in range(DROW, DROW + 4)]
-check('read back', rb == ['FUEL: 7.0 LIGHT YEARS', 'CASH:       100.0 CR', '', HELP], rb)
-check('read back: DATA ON LAVE', ocr(DB, 0) == 'DATA ON LAVE', ocr(DB, 0))
+check('docked: the docked keys (S; 1..3 on)', mem(S['CKTAB'] + 3, S['CKTAB'] + 6) == bytes([0x1F, 0xFD, 0x02]))
+check('new game: target here', rd16(HTX) == rd16(S['CURX']))
+rb = [ocr(DB, r) for r in (0, 2, 3, 4, 22)]
+check('docked: the status screen', rb == ['STATUS', 'SYSTEM: LAVE', 'FUEL: 7.0 LIGHT YEARS', 'CASH:       100.0 CR',
+                                          '0:LAUNCH  3:FUEL  4:CHART  6:DATA  7:MARKET  8:STATUS  S:SAVE'], rb)
 shot = px_of(DB)
 
-def key(n, mkey=None, stops=(WAIT,)):
-    once[0] = 1 << (n - 1)
-    return run(WAIT, stops, mkey=mkey, call=False)
-
-# ---- 3. fuel ---------------------------------------------------------------------------
-for fuel0, cash0 in ((30, 50), (0, 1000), (69, 1), (70, 5), (12, 117), (0, 139)):
-    wr16(FUEL, fuel0)
-    m.set_memory_block(CASH, cash0.to_bytes(4, 'little'))
-    view = mem(DB, DB + VSIZE)
-    _, t_fuel = key(4)
-    n = min(70 - fuel0, cash0 // DKFP)
-    check(f'fuel {fuel0} cash {cash0}', (rd16(FUEL), cash()) == (fuel0 + n, cash0 - DKFP * n), (rd16(FUEL), cash()))
-    check(f'fuel {fuel0}: view kept', mem(DB, DB + VSIZE) == view)
-    screen_ok(f'after fuel {fuel0}', 7)
-
-# ---- 4. market -------------------------------------------------------------------------
-wr16(FUEL, 50)
-m.set_memory_block(CASH, (1000).to_bytes(4, 'little'))
-m.set_memory_block(S['GALWS'] + 18, bytes(6))          # SYS stale: SETCUR must fix it
-seq = iter([1, 1, 16])                  # P (buy food), P, SPACE
-_, t_mkt = key(1, mkey=lambda: next(seq))
-check('market: two food bought', m.memory[S['CARGO']] == 2 and cash() < 1000, (m.memory[S['CARGO']], cash()))
-check('market: SYS current', m.memory[S['CURSYS']] == 7 and rd16(S['SYSX']) == rd16(S['CURX']))
-screen_ok('after market', 7)
-
-# ---- 5. chart: choose, data on it; SPACE leaves without a jump --------------------------
-vis = visible(7)
-cur = 0
-for steps, leave in (([1], 8), ([1, 1, 2], 4), ([2], 16), ([], 16), ([1] * (len(vis) + 1), 8)):
-    seq = iter(steps + [leave])
-    fuel0, cur0 = rd16(FUEL), m.memory[S['CURSYS']]
-    seen = []
-    def mk():
-        if not seen:                    # chart up: its own key help below it
-            seen.append(mem(DB + VSIZE, DB + SSIZE) == bottom_model(fuel0, cash(), CHH))
-        return next(seq)
-    stop, t_cht = key(2, mkey=mk, stops=(WAIT, S['FLY']))
-    check(f'chart {steps}: chart key help while it is up', seen == [True], [ocr(DB, r) for r in range(DROW, DROW + 4)])
-    k = sum(1 if s == 1 else -1 for s in steps) % len(vis)
-    tgt = vis[k]
-    check(f'chart {steps}+{leave}: no jump', stop == WAIT and rd16(FUEL) == fuel0 and m.memory[S['CURSYS']] == cur0)
-    check(f'chart {steps}: target {G[tgt]["name"]}', rd16(HTX) == G[tgt]['x'] | G[tgt]['y'] << 8, (rd16(HTX), G[tgt]))
-    screen_ok(f'chart {steps} -> data', tgt)
-    check(f'chart {steps}: read back', ocr(DB, 0) == 'DATA ON ' + G[tgt]['name'], ocr(DB, 0))
-key(3)
-screen_ok('3 data again', tgt)
+IX = {'0': 0, '9': 1, '8': 2, '7': 3, '6': 4, '1': 5, '2': 6, '3': 7, '4': 8, '5': 9, 'S': 11}
+def key(k, stops=(WAIT,)):
+    """At a screen's wait for a key (MKEY), command key k: as MKEY returning
+    the command bit to the screen's loop, which goes to SDISP."""
+    m.memory[S['SDISP'] + 1] = IX[k]
+    m.sp += 2
+    return run(S['SDISP'], stops, call=False)
 
 # ---- 6. launch -------------------------------------------------------------------------
 before = px_of(DB)
 cmdr = (mem(S['MKTWS'], S['MKTWS'] + 22), rd16(FUEL), mem(S['GALWS'] + 30, S['GALWS'] + 33))
-stop, t_lau = key(5, stops=(S['FLY'],))
-check('launch: FLY', stop == S['FLY'] and m.memory[S['DKLAU']] == 1)
-check('launch: chart patches restored', m.memory[S['HUPD.q'] + 1] == 4 and m.memory[S['HUPD.rep']] == 0x0E)
+stop, t_lau = key('0', stops=(S['FLY'],))
+check('launch: FLY', stop == S['FLY'] and m.memory[S['DKLAU']] != 0)
 pic = [row[:] for row in before]
 tunnel(pic)
 check('launch: tunnel over the docked screen', px_of(DB) == pic)
@@ -440,6 +372,7 @@ for ad in (S['KR'], S['KP']):
 m.memory[S['FIREL']] = 1
 stop, t_lin = run(S['DKINIT'], ())
 check('launch: DKINIT returns, flag cleared', stop == TRAP and m.memory[S['DKLAU']] == 0)
+check('launch: the flight keys (H; 1..3 off)', mem(S['CKTAB'] + 3, S['CKTAB'] + 6) == bytes([0x18, 0xBF, 0x10]))
 check('launch: commander kept', (mem(S['MKTWS'], S['MKTWS'] + 22), rd16(FUEL), mem(S['GALWS'] + 30, S['GALWS'] + 33)) == cmdr)
 got = (rd24(S['STBLK'] + SZ), rd24(S['PPOS'] + 6), rd24(S['STBLK']), rd24(S['STBLK'] + 3), rd24(S['PPOS']), rd24(S['PPOS'] + 3))
 sd = [0x5A4A, 0x0248, 0xB753]                    # P2d: the planet's x offset from the
@@ -488,7 +421,8 @@ for roll, x, sp, want in ((0.0, 0, 12, 'dock'), (math.pi, 6, 12, 'dock'), (math.
     check(f'flying in at {sp}, slot at {roll:.2f} rad, x {x}: {want}', got == want, (got, n))
     if stop == S['DOCK']:
         stop, t_dock = run(S['DOCK'], (WAIT,), call=False, guard=False)
-        check('DOCK -> docked menu', stop == WAIT and m.memory[S['HUPD.q'] + 1] == 8)
+        check('DOCK -> docked: status, docked keys', stop == WAIT and ocr(m.memory[S['DRAWBUF']] << 8, 0) == 'STATUS'
+              and mem(S['CKTAB'] + 3, S['CKTAB'] + 6) == bytes([0x1F, 0xFD, 0x02]))
 
 # ---- 7b. FLY clears both buffers whichever one DRAWBUF is (GAME OVER, docking, a jump) ----
 for start in (0, 1):
@@ -502,7 +436,7 @@ for start in (0, 1):
     check(f'FLY from buffer {"AB"[start]}: docked, other view clear', stop == WAIT and
           mem(other, other + VSIZE) == bytes([BG]) * VSIZE)
     m.memory[S['STEPF']] = m.memory[S['STEPF']]
-    stop, _ = key(5, stops=(S['STEPF'],))
+    stop, _ = key('0', stops=(S['STEPF'],))
     check(f'launch from buffer {"AB"[start]}: both views clear at the first update', stop == S['STEPF'] and
           all(mem(b, b + VSIZE) == bytes([BG]) * VSIZE for b in SCR))
 
@@ -513,8 +447,8 @@ stop, _ = run(S['DKINIT'], ())
 check('arrival: F11 (HINIT), not docked', stop == TRAP and m.memory[S['HJUMP']] == 0 and rd24(S['STBLK'] + SZ) == 2000 + 32768)
 
 print(f"T: DKUPD far {sum(tfar) // max(1, len(tfar)):,} (max {max(tfar):,}), near {sum(tnear) // max(1, len(tnear)):,} "
-      f"(max {max(tnear):,}); new game to the menu {t_new:,}; fuel {t_fuel:,}; market (2 buys) {t_mkt:,}; "
-      f"chart session {t_cht:,}; launch (tunnel) {t_lau:,}; DKINIT launch {t_lin:,}; DOCK to the menu {t_dock:,}")
+      f"(max {max(tnear):,}); new game to the status {t_new:,}; "
+      f"launch (tunnel) {t_lau:,}; DKINIT launch {t_lin:,}; DOCK to the status {t_dock:,}")
 if a.png:
     from PIL import Image
     img = Image.new('L', (256, NL))

@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""F11 tests: hyperspace and fuel in the Z80 emulator.
+"""F11 tests: hyperspace and fuel in the Z80 emulator (P2e: the chart is key
+4 / 5 in flight, any digit leaves it, 0 back to flight; H jumps).
 
 HINIT: a new game (galaxy 1 at Lave, MINIT's commander, 7.0 LY of fuel, the
 start view) and an arrival (market of the new system at MFLUCT, commander
 kept, planet and station 32,768 further out, outside the safe zone).  HUPD
-(entered after its FLIPW; MKEY trapped and fed keys): C up does nothing; C
-opens the chart on the buffer on show, and after every key that buffer must
+(entered after its FLIPW; MKEY trapped and fed keys): no key, 0, 1-3, S, C
+and H out of range do nothing; 4 opens the chart on the buffer on show, and after every key that buffer must
 be exactly CHART's picture EOR the marker (bars x-1..x+2 on lines y-2, y+3)
 and "NAME d.d/f.f" on row 0, for the target an independent galaxy model
 gives (CLIST order = galaxy order inside the chart window; distance as
-Elite); O / P step and wrap; Q / A return: speed restored, turns summed on
+Elite); O / P step and wrap, Q / A nothing; 0 returns: speed restored, turns summed on
 the chart dropped, that buffer's view cleared with its dust redrawn and its
 planet records invalid, the other buffer untouched, and then (lockstep) both
 buffers identical, update after update, to a run that never opened the
-chart; SPACE refused at distance 0 or beyond the fuel; SPACE in range: fuel
+chart; H refused (back to flight) at distance 0 or beyond the fuel; H in range: fuel
 -= distance, the target current (CURSYS, CURX, CURY), the picture = chart
 EOR the tunnel model, FLY reached; every chart entry of several systems
 (marker, text, jump target number); no writes outside the allowed areas;
@@ -25,7 +26,7 @@ import _vendorpath  # noqa: F401
 import z80
 import z81                      # T1: shared loader (.P + test extension)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import fontdata
+import fontdata, mktext
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--p', default='build/test.p')
@@ -218,6 +219,13 @@ def tunnel(px):
 def xor(p, q): return [[u ^ v for u, v in zip(r1, r2)] for r1, r2 in zip(p, q)]
 def blank(): return [[0] * 256 for _ in range(VH)]
 
+def flat(t): return re.sub(r'\[(\w+)\]', lambda q: flat(mktext.TOKENS[mktext.NAMES[q.group(1)]][1]), t).replace('{NL}', '')
+def help_bytes(letters, digits):        # P2e: lines VIEWH.. of a screen: rows 21, 22
+    px = [[0] * 256 for _ in range(NL)]
+    text(px, 0, 21, letters)
+    text(px, 0, 22, digits)
+    return bytes(sum(px[y][8 * x + k] << (7 - k) for k in range(8)) ^ BG for y in range(VH, NL) for x in range(32))
+HELPB = help_bytes(flat(mktext.TOKENS[mktext.NAMES['CHH']][1]), flat(mktext.TOKENS[mktext.NAMES['FHLP']][1]))
 def chart_ref(buf):
     """CHART's own picture in buffer buf (machine state restored after)."""
     sn = snapshot()
@@ -246,32 +254,59 @@ check('new game: 100.0 Cr, empty hold', rd16(S['CASH']) == 1000 and mem(S['CARGO
 check('new game: start view', (rd24(S['PPOS'] + 6), rd24(S['STBLK'] + 6), m.memory[S['PLON']]) == (23845, 2000, 1))
 check('new game: HJUMP 0', m.memory[S['HJUMP']] == 0)
 check('new game: TOKIX', rd16(S['TOKIX']) == S['TOKTAB'])
+check('new game: target here, distance 0 (P2e)', (m.memory[HTX], m.memory[HTX + 1], rd16(HDST)) == (20, 173, 0))
+CKT = S['CKTAB']
+m.set_memory_block(CKT + 3, bytes([0x18, 0xBF, 0x10]))  # flight keys (DKINIT): H, 1..3 off
 m.memory[S['USEED']] = 0x5C
 
 # a few updates of flight from the start view (traders spawn)
 for _ in range(10):
     update()
-# ---- 2. HUPD with C up: nothing --------------------------------------------------
+# ---- 2. HUPD with no key, 0, 1..3, H out of range: nothing -----------------------
+def nostack(sn_):                       # (HUPD calls CKEY, which leaves a return address in dead stack)
+    lo = S['STACKTOP'] - S['STACKSIZE'] - 0x4000
+    lo2 = S['SDISP'] + 1 - 0x4000       # (CKEY's index, SMC)
+    sn_ = sn_[:lo2] + sn_[lo2 + 1:]
+    return sn_[:lo - 1] + sn_[lo - 1 + S['STACKSIZE']:]
 sn = snapshot()
 keys.clear()
 t_idle = call(HUPD3)
-def nostack(sn_):                       # (P2c: HUPD calls CMREL, which leaves a return address in dead stack)
-    lo = S['STACKTOP'] - S['STACKSIZE'] - 0x4000
-    return sn_[:lo] + sn_[lo + S['STACKSIZE']:]
-check('C up: nothing changes', nostack(snapshot()) == nostack(sn))
+check('no key: nothing changes', nostack(snapshot()) == nostack(sn))
+for row, bit, name in ((0xEF, 1, '0'), (0xF7, 1, '1'), (0xF7, 2, '2'), (0xF7, 4, '3'), (0xFD, 2, 'S'), (0xFE, 8, 'C')):
+    keys.clear()
+    keys[row] = bit
+    call(HUPD3)
+    check(f'key {name} in flight: nothing changes', nostack(snapshot()) == nostack(sn))
+for d, f in ((0, 70), (30, 29)):
+    wr16(HDST, d)
+    wr16(FUEL, f)
+    sn = snapshot()
+    keys.clear()
+    keys[0xBF] = 0x10
+    call(HUPD3)
+    check(f'H, distance {d}, fuel {f}: nothing', nostack(snapshot()) == nostack(sn))
+keys.clear()
+wr16(HDST, 0)
+wr16(FUEL, 70)
+sn = snapshot()
 
 # ---- 3. chart session, back to flight; lockstep against no chart -------------------
-CROW = (0xFE, 0x08)
-KM = {'P': 1, 'O': 2, 'A': 4, 'Q': 8, 'SPACE': 16}
+CROW = (0xF7, 0x08)                     # P2e: 4 opens the chart
+KM = {'P': 1, 'O': 2, 'A': 4, 'Q': 8, '0': 16, 'H': 16}
+KIX = {'0': 0, 'H': S['CKH']}           # CKEY's index for a command key
 def session(seq, hook=None, guard=True):
-    """HUPD with C down; seq = keys for MKEY (a list, consumed).  At each MKEY
-    call hook(i) runs first.  Returns T, MKEY calls."""
+    """HUPD with 4 down; seq = keys for MKEY (a list, consumed; '0', 'H':
+    the command bit, with CKEY's index set).  At each MKEY call hook(i) runs
+    first.  Returns T, MKEY calls."""
     n = [0]
     def mk():
         if hook:
             hook(n[0])
         n[0] += 1
-        return KM[seq.pop(0)]
+        k = seq.pop(0)
+        if k in KIX:
+            m.memory[S['SDISP'] + 1] = KIX[k]
+        return KM[k]
     keys.clear()
     keys[CROW[0]] = CROW[1]
     t = call(HUPD3, guard=guard, mkey=mk)
@@ -294,7 +329,7 @@ seq = [rnd.choice('PPPO') for _ in range(2 * N + 3)]
 want_k = [0]
 for kk in seq:
     want_k.append((want_k[-1] + (1 if kk == 'P' else -1)) % N)
-seq.append('Q')
+seq.append('0')
 spd = m.memory[S['USPEED']]
 racc = rd16(S['KR'] + 1)
 def hook(i):
@@ -305,7 +340,7 @@ def hook(i):
     want = blank()
     marker(want, cur, k, fuel)
     check(f'picture {i}', px_of(shown) == xor(ref, want))
-    check(f'dashboard kept {i}', mem(shown + VSIZE, shown + SSIZE) == before_shown[VSIZE:])
+    check(f'help rows {i}', mem(shown + VSIZE, shown + SSIZE) == HELPB)
     check(f'other buffer kept {i}', mem(back, back + SSIZE) == before_back)
     check(f'chart on show {i}', m.memory[S['SHOWBUF'] + 1] == shown >> 8)
     m.memory[S['USPEED']] = (spd + 5 + i) & 63           # KEYFR while on the chart
@@ -326,16 +361,18 @@ for k in range(S['NDUST']):
     d = S['DUST'] + k * S['DSZ'] + doff
     want[m.memory[d + 1]][m.memory[d]] ^= 1
 check('repaired view: clear, dust at its old positions', px_of(shown) == want)
-check('repaired: dashboard kept', mem(shown + VSIZE, shown + SSIZE) == before_shown[VSIZE:])
+check('repaired: dashboard copied from the other buffer (P2e)', mem(shown + VSIZE, shown + SSIZE) == before_back[VSIZE:])
+dst = S['DSTA']
+check('repaired: dashboard state copied', mem(dst, dst + S['DSTSZ']) == mem(dst + S['DSTSZ'], dst + 2 * S['DSTSZ']))
 check('other buffer untouched', mem(back, back + SSIZE) == before_back)
 bst = S['BST'] + (0 if shown == SCR[0] else 2 * S['RSZ'])
 check('planet, sun records invalid', m.memory[bst + S['RS_R']] == 0xFF and m.memory[bst + S['RSZ'] + S['RS_R']] == 0xFF)
 check('HJUMP still 0', m.memory[S['HJUMP']] == 0)
 after_chart = snapshot()
 restore(sn)
-t_q, _ = session(['Q'])                 # open, one marker on/off, back
+t_q, _ = session(['0'])                 # open, one marker on/off, back
 restore(sn)
-t_pq, _ = session(['P', 'Q'])
+t_pq, _ = session(['P', '0'])
 restore(after_chart)
 pics = []
 for _ in range(8):
@@ -360,16 +397,18 @@ restore(after_chart)
 def open_at(k, then, fuel_):
     """Chart of the current system, P k times, then the keys 'then'."""
     wr16(FUEL, fuel_)
+    m.memory[HCP] = 0                   # (P2e: the cursor is kept; first star)
     return session(['P'] * k + list(then))
 cur = m.memory[S['CURSYS']]
 vis = visible(cur)
 k0 = vis.index(cur)
-_, n = open_at(k0, ['SPACE', 'Q'], 70)
-check('distance 0: refused', n == k0 + 2 and m.pc == TRAP and rd16(FUEL) == 70)
+_, n = open_at(k0, ['H'], 70)
+check('distance 0: refused, back to flight', n == k0 + 1 and m.pc == TRAP and rd16(FUEL) == 70 and
+      m.memory[S['SHOWBUF'] + 1] != db())
 far = max(range(len(vis)), key=lambda k: dist(G[cur], G[vis[k]]))
 dfar = dist(G[cur], G[vis[far]])
-_, n = open_at(far, ['SPACE', 'Q'], dfar - 1)
-check('beyond the fuel: refused', n == far + 2 and m.pc == TRAP and rd16(FUEL) == dfar - 1)
+_, n = open_at(far, ['H'], dfar - 1)
+check('beyond the fuel: refused, back to flight', n == far + 1 and m.pc == TRAP and rd16(FUEL) == dfar - 1)
 near = min((k for k in range(len(vis)) if vis[k] != cur), key=lambda k: dist(G[cur], G[vis[k]]))
 tgt = vis[near]
 dn = dist(G[cur], G[tgt])
@@ -381,7 +420,8 @@ wr16(S['KILLS'], 1234)
 m.memory[S['RATING']] = 5
 shown = SCR[bufidx()]
 ref, _, _ = chart_ref(shown)
-t_jump, n = open_at(near, ['SPACE'], dn)
+sn_j = snapshot()
+t_jump, n = open_at(near, ['H'], dn)
 check('jump: FLY reached', m.pc == S['FLY'] and n == near + 1)
 check('jump: fuel -= distance', rd16(FUEL) == 0)
 check('jump: target current', (m.memory[S['CURSYS']], m.memory[S['CURX']], m.memory[S['CURY']]) ==
@@ -391,7 +431,25 @@ want = blank()
 tunnel(want)
 PNG_TUN = px_of(shown)
 check('jump: chart EOR tunnel', PNG_TUN == xor(ref, want))
-check('jump: turns dropped', rd16(S['KR'] + 1) == rd16(S['KR'] + 3) and rd16(S['KP'] + 1) == rd16(S['KP'] + 3))
+check('jump: distance now 0 (the target is here)', rd16(HDST) == 0)
+after_j = snapshot()
+restore(sn_j)                           # H from flight, no screen: the same jump
+call('HMARK', guard=False)              # (HDST for the chart's first entry...)
+m.memory[HTX], m.memory[HTX + 1] = G[tgt]['x'], G[tgt]['y']
+wr16(HDST, dn)
+wr16(FUEL, dn)
+keys.clear()
+keys[0xBF] = 0x10
+shown_f = SCR[bufidx()]
+fl_ref = px_of(shown_f)
+call(HUPD3, guard=False)
+keys.clear()
+check('H from flight: FLY, the target current, fuel 0', m.pc == S['FLY'] and m.memory[S['CURSYS']] == tgt and
+      rd16(FUEL) == 0 and m.memory[S['HJUMP']] != 0)
+want = blank()
+tunnel(want)
+check('H from flight: tunnel over the picture on show', px_of(shown_f) == xor(fl_ref, want))
+restore(after_j)
 
 # ---- 5. arrival (FLY's start, as FLY runs it) ----------------------------------------
 for b in SCR:
@@ -400,7 +458,10 @@ m.memory[S['DRAWBUF']] = SCR[1] >> 8
 call('FLINIT', guard=False)
 call('DINIT', guard=False)
 check('DINIT fills energy and shields', (m.memory[S['DENRG']], m.memory[S['DSHLD']]) == (255, 255))
-t_arr = call('HINIT', guard=False)
+wr16(S['KR'] + 1, rd16(S['KR'] + 1) + 333)
+t_arr = call('DKINIT', guard=False)     # FLY's start: turns dropped, flight keys, HINIT
+check('arrival: turns dropped (DKINIT)', rd16(S['KR'] + 1) == rd16(S['KR'] + 3) and rd16(S['KP'] + 1) == rd16(S['KP'] + 3))
+check('arrival: flight keys', mem(CKT + 3, CKT + 6) == bytes([0x18, 0xBF, 0x10]))
 check('arrival: HJUMP cleared', m.memory[S['HJUMP']] == 0)
 check('arrival: energy and shields as at the jump (P2a)',
       (m.memory[S['DENRG']], m.memory[S['DSHLD']]) == (77, 33),
@@ -443,6 +504,7 @@ t_step = []
 same_xy = []
 for cur in systems:
     call('SETCUR', guard=False, a=cur)
+    m.memory[HCP] = 0                   # (as a jump leaves it: P2e keeps the cursor per system)
     for _ in range(2):
         update()
     vis = visible(cur)
@@ -458,8 +520,8 @@ for cur in systems:
             if px_of(shown) != xor(ref, want):
                 bad[0] += 1
     sn = snapshot()
-    t, n = session(['P'] * len(vis) + ['A'], h)
-    check(f'system {cur}: every entry', bad[0] == 0 and n == len(vis) + 1, bad[0])
+    t, n = session(['P'] * len(vis) + ['A', 'Q', '0'], h)
+    check(f'system {cur}: every entry; A, Q do nothing', bad[0] == 0 and n == len(vis) + 3, (bad[0], n))
     t_step.append(t)
     for k in rnd.sample(range(len(vis)), min(3, len(vis))):
         if vis[k] == cur:
@@ -468,11 +530,11 @@ for cur in systems:
         wr16(FUEL, 255)
         d = dist(G[cur], G[vis[k]])
         if d == 0:                      # another system at our x, y: refused
-            session(['P'] * k + ['SPACE', 'A'], guard=False)
+            session(['P'] * k + ['H'], guard=False)
             check(f'system {cur} -> {vis[k]}: distance 0 refused', m.pc == TRAP and rd16(FUEL) == 255)
             same_xy.append((cur, vis[k]))
             continue
-        session(['P'] * k + ['SPACE'], guard=False)
+        session(['P'] * k + ['H'], guard=False)
         check(f'system {cur} -> {vis[k]}', m.pc == S['FLY'] and m.memory[S['CURSYS']] == vis[k] and
               rd16(FUEL) == 255 - d, (m.memory[S['CURSYS']], vis[k]))
     restore(sn)
@@ -480,7 +542,7 @@ for cur in systems:
 # ---- T-states ----------------------------------------------------------------------
 if same_xy:
     print('targets at distance 0 (same x, dy = 1: Elite halves dy), refused as Elite does:', same_xy)
-print(f"HUPD after FLIPW, C up: {t_idle} T")
+print(f"HUPD after FLIPW, no key: {t_idle} T")
 print(f"HINIT new game {t_new:,} T, arrival {t_arr:,} T (both incl. CBINIT)")
 print(f"chart: open + back {t_q:,} T; one step (marker off and on) {t_pq - t_q:,} T; "
       f"session of {ncalls - 1} steps {t_sess:,} T")

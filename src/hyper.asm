@@ -1,51 +1,55 @@
 ;=============================================================================
 ; hyper.asm - F11: hyperspace and fuel
 ;
-; In flight, C opens the short-range chart (F9's CHART), drawn in the back
-; buffer, which is shown; flight is paused meanwhile.  A target is chosen
-; among the stars on it (CLIST order): O / P previous / next, marked by EOR
-; bars above and below the star, with "NAME d.d/f.f" (distance / fuel, LY)
-; on text row 0.  SPACE jumps if 0 < distance <= fuel (Elite: a neighbour
-; with the same x and dy 1 is at distance 0); Q or A goes back to flight.
-; Jump: fuel -= distance, the target becomes current (SETCUR), a tunnel of
-; EOR-filled rectangles r = 2..54 over the chart (concentric rings), then
-; FLY starts the system afresh with HJUMP set.  Arrival (HINIT): new market
-; (MFLUCT from R, MKMKT), energy and shields as they were at the jump (P2a:
-; Elite, no refill), bodies placed by PLINIT, then planet and station
-; moved 32,768 further out (station z 34,768: outside the safe zone; planet
-; r ~37 px; the sun stays where PLINIT puts it).
-; Fuel: 0.1 LY as Elite (FUELMX 7.0 LY at a new game); refuelling is F12's.
+; P2e: the screens, docked and in flight, through one dispatcher (SDISP).
+; Command keys are Elite's red function keys on the digits (CKEY reads the
+; rows 0 9 8 7 6 and 1..5 apart: no aliasing), plus S docked or H in flight
+; (CKTAB's last two rows are set by DOCKED and DKINIT; in flight 1..3 are off):
+;   docked   0 launch, 1 2 7 9 market (F10, trading), 3 refuel then status,
+;            4 5 chart, 6 data on the target, 8 status, S save (F13)
+;   flight   0 back to the front view, 4 5 chart, 6 data, 7 9 market (view
+;            only: MITEMC drops the trade), 8 status, H hyperspace
+; Any command key leaves any screen for its own (MKEY returns it as bit 4);
+; letters act only inside a screen (chart O / P; market Q / A, P, O).  Every
+; screen is full-screen (144 lines), with its key help on rows 21 (its
+; letters) and 22 (the digits of the mode: SHELP).  Docked: one buffer,
+; drawn while shown; the status is the first screen.  In flight (HUPD): a
+; command key pauses flight, the screens are drawn in the back buffer, which
+; is shown; 0 (or H out of range) goes back (HOUT): our speed restored and
+; the turns summed meanwhile by KEYFR dropped, the other buffer (the flight
+; picture) shown at once, and the screens' buffer given its view cleared,
+; its dust redrawn (EOR at its old positions: STEPF's EOR erase takes it
+; off), its planet and sun records marked not drawn, its dashboard lines and
+; state copied from the other buffer (DREST); STEPF then draws it again.
 ;
-; KEYFR goes on reading the flight keys while the chart is up, so on leaving
-; it our speed is restored and the turns summed meanwhile are dropped (the
-; rates are left: they follow the keys held now).  Back in flight, the other
-; buffer (the flight picture) is shown at once, and the chart's buffer has
-; its view cleared, its dust redrawn (EOR at its old positions: STEPF's EOR
-; erase then takes it off) and its planet and sun records marked not drawn
-; (PLDRAW draws them afresh); ship boxes, laser and crosshair need nothing.
-; STEPF then draws that buffer again (each buffer's records describe what
-; is in it, so two in a row are fine).  SYS is left at the target's x, y (F12:
-; SETCUR before MARKET, as F10 says).
+; Chart (F9's CHART): a target is chosen among its stars (CLIST order): O / P
+; previous / next, marked by EOR bars above and below the star, with "NAME
+; d.d/f.f" (distance / fuel, LY) on text row 0.  The cursor (HCP) is kept
+; between visits; a jump and a new game set it to the first star.
+; H jumps if 0 < distance <= fuel (Elite: a neighbour with the same x and dy
+; 1 is at distance 0), from flight or from any screen: fuel -= distance, the
+; target becomes current (SETCUR; HDST 0), a tunnel of EOR-filled rectangles
+; r = 2..54 over the picture on show (concentric rings), then FLY starts the
+; system afresh with HJUMP set.  Arrival (HINIT): new market (MFLUCT from R,
+; MKMKT), energy and shields as they were at the jump (P2a: Elite, no
+; refill), bodies placed by PLINIT, then planet and station moved 32,768
+; further out (station z 34,768: outside the safe zone; planet r ~37 px; the
+; sun stays where PLINIT puts it).  Fuel: 0.1 LY as Elite (FUELMX 7.0 LY at a
+; new game).
 ;
-; P2c, screens in flight: 1 status (token STAT: system, fuel, cash, legal
-; status, rating, kills, tonnes of cargo), 2 data on the target (F9's
-; screen for HTX), 3 prices (F10's market rows, a row higher so that all 17
-; fit the view; nothing to trade with).  They share the chart's way in and
-; out: drawn in the view of the back buffer, which is shown (the dashboard
-; under it stays), flight paused; inside, 1 / 2 / 3 change screen and any
-; other digit (4) goes back to flight: speed restored, turns dropped, that
-; buffer repaired (.rep).  Keys through F13's CMREL, which reads both digit
-; rows at once, so 0 / 9 / 8 do as 1 / 2 / 3.  The status values are control
-; codes of the token printer (CFUEL.. below; CTAB moved here from
-; galaxy.asm with them); F12's docked rows use the same token for fuel and
-; cash.
+; Status (P2c; token STAT): system, fuel, cash, legal status, rating, kills,
+; tonnes of cargo; the values are control codes of the token printer
+; (CFUEL.. below; CTAB lives here with them).
 ;
 ; Entry points (none touch IX, IY or AF'; all clobber everything)
 ;   HINIT    FLY's start (in place of CBINIT): new game (GINIT, MINIT, full
-;            fuel) or, after a jump, arrival; then CBINIT
-;   HUPD     FLY's loop (in place of FLIPW): FLIPW, then the chart if C is
-;            down (returns to the loop, or jumps and restarts FLY), or a
-;            screen if 1 / 2 / 3 is (P2c)
+;            fuel, target here) or, after a jump, arrival; then CBINIT
+;   HUPD     FLY's loop (in place of FLIPW): FLIPW, then a screen if a
+;            command key is down (returns to the loop, or jumps: FLY)
+;   SCRK     the screen for CKEY index C (DOCKED: C = 2, the status)
+;   CKEY     Carry, C = the first command key down (index), else NC
+;   SHELP    the key help rows: A = the screen's letters token (or CC_NL)
+;   HDROP    KEYFR's turns summed since the last update dropped
 ;   HWALK    SYS = the target system (HTX), A = its number
 ;=============================================================================
 
@@ -110,9 +114,8 @@ HUPD:   call FLIPW
 ; SCRK: for index C.  Each screen ends here again (any command key leaves
 ; it) or in FLY (launch, jump) or HOUT (back to flight).
 SDISP:  ld c,0                  ; SMC: CKEY's index
-SCRK:   ld a,$10                ; MKEY: that key counts as held (no repeat)
-        ld (MKOLD),a
-        ld b,0
+SCRK:   ld b,0                  ; (MKEY ignores a command key still held:
+                                ; MKOLD has it from the press that led here)
         ld hl,STAB
         add hl,bc
         ld c,(hl)
@@ -128,7 +131,7 @@ S0:     ld a,(CKTAB+3)          ; 0: launch (docked) / front view (flight)
         rra
         jp nc,HOUT
         ld (DKLAU),a            ; (A <> 0)
-        call DTUN
+.t:     call DTUN               ; tunnel over the screen on show
         jp FLY
 SSAVE:  jp CMSAVE               ; S (docked)
 SFUEL:  ld hl,FUEL              ; 3 (docked): refuel 0.1 LY at a time, DKFP
@@ -148,7 +151,7 @@ SSTAT:  call HCUR               ; 8: status of here
 SDATA:  call HWALK              ; 6: data on the target
         ld a,TK_DATA
 .w:     call SCRN               ; status, data: no letters; wait for a
-        ld a,CC_END             ; command key
+        ld a,CC_NL              ; command key
         call SHELP
 .k:     call MKEY
         bit 4,a
@@ -162,17 +165,19 @@ SJUMP:  call HRNG               ; H (flight): jump, if 0 < distance <= fuel
         ld (FUEL),a
         ld hl,(DENRG)           ; P2a: energy and shields kept for arrival
         ld (HKEEP),hl
-        xor a                   ; the target is here now
-        ld (HDST),a
+        xor a                   ; the target is here now; the chart's
+        ld (HDST),a             ; cursor back to its first star
+        ld (HCP),a
         call HWALK              ; its number
         call SETCUR
-        call DTUN               ; tunnel over the screen on show
-        ld (HJUMP),a            ; (A <> 0)
-        jp FLY
+        ld hl,HJUMP             ; (0 in flight)
+        inc (hl)
+        jr S0.t
 SCHT:   call CHART              ; 4 5: the short-range chart; O / P choose
-        ld a,TK_CHH             ; the target
-        call SHELP
-        ld hl,CLIST
+        ld a,TK_CHH             ; the target; the cursor where it was left
+        call SHELP              ; (HCP: same system, same list; a jump and a
+        ld hl,(HCP)             ; new game set it to the first star)
+        ld h,CLIST>>8
 .cur:   ld (HCP),hl
 .k:     call HMARK              ; marker and text on, key, off again
         call MKEY
@@ -262,14 +267,13 @@ HRNG:   ld hl,(HDST)
 HCUR:   ld a,(CURSYS)           ; SYS = here (the status's name, the
         jp SETCUR               ; market's header)
 
-; SHELP: key help: token A (the screen's letters, or CC_END) on row 21, the
-; digits on row 22 (docked or flight)
+; SHELP: key help: token A (the screen's letters, ending in a new line; or
+; CC_NL) on row 21, the digits on row 22 (docked or flight)
 SHELP:  push af
         ld bc,21
         call TXAT
         pop af
         call TPRINT
-        call TNL
         ld a,(CKTAB+3)          ; $1F docked, $18 flight
         and 1
         add a,TK_FHLP           ; (TK_DHLP = TK_FHLP + 1)

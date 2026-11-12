@@ -14,10 +14,13 @@
 ; free hold (ending under "held") "T"; then the 17 items from row MR0: name,
 ; unit, price, for sale, held (numbers right-aligned).  The 4x5 font (F10c,
 ; the only font since F9c): 64 columns, 6-line rows; the whole screen
-; cleared, row 1 blank, items on rows 2..18, key help on row MRHLP.  A trade
+; cleared, row 1 blank, items on rows 2..18, key help on rows 21, 22 (SHELP;
+; MRHLP).  A trade
 ; redraws its row and row 0.
 ; Keys (read from the ports every frame; held keys repeat): Q / A cursor up
-; / down, P buy, O sell, SPACE done.  The cursor is an EOR ">" in column 0.
+; / down, P buy, O sell (P2e: docked only; in flight the market is view
+; only), any command key (a digit, S, H: hyper.asm's CKEY) done: MARKET
+; returns, the dispatcher reads which.  The cursor is an EOR ">" in column 0.
 ;
 ; Entry points                                              Clobbers
 ;   MINIT    new commander: 100.0 Cr, empty hold, MFLUCT 0, HYPWS and
@@ -175,8 +178,9 @@ MARKET: ld c,0                  ; whole screen clear, key help at the bottom
         call MHEAD
         jr .k
 
-; MKEY: wait for a key: A = bit 0 P, 1 O, 2 A, 3 Q, 4 SPACE (1 = down),
-; on a new press, or every 4th frame once held for 20
+; MKEY: wait for a key: A = bit 0 P, 1 O, 2 A, 3 Q, 4 a command key (CKEY:
+; its index left in SDISP) (1 = down), on a new press, or every 4th frame
+; once held for 20 (a held command key never repeats)
 MKEY:   ld hl,SV_FRAMES         ; next TV frame
         ld a,(hl)
 .f:     cp (hl)

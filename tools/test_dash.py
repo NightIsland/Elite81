@@ -321,9 +321,9 @@ for sp, ro, pi, en, sh, fu in ((0, -S['RLIM'], -S['PLIM'], 0, 0, 0), (S['SPMAX']
         setbuf(b); dash_check('min/mid/max')
     L = [x[2] for x in bars()]
     if en == 255:
-        check('bars full', L == [BARW] * 8, L)
+        check('bars full', L == [BARW] * 7, L)
     if en == 0:
-        check('bars empty', L == [0] * 8, L)
+        check('bars empty', L == [0] * 7, L)
     if ro:
         o = [x[0] for x in markers()]
         check('markers end to end', o == [MRKH if ro > 0 else -MRKH] * 2, o)

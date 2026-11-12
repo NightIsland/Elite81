@@ -9,19 +9,19 @@ $FF save; present when $1FF8 is not the internal ROM font's 0), ROM SLOW/FAST
 $4009..E_LINE, which is what either device writes, as a .P.
 Docked (power-on through START and FLY: new commander at Lave), a random
 commander (cash, hold, market, fuel, chart state, CMDRX, current system) is
-saved with key 6, on tape and on the ZXpand; checked: the call sequence
+saved with S (P2e; was key 6), on tape and on the ZXpand; checked: the call sequence
 (HALT, NMIs off, CDFLAG $40, then the device), the name (">JAMESON" for the
 API, "JAMESON" with the $12CB leader for the tape), the saved image (the
 .P's length, NXTLIN = line 2, CDFLAG $40, E_LINE/STKBOT/STKEND as built,
 the slot = block + system + mark), and that the game is back at the docked
-menu, commander unchanged.  The image is then loaded into a fresh machine
+status screen, commander unchanged.  The image is then loaded into a fresh machine
 (zero RAM above it) and run from START, as the ROM's LOAD and autorun do:
 docked with the saved commander exactly (block, CURSYS, CURX/Y; auto-load)
-and the docked screen shows its system's data, fuel and cash; 7 restores it
-again.  Also: a restart (GAME OVER) brings it back; nothing saved: a new
-commander at Lave, and 7 changes nothing; BREAK during a tape save (ROM error through ERR_SP)
-gets back to the menu; repeated 6/7 don't grow the stack; no writes outside
-the allowed areas.
+and the status screen shows its system, fuel and cash (P2e: LOAD, key 7, is
+gone: auto-load does it).  Also: a restart (GAME OVER) brings it back;
+nothing saved: a new commander at Lave; BREAK during a tape save (ROM error
+through ERR_SP) gets back to the status; repeated saves don't grow the
+stack; no writes outside the allowed areas.
 Usage: test_save.py [--p build/test.p] [--sym build/test.sym] [-n 6]"""
 import argparse, random, sys, os
 import _vendorpath  # noqa: F401
@@ -40,7 +40,7 @@ rnd = random.Random(13)
 S = z81.symbols(a.sym)
 NL, BG = S['NLINES'], S['BG']
 SCR = (S['SCREEN'], S['SCREEN_B'])
-WAIT, STACKTOP = S['DOCKED.wait'], S['STACKTOP']
+WAIT, STACKTOP = S['MKEY'], S['STACKTOP']        # P2e: docked screens wait in MKEY
 BLK, BSZ, CMDR, CMSZ = S['CMBLK'], S['CMBSZ'], S['CMDR'], S['CMSZ']
 CURSYS, CASH, FUEL = S['CURSYS'], S['CASH'], S['FUEL']
 HDR, SLOWF, API = S['ROM_HDR'], S['ROM_SLOWF'], S['API_FILEOP']
@@ -161,12 +161,13 @@ def run(pc, stops, tape='ok', limit=400_000_000):
         m.clear_breakpoint(bp)
     assert m.pc in stops and m.ix == 0x1234 and m.iy == 0x4000, (hex(pc), hex(m.pc))
     return t
-def key(n, **kw):
-    r, b = ROWS[n]
-    once[r] = b
-    t = run(WAIT, (WAIT,), **kw)
-    once.clear()
-    return t
+IX = {'0': 0, 'S': 11}                  # CKEY's indices (P2e)
+def key(k, stops=None, **kw):
+    """At a docked screen's wait (MKEY): command key k, as MKEY returning the
+    command bit to the screen's loop, which goes to SDISP."""
+    m.memory[S['SDISP'] + 1] = IX[k]
+    m.sp += 2
+    return run(S['SDISP'], stops or (WAIT,), **kw)
 def power_on():
     return run(S['START'], (WAIT,))
 
@@ -188,7 +189,7 @@ def galaxy():
         out.append(d)
     return out
 G = galaxy()
-TXMX, TXMY, DROW, DCASH = S['TXMX'], S['TXMY'], S['DROW'], S['DCASH']
+TXMX, TXMY, DCASH = S['TXMX'], S['TXMY'], S['DCASH']
 GL = mktext.glyphs()
 SGLY = {tuple(g): c for c, g in fontdata.SMALL.items() if c in GL}
 def ocr(buf, row):
@@ -208,18 +209,19 @@ def ocr(buf, row):
 def tenths(v): return f"{v // 10}.{v % 10}"
 def shown():
     b = m.memory[S['SHOWBUF'] + 1] << 8
-    return [ocr(b, 0)] + [ocr(b, r) for r in range(DROW, DROW + 4)]
-HELP = '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH  6:SAVE  7:LOAD'
-def screen_model(sysn, fuel, cr):
+    return [ocr(b, r) for r in (0, 2, 3, 4, 22)]
+HELP = '0:LAUNCH  3:FUEL  4:CHART  6:DATA  7:MARKET  8:STATUS  S:SAVE'
+def screen_model(sysn, fuel, cr):       # the docked status screen (P2e), its rows 0, 2, 3, 4, 22
     c = tenths(cr)
-    return ['DATA ON ' + G[sysn]['name'], f'FUEL: {tenths(fuel)} LIGHT YEARS',
-            'CASH:' + ' ' * (DCASH - 5 - len(c)) + c + ' CR', '', HELP]
+    return ['STATUS', 'SYSTEM: ' + G[sysn]['name'], f'FUEL: {tenths(fuel)} LIGHT YEARS',
+            'CASH:' + ' ' * (DCASH - 5 - len(c)) + c + ' CR', HELP]
 def cmdr():
     return mem(BLK, BLK + BSZ), m.memory[CURSYS], rd16(S['CURX'])
 def random_cmdr():
     blk = bytearray(rnd.randrange(256) for _ in range(BSZ))
     blk[FUEL - BLK:FUEL - BLK + 2] = bytes([rnd.randrange(71), 0])
     blk[CASH - BLK + 3] &= 0x3F         # (cash printed to 9 digits)
+    blk[S['RATING'] - BLK] %= 9         # (P2e's status screen prints the rating: 0..8)
     m.set_memory_block(BLK, bytes(blk))
     n = rnd.randrange(256)
     m.a = n
@@ -267,17 +269,12 @@ check('.P sysvars: E_LINE, NXTLIN line 2, CDFLAG $40',
       (img0[E_LINE - 0x4009] | img0[E_LINE - 0x4008] << 8, img0[NXTLIN - 0x4009] | img0[NXTLIN - 0x4008] << 8,
        img0[CDFLAG - 0x4009]) == (S['ELINE'], S['LINE2'], 0x40))
 
-# ---- 1. nothing saved: 7 changes nothing --------------------------------------------------
+# ---- 1. nothing saved: power on --------------------------------------------------------
 m = machine()
 power_on()
 check('power on: docked at Lave, new commander', (m.memory[CURSYS], int.from_bytes(mem(CASH, CASH + 4), 'little'),
       rd16(FUEL)) == (7, 1000, 70))
-check('power on: menu shows 6 SAVE 7 LOAD', shown() == screen_model(7, 70, 1000), shown())
-def nostack(): return mem(0x4000, STACKTOP - 96) + mem(STACKTOP, 0xC000)
-sn = nostack()
-sp0 = m.sp
-_, bad = guarded(lambda: key(7))
-check('7, nothing saved: nothing changes (but the stack)', nostack() == sn and m.sp == sp0 and not bad)
+check('power on: the status, key help with S:SAVE', shown() == screen_model(7, 70, 1000), shown())
 
 # ---- 2. save (tape and ZXpand), load in a fresh machine, 7 ----------------------------------
 tsave, tload = [], []
@@ -290,7 +287,7 @@ for dev in ('tape', 'api'):
         want = cmdr()
         events.clear()
         saved.clear()
-        t, bad = guarded(lambda: key(6), SAVEW)
+        t, bad = guarded(lambda: key('S'), SAVEW)
         tsave.append(t)
         tag = f'{dev} {i} ({G[n]["name"]})'
         kinds = [e[0] for e in events]
@@ -321,24 +318,17 @@ for dev in ('tape', 'api'):
         check(f'{tag}: loaded: CURX/Y = its coordinates', want[2] == G[n]['x'] | G[n]['y'] << 8)
         check(f'{tag}: loaded: docked screen of it', shown() == scr, shown())
         sp1 = m.sp
-        m.set_memory_block(BLK, bytes(BSZ))     # 7 restores it again
-        t, bad = guarded(lambda: key(7))
-        tload.append(t)
-        check(f'{tag}: 7 restores it exactly', cmdr() == want and shown() == scr, (cmdr()[1:], want[1:]))
-        check(f'{tag}: 7: writes, stack', not bad and m.sp == sp1, ([hex(x) for x in bad[:6]], hex(m.sp), hex(sp1)))
         sn = mem(0x4000, 0xC000)        # launch: P2d's bodies from the loaded system
-        r, b = ROWS[5]
-        once[r] = b
-        run(WAIT, (S['STEPF'],))
-        once.clear()
+        key('0', (S['STEPF'],))
         check(f'{tag}: launch: bodies placed for its system (PLINIT after the load)',
               rd16(S['SYSX']) == want[2] and m.memory[CURSYS] == n and cmdr()[0][:22] == want[0][:22])
         m.set_memory_block(0x4000, sn)
         m.sp, m.pc = sp1, WAIT
-        for k in range(10):             # 7 and 6 again: the stack doesn't grow
-            key(7 if k & 1 else 6)
-        check(f'{tag}: repeated 6/7: stack steady, commander kept', m.sp == sp1 and cmdr() == want)
-        # GAME OVER: FLY restarts with a new commander; 7 brings the saved one back
+        for k in range(4):              # saved again: the stack doesn't grow
+            t, _ = guarded(lambda: key('S'))
+            tload.append(t)
+        check(f'{tag}: repeated saves: stack steady, commander kept', m.sp == sp1 and cmdr() == want)
+        # GAME OVER: FLY restarts with a new commander, then the saved one (auto-load)
         m.set_memory_block(BLK, bytes(BSZ))
         run(S['FLY'], (WAIT,))
         check(f'{tag}: restart (GAME OVER): the saved commander again', cmdr() == want and m.sp == sp1)
@@ -351,13 +341,13 @@ n = random_cmdr()
 want = cmdr()
 events.clear()
 saved.clear()
-key(6, tape='break')
+key('S', tape='break')
 check('break: back at the docked menu, commander kept, stack steady', cmdr() == want and m.sp == sp0
       and shown()[1:] == screen_model(n, want[0][FUEL - BLK],
                                       int.from_bytes(want[0][CASH - BLK:CASH - BLK + 4], 'little'))[1:], shown())
 check('break: ERR_SP pointed at CMBRK', rd16(rd16(ERRSP)) == S['CMBRK'])
 
-print(f"save/load: {a.n} commanders each on tape and ZXpand.  T: key 6 to the menu (stubbed device) "
-      f"{sum(tsave) // len(tsave):,}; key 7 to the menu {sum(tload) // len(tload):,}")
+print(f"save/load: {a.n} commanders each on tape and ZXpand.  T: S to the status (stubbed device) "
+      f"{sum(tsave) // len(tsave):,}; again {sum(tload) // len(tload):,}")
 print("all F13 tests passed" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)

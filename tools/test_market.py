@@ -171,7 +171,7 @@ SMALL, RH = 1, S['MRH']             # the 4x5 font, the only one since F9c
 NCOL, NROW = (64 if SMALL else 42), NL // RH
 R0 = S['MR0']                            # first item row (4x5: row 1 blank)
 AREA = NL * 32                           # the market owns the whole screen
-HELP = mktext.TOKENS[mktext.NAMES['MKEYS']][1]
+HELP = mktext.TOKENS[mktext.NAMES['MKEYS']][1].replace('{NL}', '')
 def flat(t): return re.sub(r'\[(\w+)\]', lambda q: flat(mktext.TOKENS[mktext.NAMES[q.group(1)]][1]), t)
 DHELP = flat(mktext.TOKENS[mktext.NAMES['DHLP']][1])     # P2e: row 22, the digits (docked)
 def text(px, col, row, s):          # 4x5, 64 columns (SCHR)

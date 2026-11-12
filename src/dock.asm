@@ -11,36 +11,27 @@
 ;   we are on the slot's axis: |P.side| < DKSIDE, |P.roof| < DKROOF units
 ;   (P = the station's position; in the station's frame, so where we are
 ;   relative to the slot, not where it is on screen)
-; All pass: dock (DOCK: tunnel, then the docked menu).  Else, as Elite: at
+; All pass: dock (DOCK: tunnel, then DOCKED).  Else, as Elite: at
 ; speed >= DKSLOW we crash (energy 0: CBUPD shows GAME OVER); slower, we
 ; take DKDMG and bounce (speed 0, station 256 further ahead).
 ;
-; Docked (DOCKED): one buffer, drawn while shown; all text 4x5 (F9c) through
-; TXAT/TPRINT/TNL.  View: data on the target system (F11's HTX; set to the
-; current system on docking).  Text rows 19..22 (the dashboard's lines):
-; fuel, cash, a blank row, the key help of the screen on show (the chart's
-; while it is up; the market draws its own).  Keys 1..5 (one port row, like
-; Elite's function keys):
-;   1 MARKET  F10's screen (SETCUR first; it covers all lines: redrawn after)
-;   2 CHART   F11's chart session (HUPD.chart): O / P choose a target, which
-;             then gets the data screen; SPACE, Q, A leave (no jump docked:
-;             HUPD.q's limit is patched to 8, HUPD.rep to RET while docked)
-;   3 DATA    data on the target again
-;   4 FUEL    refuel 0.1 LY at a time, DKFP (0.2 Cr, as Elite) each, up to
-;             FUELMX or the cash
-;   5 LAUNCH  tunnel, then FLY with DKLAU set
-;   6 SAVE, 7 LOAD the commander: F13 (save.asm: CMKEY in the key wait)
-; FLY's start (DKINIT, in place of HINIT): a launch keeps the commander
-; (CBINIT: bodies as at the start, then the station DKBEH behind us and the
-; planet as far ahead of it as at the start; KEYFR's turns summed while
-; docked dropped, the fire latch cleared); an arrival is F11's; a new game
-; (power on, or after GAME OVER) is F11's new commander, then docked at Lave.
+; Docked (DOCKED): the docked keys set (CKTAB: S; 1..3 on), one buffer,
+; drawn while shown, the status screen first; then hyper.asm's screens and
+; keys (P2e: 0 launch: tunnel, FLY with DKLAU set; 3 refuel 0.1 LY at a
+; time, DKFP (0.2 Cr, as Elite) each, up to FUELMX or the cash; S save).
+; FLY's start (DKINIT, in place of HINIT): the turns summed while docked or
+; paused dropped and the flight keys set (H; 1..3 off), then: a launch keeps
+; the commander (CBINIT: bodies as at the start, then the station DKBEH
+; behind us and the planet as far ahead of it as at the start; the fire latch
+; cleared); an arrival is F11's; a new game (power on, or after GAME OVER) is
+; F11's new commander, the saved one if any (F13), then docked at Lave.
 ;
 ; Entry points (none touch IX, IY or AF'; all clobber everything)
 ;   DKINIT   FLY's start: launch, arrival or new game (-> DOCKED)
 ;   DKUPD    FLY's loop after STEPF: docking checks, then CBUPD (or DOCK)
 ;   DOCK     docking sequence (tunnel over the shown picture), then DOCKED
-;   DOCKED   the docked menu; leaves only by launching (jp FLY)
+;   DOCKED   docked: the status screen and keys; leaves only by
+;            launching (jp FLY) or saving (back to DOCKED)
 ;=============================================================================
 
 DKR     equ 176                 ; 2r of the Coriolis (88): not drawn nearer

@@ -17,7 +17,8 @@
 ;   GDIST    HL = distance current -> SYS in 0.1 LY (Elite)  all but IX,IY
 ;   CHART    short-range chart round the current system     all but IX,IY
 ;   DATA     A = system: its data screen (distance from current)  all
-;   SCRN     A = token: clear the view, rule, print the token from row 0
+;   SCRN     A = token: clear the screen (P2e: all lines), rule, print the
+;            token from row 0
 ;   TXAT     B = column (0..63), C = text row (6 lines): SCL, SCPX,
 ;            x = TXMX + 4 B, line = TXMY + 6 C               A,HL
 ;   TPRINT   A = token byte (char, pair, control, token) at SCL/SCPX,

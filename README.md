@@ -20,34 +20,39 @@ Reference prototype (do not edit): `Resources/TestRenderer`.
 Load `build/elite81.p` in an emulator set to **32K RAM with WRX hi-res enabled**
 (real hardware: WRX-capable 32K RAM such as ZXpand+). It autoruns.
 
-`build/elite81.p` starts docked at Lave (F12): the view shows data on the
-target system, the bottom rows fuel, cash and the keys: 1 market, 2 chart
-(O / P choose a target, Q / A / SPACE back: its data follows; no jump while
-docked), 3 data, 4 refuel (0.2 Cr per 0.1 LY), 5 launch (tunnel, then flight
-with the station behind and the planet ahead).  To dock, fly round to the
-planet side of the station, roll with its spin until the slot is level
-(within ~20 degrees), line up on the slot itself and come in below 40% speed
-(SP bar).  Anything else is a bump (damage, pushed back) below speed 5 and a
-crash above it.  The tolerances are the DOCKING constants in src/dock.asm.
-GAME OVER restarts docked at Lave with a new commander.  In flight: O/P roll, Q/A dive/climb, SPACE/Z faster/
-slower, M fire (keys read every frame; ZXpand+ joystick too; roll/pitch
-rates and ramps: the HANDLING constants in `src/flight.asm`); up to three
-ships (Cobra traders and pirates, Sidewinders, Vipers) attack or trade,
-stardust streams past.  P2a: an enemy that fires at you shows its beam for one
-update; a kill pays its bounty (pirates; traders nothing) and counts towards
-the rating (Harmless .. Elite); a jump keeps your energy and shields.  F11: C opens the short-range
-chart (flight pauses): O / P pick a star, row 0 shows "NAME d.d/f.f"
-(distance / fuel in light years), SPACE jumps there if it is in range (fuel
-falls by the distance; 7.0 LY at the start, refuel when docked), Q or
-A goes back to flight.  P2c: 1 status (system, fuel, cash, legal status, rating,
-kills, tonnes of cargo), 2 data on the chart's target, 3 prices here (the
-market's list, view only); flight pauses, the dashboard stays; inside, 1 / 2 /
-3 change screen and 4 (any other digit) goes back to flight.  After a jump the new system starts with its planet
-ahead and the station 34,768 units out (outside the safe zone).  The bottom 32 lines are the F6
-dashboard, laid out as Elite (P2b): left FS/AS (shield) and FU (fuel) bars,
-CT/LT labels for later; centre the scanner with a blip per ship and the
-compass (pointing at the planet); right SP bar, RL/DC markers and the four
-energy banks (EN).
+`build/elite81.p` starts docked at Lave (F12), on the status screen.
+**Keys (P2e): the digits are Elite's red function keys**, docked and in
+flight; any digit leaves any screen for its own, letters act only inside a
+screen; every screen is full-screen, its key help on the bottom two rows.
+Docked: 0 launch (tunnel, then flight with the station behind and the planet
+ahead), 1 / 2 / 7 / 9 market (Q / A select, P buy, O sell), 3 refuel (0.2 Cr
+per 0.1 LY) then status, 4 / 5 short-range chart (O / P choose the target),
+6 data on the target, 8 status (system, fuel, cash, legal status, rating,
+kills, cargo), S save (F13: ZXpand or tape; a loaded save, and GAME OVER,
+start with the saved commander).  In flight: 0 back to the front view, 4 / 5
+chart, 6 data, 7 / 9 market (prices only: no trading), 8 status (flight
+pauses on a screen; 1-3 do nothing); H hyperspace to the chart's target
+if it is in range, from flight or from any screen (fuel falls by the
+distance; 7.0 LY at the start).  The chart keeps its cursor (and so the
+target) between visits until you jump.
+To dock, fly round to the planet side of the station, roll with its spin
+until the slot is level (within ~20 degrees), line up on the slot itself and
+come in below 40% speed (SP bar).  Anything else is a bump (damage, pushed
+back) below speed 5 and a crash above it.  The tolerances are the DOCKING
+constants in src/dock.asm.  GAME OVER restarts docked at Lave with a new
+commander (or the saved one).  In flight: O/P roll, Q/A dive/climb, SPACE/Z
+faster/slower, M fire (keys read every frame; ZXpand+ joystick too;
+roll/pitch rates and ramps: the HANDLING constants in `src/flight.asm`); up
+to three ships (Cobra traders and pirates, Sidewinders, Vipers) attack or
+trade, stardust streams past.  P2a: an enemy that fires at you shows its
+beam for one update; a kill pays its bounty (pirates; traders nothing) and
+counts towards the rating (Harmless .. Elite); a jump keeps your energy and
+shields.  After a jump the new system starts with its planet ahead and the
+station 34,768 units out (outside the safe zone).  The bottom 32 lines are
+the F6 dashboard, laid out as Elite (P2b): left FS (shield) and FU (fuel)
+bars (P2e: one shield, AS gone), CT/LT labels for later; centre the scanner
+with a blip per ship and the compass (pointing at the planet); right SP bar,
+RL/DC markers and the four energy banks (EN).
 `build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between
 z = 146 and 654, double buffered (screens at $8000/$9200).
 `build/galaxy.p` is the F9 viewer: short-range chart or data screen of the
@@ -74,7 +79,7 @@ there, so it takes no room from the game (harness only; T1).
     python3 tools/test_market.py --png build/market.png  # F10 market vs Elite's formula, trading rules, screen
     python3 tools/test_hyper.py --png build/hyper.png    # F11 chart target, range, fuel, jump, arrival, flight picture after the chart
     python3 tools/test_dock.py --png build/dock.png      # F12 docking checks, docked menu (market, chart, data, fuel), launch
-    python3 tools/test_screens.py --png build/screens.png  # P2c screens in flight (status, data, prices), flight picture after them
+    python3 tools/test_screens.py --png build/screens.png  # P2c/P2e: the key map and every screen, docked and in flight; flight picture after them
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
     python3 tools/f4e_compare.py --png build/f4e_tiers.png  # F4e: tiers vs full pipeline (pixels, crops)
