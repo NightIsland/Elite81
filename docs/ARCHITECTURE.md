@@ -109,7 +109,7 @@ $0000-$1FFF  ROM: font at $1E00; display chain $0220/$029B/$02A4
 $4009-$407C  system variables (in the .P)
 $407D-$4081  "1 REM" header
 $4082-....   code + static data (the REM line), then line 2, D_FILE (25 x $76), VARS
-....         CMDR: 98-byte commander slot after VARS' end marker, before E_LINE (F13: the save is the whole .P)
+....         CMDR: 50-byte commander slot after VARS' end marker, before E_LINE (F13: the save is the whole .P; S1: MFLUCT/CASH/CARGO 22, FUEL+CMDRX 26, system, mark)
 ....         free (FREE_LO..FREE_HI)
 (free up to $7FFF: the stack moved to upper RAM, 12 Nov)
 $8000-$91FF  screen A        } WRX buffers, 144 x 32 each
@@ -130,15 +130,17 @@ $B500-$B6FF  F7b: sun span heap (2 buffers x 112 rows x 2 bytes)
 $B700-$B7FF  F8: combat state (explosions, lasers, tactics)
 $B800-$B83F  F9: GALWS (galaxy seeds, system record, current system, text cursor, chart row map)
 $B840-$B87F  F10: MKTWS (MFLUCT, CASH, CARGO contiguous for F13; market, cursor, key state)
-$B880-$B887  F11: HYPWS (FUEL word, chart cursor, target x/y, distance)
+$B880-$B887  F11: HYPWS (chart cursor HCP +0, target HTX +2, distance HDST +4, FUEL word +6: S1, adjoins CMDRX)
 $B888-$B89F  CMDRX: commander extras (kills, rating, legal, equipment, missiles) — phase 2
 $B8A0-$B8FF  pool (96)
 $B900-$B97F  pool
 $B980-$B9FF  stack (STACKTOP $BA00), moved from $7F80 on 12 Nov
-$BA00-$BDFF  pool
+$BA00-$BAFF  SINTAB (S1: built at start from a quarter wave)
+$BB00-$BBF9  FSML (S1: 4x5 font unpacked at start)
+$BC00-$BDFF  pool
 $BE00-$BEFF  F9b: chart star list (placement of names)
 $BF00-$BFFF  F9b: token address table (built by GINIT)
-(pool: $B8A0-$B8FF, $B900-$B97F, $BA00-$BDFF)
+(pool: $B8A0-$B8FF, $B900-$B97F, $BC00-$BDFF)
 ```
 
 ## 5a. 32K memory rules (6 Nov)
@@ -181,6 +183,7 @@ Measured: one Cobra update (orient + clear + draw) ≈ 165K T = 7.2 frames ≈ 7
 ## 6b. Memory for speed (user principle, 7 Nov)
 
 **Spend memory to save time wherever it pays** (the "Doom" principle). In our map that means:
+- **Gfx's `PIXTAB`/`LMASK` must stay within one page** (ASSERT; at $4604–$4614 after S1): a change in code above it can trip the ASSERT.
 - **Tables go in upper RAM ($8000–$BFFF), built at start**: they cost no `.P` size, no load time and no code space below $8000. Pool (11 Nov): $B880–$B8FF, plus $AA00–$ABFF and $B300–$B4FF once F4f lands, allocated by the architect on request.
 - **Unrolling and specialised copies of hot loops are welcome** but cost code space below $8000, which is the scarce resource (≈ 14K for code + static data together). Budgets in PLAN.md are raised for proven speed gains; report T saved per byte spent.
 - Candidates already known: 9-bit-index quarter squares (1K, removes `MULS`'s overflow correction: every multiply at the fast path), screen row-address table (288 bytes, replaces the y×32 shifts in `ADDR`), log/antilog tables for perspective (512, X2), per-ship product tables (X2), unrolled line and clear loops (X1, F14).
