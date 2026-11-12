@@ -72,7 +72,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | P2e | Elite's function keys on the digits, full-screen screens, one shield bar | P2c, F13 | net ≤ 0 (34 bytes free); modules: +79 F11, +17 F6, +12 F10 (DOCK −181, SAVE −35 unused) | done (12 Nov); **emulator check passed** (user, 12 Nov); follow-up: letter-key help rows removed, in-flight market a plain view | **net −58: game 34 → 92 bytes free**; HYPER 681 (+123), DOCK 319 (−130), SAVE 115 (−23), DASH 1,187 (+25), MARKET 735 (+12), TEXT 881 (−65), GALAXY 953 (0) | all 14 suites pass, both INVERT builds (`test_screens.py` rewritten: the whole key map docked and in flight, every screen full-screen pixel-exact, lockstep incl. the dashboard); one dispatcher, `CKEY` reads the digit rows apart; chart cursor kept between visits (+5); details in Results |
 | X4 | Static data (and a dashboard image) above $8000 in a longer .P | — | frees ≈ 2.6K below $8000 | **shelved** (12 Nov): emulators can't load it reliably | | `bigp_test.p`, `single_preview.p` |
 | S1 | Squeeze pass: code space below $8000 for F15 | P2e | frees ≥ 300 (92 free after P2e) | done (12 Nov) on `main`; all 14 suites pass, both INVERT builds; prof unchanged (start −0.1%); **emulator check passed** (user, 12 Nov) | **−397: game 92 → 489 bytes free** (code/static −349, commander slot −48) | sine from a quarter wave (−165), font packed (−143), number printers folded (−27), commander slot (−25), clears and fills (−29), CT/LT, peepholes; budgets = measured (`sizes.py`); results below |
-| F15 | Equipment shop (cargo bay, energy unit, laser, fuel scoops) | P2c, F13 | +250 code, text from `TEXT` | not started | | phase 2, priority 5; may need S1's savings, the compass reserve (−60) or a smaller shop; species/productivity are a last resort (user, 12 Nov) |
+| F15 | Equipment shop (cargo bay, energy unit, laser, fuel scoops) | S1 | +250 code and text (≤ +300); keep ≥ 150 free | not started, **spec ready** | | phase 2, priority 5; may need S1's savings, the compass reserve (−60) or a smaller shop; species/productivity are a last resort (user, 12 Nov) |
 | F14 | Performance & polish | M4 | headroom | not started | | |
 | | **Total code** | | built 10,315 | | | measured 9 Nov: 3,448 free below $8000 + test card 821, against F8b item 2 (≤ 210) + F9–F13 (1,900) + text (≈ 1,200): ≈ 960 left for phase 2 |
 
@@ -1088,8 +1088,18 @@ Goal: room for F15 (≈ 250) and F14 polish. Each item reported with bytes saved
 ### F13 — Save/load (phase 2, priority 4)
 - Save and load the commander block ($B840–$B89F) and the current system: ZXpand+ file when present, else tape (ROM SAVE/LOAD of a byte block, or a header the ROM accepts); load offered at start, save from the docked menu. Accept: a saved commander restores exactly (harness: write/read the block through a stubbed device); team check on ZXpand+ / tape in the emulator.
 
-### F15 — Equipment shop (phase 2, priority 5)
-- Docked menu entry: buy large cargo bay (35 t), extra energy unit (faster recharge), beam laser (more damage), fuel scoops (fuel from the sun); flags in `CMDRX`; effects in the existing modules. Spec to be sized against the space left after P2a–P2c and F13.
+### F15 — Equipment shop (phase 2, priority 5; spec 12 Nov, after S1)
+- **Space:** 489 bytes free below $8000 after S1. **Budget +250 code and text** (up to +300 if the effects need it); keep **≥ 150 free** afterwards for F14. Report bytes per item, so items can be dropped if over.
+- **Screen:** docked key **3 EQUIP SHIP** (Elite's f3) becomes a list screen in the market's style and with its code where possible (`MKEY`, Q/A select, **P buy**; no selling, as in Elite; digits leave, as P2e): rows **FUEL** (fill up: today's 3 behaviour; price per 0.1 LY as now), **LARGE CARGO BAY** 400 Cr, **BEAM LASER** 1,000 Cr, **FUEL SCOOPS** 525 Cr, **EXTRA ENERGY UNIT** 1,500 Cr (Elite's prices); cash shown; an owned item shows as owned (or is not offered), a refused buy (cash, already owned) does nothing. **Tech level:** offer an item only if the system's tech level reaches Elite's for it (fuel always), if that costs only a few bytes.
+- **Flags** in `CMDRX`'s equipment byte (P2a reserved it; saved by F13's slot, S1's split keeps `CMDRX` in it). New game: none.
+- **Effects, in the existing modules:**
+  - **Large cargo bay:** hold 20 → 35 t (F10's limit and the market's free-hold figure).
+  - **Beam laser:** more damage per hit than the pulse laser (e.g. ×2; F8's laser), the beam drawn the same.
+  - **Fuel scoops:** fuel +0.1 LY at intervals while close to the sun (P2d's sun distance; Elite also needs speed > 0), up to the maximum; the fuel gauge shows it.
+  - **Extra energy unit:** faster energy recharge (F8's recharge, e.g. ×2).
+- **Status screen:** an `EQUIPMENT:` line listing what is owned (a token control, as P2c's values), or nothing when none.
+- **Not in F15:** missiles, ECM, docking computer, escape pod, energy bomb, galactic hyperdrive (F14 candidates if space remains; the hyperdrive is cheap with Elite's seed rotation).
+- **Accept:** shop screen pixel-exact against a model (with and without cash, each tech level boundary if gated, owned items); buying sets the flag and takes the cash exactly; each effect measured in the harness (hold limit 35; damage per hit; recharge per update; fuel scooped near the sun and not far from it); a save/load keeps the equipment; all suites pass, both INVERT builds; prof unchanged (beyond the scoop's distance check); team check: buy each item and see it work.
 
 ### F13 — Save/load (old entry)
 - Commander block via ZXpand+ file save or tape.
