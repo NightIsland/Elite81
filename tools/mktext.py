@@ -72,8 +72,8 @@ TOKENS = [
     # F15 equipment shop (shop.asm): docked key 3; rows TK_EQN + item (Elite's
     # order); the status's EQUIPMENT: line (CEQUIP: TK_EQH, then the names)
     ('EQP', 'EQUIP'),
-    ('EQN', 'FUEL'), ('', '[ADJ1]CARGO BAY'), ('', 'BEAM LASER'), ('', '[EQN] SCOOPS'),
-    ('', 'EXTRA ENERGY UNIT'),
+    ('EQN', 'FUEL'), ('', '[ADJ1]CARGO BAY'), ('', 'BEAM LASER'),
+    ('', 'EXTRA ENERGY UNIT'),            # (fuel scoops deferred, 12 Nov)
     ('OWN', 'OWNED'),
     ('EQH', '{NL}{NL}[EQP]MENT: '),
 ]

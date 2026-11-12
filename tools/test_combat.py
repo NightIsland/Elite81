@@ -523,13 +523,9 @@ for case in ('flee', 'trader', 'safe', 'far'):
     else:
         check('out of range: no shots', shots == 0 and angle_to_us(0) < 11)
 
-def wr24(ad, v):
-    for j in range(3):
-        m.memory[ad + j] = (v >> (8 * j)) & 255
-# ---- F15: equipment: beam laser x2, extra energy unit +2, fuel scoops -------------------------------
+# ---- F15: equipment: beam laser x2, extra energy unit +2 -------------------------------------------
 EQ = S['EQUIP']
-allow(S['FUEL'], S['FUEL'] + 2)                         # (scooped fuel)
-for eq, want in ((0, LD), (S['EQ_BEAM'], 2 * LD), (15, 2 * LD), (15 & ~S['EQ_BEAM'], LD)):
+for eq, want in ((0, LD), (S['EQ_BEAM'], 2 * LD), (7, 2 * LD), (7 & ~S['EQ_BEAM'], LD)):
     reset()
     m.memory[EQ] = eq
     put_ship(0, [0, 0, 700], typ=T_COBRA, role=0)
@@ -542,8 +538,8 @@ for eq, want in ((0, LD), (S['EQ_BEAM'], 2 * LD), (15, 2 * LD), (15 & ~S['EQ_BEA
     call('STEPF')
     cb()
     check(f'F15 laser damage, equipment {eq:04b}', e0 - get(0, 'S_ENRG') == want, (e0, get(0, 'S_ENRG'), want))
-for eq, en0, want in ((0, 100, 103), (S['EQ_EEU'], 100, 106), (15, 100, 106), (S['EQ_EEU'], 254, 255),
-                      (S['EQ_EEU'], 255, 255), (15 & ~S['EQ_EEU'], 254, 255)):
+for eq, en0, want in ((0, 100, 103), (S['EQ_EEU'], 100, 106), (7, 100, 106), (S['EQ_EEU'], 254, 255),
+                      (S['EQ_EEU'], 255, 255), (7 & ~S['EQ_EEU'], 254, 255)):
     reset()
     m.memory[EQ] = eq
     m.memory[S['DSHLD']], m.memory[S['DENRG']] = 100, en0
@@ -552,37 +548,6 @@ for eq, en0, want in ((0, 100, 103), (S['EQ_EEU'], 100, 106), (15, 100, 106), (S
         cb()
     check(f'F15 recharge, equipment {eq:04b}, energy {en0}', (m.memory[S['DSHLD']], m.memory[S['DENRG']]) == (103, want),
           (m.memory[S['DSHLD']], m.memory[S['DENRG']]))
-SCP, R = S['EQ_SCP'], 65536
-def scoop(eq, sun, speed=20, fuel=10, ups=64, fr=4):
-    """ups updates of fr frames (FRAMES counting down as the ROM does) with the
-    sun at sun: fuel scooped"""
-    reset()
-    m.memory[EQ] = eq
-    for k in range(3):
-        wr24(S['SPOS'] + 3 * k, sun[k] & 0xFFFFFF)
-    m.memory[S['USPEED']] = speed
-    wr16(S['FUEL'], fuel)
-    m.memory[S['SV_FRAMES']] = 0x37
-    for _ in range(ups):
-        m.memory[S['SV_FRAMES']] = (m.memory[S['SV_FRAMES']] - fr) & 255
-        m.memory[S['UFR']] = fr
-        cb()
-    return rd16(S['FUEL']) - fuel
-for name, args, want in (('near, 256 frames of 4', (SCP, [0, 0, R]), 8),
-                         ('near, 7-frame updates (35 x 7 = 245 frames; FRAMES reached 0 mod 32 in 8 of them)',
-                          (SCP, [R, -R, 2 * R - 1], 20, 10, 35, 7),
-                          sum(((55 - 7 * k) & 31) < 7 for k in range(1, 36))),
-                         ('edge: -2 x 65,536 in x', (SCP, [-2 * R, 0, R]), 8),
-                         ('edge: 2 x 65,536 - 1 in y', (SCP, [0, 2 * R - 1, -R]), 8),
-                         ('too far: -2 x 65,536 - 1 in x', (SCP, [-2 * R - 1, 0, R]), 0),
-                         ('too far: 2 x 65,536 in z', (SCP, [0, 0, 2 * R]), 0),
-                         ('no scoops', (15 & ~SCP, [0, 0, R]), 0),
-                         ('speed 0', (SCP, [0, 0, R], 0), 0),
-                         ('full at 7.0 LY', (SCP, [0, 0, R], 20, 66), 4),
-                         ('all equipment', (15, [0, 0, R]), 8)):
-    got = scoop(*args)
-    check(f'F15 fuel scoops: {name}', got == want, (got, want))
-wr16(S['FUEL'], 0)
 m.memory[EQ] = 0
 
 # ---- shields recharge 1 per update (user's play test); "S" in the safe zone (permanent) ----------------

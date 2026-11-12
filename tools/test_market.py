@@ -307,7 +307,7 @@ for run, (sysn, f, cash, cargo) in enumerate([
         (rnd.randrange(256), rnd.randrange(256), 123456, [rnd.randrange(3) for _ in range(17)]),
         (7, 0, 50000, [0] * 17),                       # F15: the large cargo bay (35 t)
         (7, 0x2A, 50000, [3] * 6 + [0] * 11)]):
-    m.memory[S['EQUIP']] = 0 if run < 5 else (1 if run == 5 else 15)
+    m.memory[S['EQUIP']] = 0 if run < 5 else (1 if run == 5 else 7)
     call('SETCUR', a=sysn)
     m.memory[MFL] = f
     call('MKMKT')

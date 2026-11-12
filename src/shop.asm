@@ -6,17 +6,18 @@
 ; per item offered: name, price (right-aligned under the market's prices).
 ; Items in Elite's order, offered as Elite's EQSHP does (item n if n <= tech
 ; level + 3, 0-based, n Elite's number): FUEL and LARGE CARGO BAY always,
-; BEAM LASER from tech level 2, FUEL SCOOPS 3, EXTRA ENERGY UNIT 6
-; (shown +1).  Elite's prices.  Q / A select, P buy (no selling, as Elite),
+; BEAM LASER from tech level 2, EXTRA ENERGY UNIT 6 (shown +1).  (Fuel
+; scoops deferred, 12 Nov: the sun can't be reached yet.)  Elite's prices.  Q / A select, P buy (no selling, as Elite),
 ; O nothing; any command key leaves (P2e).  FUEL fills up 0.1 LY at a time at
 ; DKFP each while the cash lasts (F12's key 3, P2e); its price is that of a
 ; full tank.  An owned item shows OWNED; buying it, or without the cash,
-; does nothing (a full tank too).  A buy redraws the screen (as Elite).
+; does nothing (a full tank too).  A buy redraws its row and the header
+; (as F10's trades).
 ;
 ; Equipment: one bit per item in EQUIP (CMDRX+4: saved by F13, cleared by
-; MINIT): item n (1..4) is bit n-1 (EQ_BAY .. EQ_EEU).  Effects (in their
+; MINIT): item n (1..3) is bit n-1 (EQ_BAY .. EQ_EEU).  Effects (in their
 ; modules): F10 hold 20 -> 35 t (MFREE); F8 laser damage x2, energy +2 per
-; update, fuel scoops near the sun (CBUPD).
+; update (CBUPD).
 ;
 ; Entry points (none touch IX, IY or AF'; all clobber everything)
 ;   SHOP     the shop screen and keys (hyper.asm's dispatcher, key 3 docked)
@@ -27,8 +28,7 @@
 EQUIP   equ CMDRX+4             ; equipment bits (F15)
 EQ_BAY  equ 1                   ; large cargo bay: hold 35 t
 EQ_BEAM equ 2                   ; beam laser: damage x2
-EQ_SCP  equ 4                   ; fuel scoops
-EQ_EEU  equ 8                   ; extra energy unit: recharge x2
+EQ_EEU  equ 4                   ; extra energy unit: recharge x2
 HOLDBY  equ 35                  ; the hold with the large cargo bay
 ECOL    equ 11                  ; status: the names from this column
         ASSERT MR0 == 2 && DKFP == 2
@@ -48,7 +48,7 @@ SHOP:   call HCUR               ; SYS = here (tech level, header)
         ld (MLIM),a             ; (LSEL's rows)
         xor a
         ld (MCUR),a             ; (the market's cursor: reset)
-.d:     call CLRALL             ; (after a buy: the whole screen again)
+        call CLRALL
         call SHELP
         ld a,(MLIM)
 .r:     dec a                   ; rows N-1 .. 0
@@ -56,7 +56,7 @@ SHOP:   call HCUR               ; SYS = here (tech level, header)
         call EROW
         pop af
         jr nz,.r
-        call MHEAD              ; F10's header: system, cash, free hold
+.h:     call MHEAD              ; F10's header: system, cash, free hold
 .k:     call LSEL               ; (F10's cursor and keys)
         rra
         jr c,.buy               ; P
@@ -79,7 +79,7 @@ SHOP:   call HCUR               ; SYS = here (tech level, header)
         jr .f
 .fe:    dec d                   ; nothing bought (full, or no cash): as an
         jp m,.k                 ; owned item, no redraw
-        jr .d
+        jr .rw
 .it:    call EITEM
         jr nz,.k                ; owned
         call CRSUB
@@ -87,7 +87,9 @@ SHOP:   call HCUR               ; SYS = here (tech level, header)
         ld a,e
         or (hl)
         ld (hl),a
-        jr .d
+.rw:    ld a,(MCUR)             ; a buy: its row and the header (as F10)
+        call EROW
+        jr .h
 
 ; EROW: item A on row A+MR0: name, price (or OWNED)
 EROW:   ld c,a
@@ -123,7 +125,7 @@ EROW:   ld c,a
         ld a,MCPRI
         jp MNUM
 
-; EITEM: A = item 1..4: BC = its price (0.1 Cr), E = its bit, HL = EQUIP,
+; EITEM: A = item 1..3: BC = its price (0.1 Cr), E = its bit, HL = EQUIP,
 ; Z if not owned.  Clobbers A, D
 EITEM:  ld e,a
         add a,a
@@ -170,8 +172,8 @@ CEQUIP: ld a,(EQUIP)
         jr nz,.l
         ret
 
-EQPRI:  dw 4000,10000,5250,15000 ; bay, beam, scoops, energy unit (0.1 Cr)
-EQTEC:  db 2,3,6,$FF            ; tech level (0-based) for beam, scoops,
-                                ; energy unit; end
+EQPRI:  dw 4000,10000,15000     ; bay, beam, energy unit (0.1 Cr)
+EQTEC:  db 2,6,$FF              ; tech level (0-based) for beam, energy
+                                ; unit; end
 
 SHOP_END:

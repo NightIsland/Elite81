@@ -241,7 +241,7 @@ def random_cmdr():
     blk[FUEL - BLK:FUEL - BLK + 2] = bytes([rnd.randrange(71), 0])
     blk[CASH - BLK + 3] &= 0x3F         # (cash printed to 9 digits)
     blk[S['RATING'] - BLK] %= 9         # (P2e's status screen prints the rating: 0..8)
-    blk[S['EQUIP'] - BLK] &= 15         # (F15: equipment bits 0..3)
+    blk[S['EQUIP'] - BLK] &= 7          # (F15: equipment bits 0..2)
     m.set_memory_block(BLK, bytes(blk))
     n = rnd.randrange(256)
     sub('SETCUR', n)

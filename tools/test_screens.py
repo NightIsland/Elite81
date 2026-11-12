@@ -249,7 +249,7 @@ def status_model():
             4: [(0, 'CASH:'), (S['DCASH'] - len(c), c + ' CR')],
             6: [(0, 'LEGAL STATUS: CLEAN')], 7: [(0, 'RATING: ' + RATINGS[m.memory[RATING]])],
             8: [(0, f'KILLS: {rd16(KILLS)}')], 9: [(0, f'CARGO: {used()} T')]}
-    eq = [EQNAMES[i + 1] for i in range(4) if m.memory[EQUIP] >> i & 1]
+    eq = [EQNAMES[i + 1] for i in range(3) if m.memory[EQUIP] >> i & 1]
     for k, nm in enumerate(eq):         # F15: "EQUIPMENT: " two rows down, one name a row
         rows[11 + k] = [(S['ECOL'], nm)] + ([(0, 'EQUIPMENT:')] if k == 0 else [])
     for row, parts in rows.items():
@@ -283,9 +283,9 @@ def market_model():                     # F10's header, rows MR0.., cursor, key 
     return px
 # F15: the shop.  Elite's items (cassette EQSHP: item n offered if n <= tech
 # level + 3; Elite's numbers fuel 0, bay 2, beam 5, scoops 6, energy unit 9)
-EQNAMES = ['FUEL', 'LARGE CARGO BAY', 'BEAM LASER', 'FUEL SCOOPS', 'EXTRA ENERGY UNIT']
-EQELITE = [0, 2, 5, 6, 9]
-EQPRICE = [None, 4000, 10000, 5250, 15000]              # 0.1 Cr
+EQNAMES = ['FUEL', 'LARGE CARGO BAY', 'BEAM LASER', 'EXTRA ENERGY UNIT']   # (fuel scoops deferred)
+EQELITE = [0, 2, 5, 9]
+EQPRICE = [None, 4000, 10000, 15000]                    # 0.1 Cr
 def tech(n):                            # Elite's TT24, 0-based (shown + 1)
     s = [0x5A4A, 0x0248, 0xB753]
     for _ in range(4 * n):
@@ -297,7 +297,7 @@ def tech(n):                            # Elite's TT24, 0-based (shown + 1)
     return (eco ^ 7) + ((s[1] >> 8) & 3) + ((gov + 1) >> 1)
 def offered():                          # the shop's items here
     t = tech(m.memory[S['CURSYS']])
-    return [i for i in range(5) if EQELITE[i] <= t + 3]
+    return [i for i in range(4) if EQELITE[i] <= t + 3]
 def shop_model():
     px = blank()
     header(px)
@@ -470,7 +470,7 @@ def commander(cur=None, tgt=None, rating=None):
     m.set_memory_block(CARGO, bytes(cg))
     m.set_memory_block(MKT, bytes(v for _ in range(17) for v in (rnd.randrange(256), rnd.randrange(64))))
     m.memory[S['MCUR']] = rnd.randrange(17)
-    m.memory[EQUIP] = rnd.randrange(16)             # F15
+    m.memory[EQUIP] = rnd.randrange(8)              # F15
     return cur, tgt
 
 def back_ok(name, shown, back, before_back, spd):
@@ -639,7 +639,7 @@ for t_, n in sorted(bytech.items()):
     check(f'F15: tech {t_}: rows', off == [i for i, e in enumerate(EQELITE) if e <= t_ + 3], off)
     for i in off[1:]:
         for cash0, owned in ((EQPRICE[i] + 7, 0), (EQPRICE[i] - 1, 0), (10 ** 6, 1 << (i - 1)), (EQPRICE[i], 0)):
-            eq0 = owned | (0b1010 & ~(1 << (i - 1)))      # other items as they may be
+            eq0 = owned | (0b101 & ~(1 << (i - 1)))       # other items as they may be
             m.memory[EQUIP] = eq0
             m.set_memory_block(CASH, cash0.to_bytes(4, 'little'))
             wr16(FUEL, 35)

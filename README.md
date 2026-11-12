@@ -28,7 +28,7 @@ full-screen.
 Docked: 0 launch (tunnel, then flight with the station behind and the planet
 ahead), 1 / 2 / 7 / 9 market (Q / A select, P buy, O sell), 3 equip ship (F15:
 Q / A select, P buy: fuel fills up at 0.2 Cr per 0.1 LY, large cargo bay 35 t,
-beam laser x2 damage, fuel scoops near the sun, extra energy unit; Elite's
+beam laser x2 damage, extra energy unit; Elite's
 prices and tech levels), 4 / 5 short-range chart (O / P choose the target),
 6 data on the target, 8 status (system, fuel, cash, legal status, rating,
 kills, cargo, equipment), S save (F13: ZXpand or tape; a loaded save, and GAME OVER,
