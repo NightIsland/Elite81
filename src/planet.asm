@@ -1,9 +1,10 @@
 ;=============================================================================
 ; planet.asm - F7: planet, sun, Coriolis station, safe zone
 ;
-; Scale: 1 unit = 3 Elite units for the system: planet radius 8,192 (Elite
-; 24,576), station 21,845 from the planet's centre (Elite 65,536), sun
-; radius 65,536.  Ships keep their blueprint scale (Cobra 1/2.36 of Elite,
+; Scale: 1 unit = 3 Elite units for the system: station 21,845 from the
+; planet's centre (Elite 65,536).  P2d: each system looks different, from
+; its seeds (PLINIT): planet radius 2 x Elite's km (5,632..13,696), a small
+; x offset; sun direction, distance and radius (32,768..65,024).  Ships keep their blueprint scale (Cobra 1/2.36 of Elite,
 ; Coriolis 1/2.58, the largest that fits |c| <= 62).
 ;
 ; Bodies (PLWS): planet and sun are 24-bit positions (camera space, like
@@ -20,7 +21,8 @@
 ; Drawing (PLDRAW, per buffer after F5's box clears, before the ships): each
 ; body is projected: shift x,y,z right by j until z < 8192 (z >= 4096
 ; required), M = z >> 5, 1/z from F4's RECIP[M] ~ 2^27/z: sx = 128 +
-; x*RECIP >> 19, sy likewise, r = RECIP >> (19 - log2 R + j), rounded.
+; x*RECIP >> 19, sy likewise, r = (RECIP k / 256) >> (PLRS or SURS + j),
+; rounded (R = 2^(19 - shift) k / 256).
 ; Drawn if 0 < r < 255 and the circle touches the view.  F7b: what each
 ; buffer holds (sx, sy, r, box) is kept per body; a body is redrawn only if
 ; that changed or its drawing there was damaged (see PLDRAW, PLDMG): its old
@@ -45,11 +47,12 @@
 ;=============================================================================
 
 PPOS    equ PLWS                ; planet x, y, z (24-bit), and a "block" for
-SPOS    equ PLWS+$09            ; F6's compass: PPOS+S_TYPE = PLTYP; sun
-PLON    equ PLWS+$12            ; 0 = F7 idle
-STPTR   equ PLWS+$13            ; station: STBLK or its slot
-PLSAFE  equ PLWS+$15            ; 1 = in the station's safe zone
-PBP     equ PLWS+$16            ; box being written
+PK      equ PLWS+$09            ; F6's compass: PPOS+S_TYPE = PLTYP; its
+SPOS    equ PLWS+$0A            ; radius factor (P2d: R = 2^(19-PLRS) k/256);
+SK      equ PLWS+$13            ; sun, its radius factor
+PLON    equ PLWS+$14            ; 0 = F7 idle
+STPTR   equ PLWS+$15            ; station: STBLK or its slot
+PLSAFE  equ PLWS+$17            ; 1 = in the station's safe zone
 PSX     equ PLWS+$18            ; centre, radius
 PSY     equ PLWS+$1A
 PR      equ PLWS+$1C
@@ -57,6 +60,7 @@ PLTYP   equ PLWS+$1D            ; 0: the planet's S_TYPE for DCPTR (not $FF)
 STBLK   equ PLWS+$1E            ; station block while not in a slot
 HROW    equ PLWS+$42            ; sun: row, last row
 HROW1   equ PLWS+$43
+PBP     equ PLWS+$44            ; box being written
 PT      equ PLWS+$52            ; projection: shifted x, y, z (9)
 PSTEP   equ PLWS+$5B            ; polygon angle step, angle
 PTH     equ PLWS+$5C
@@ -71,9 +75,12 @@ RS_DMG  equ 9                   ;   (planet: no outline pixel inside it;
 RS_IN   equ 10                  ;   sun: none)
 RSZ     equ 14
 HWN     equ $B500               ; sun: half-width by |dy| (256 of $B500-$B6FF)
-PLRS    equ 6                   ; 19 - log2 radius: planet 8,192
-SURS    equ 3                   ;                   sun 65,536
-        ASSERT (PLWS & $FF) == 0 && HROW1 < PT && PLTYP == PPOS+S_TYPE && STBLK+SHIPSZ <= HROW
+PLZ     equ 23845               ; start: planet and station z (x, y 0)
+STZ     equ 2000
+PLRS    equ 4                   ; 19 - log2 radius at k = 256: planet 32,768
+SURS    equ 2                   ;      (k <= 127)              sun 131,072
+        ASSERT (PLWS & $FF) == 0 && PBP+2 <= PT && PLTYP == PPOS+S_TYPE && STBLK+SHIPSZ <= HROW
+        ASSERT PK == PPOS+9 && SK == SPOS+9 && PSX+5 == PLTYP
         ASSERT (BST & $FF) == 0 && NEWS+2*RSZ <= BST+$100 && (HWN & $FF) == 0
 
 PLANET_START:
@@ -84,13 +91,45 @@ PLINIT: ld hl,PLWS              ; all 0, boxes empty
         ld bc,$7F
         ld (hl),b
         ldir
-        ld hl,PLPOS             ; planet, sun, station positions
-        ld de,PLWS
-        ld c,18
-        ldir
-        ld de,STBLK
-        ld c,9
-        ldir
+        ld hl,PLZ               ; planet 21,845 beyond the station (z 2,000)
+        ld (PPOS+S_Z),hl
+        ld hl,STZ
+        ld (STBLK+S_Z),hl
+        ld a,(CURSYS)           ; P2d: the current system's look, from its
+        call GSYS               ; seeds (SYS may be another star after the
+        ld a,(SSEED+5)          ; docked screens).  Planet: radius (km) =
+        and 15                  ; 256 ((s2 hi & 15) + 11) + x (Elite),
+        add a,11                ; k = radius / 64: R = 128 k = 5,632..13,696
+        ld h,a                  ; (k < 128: MUL168 is signed)
+        ld a,(SYSX)
+        ld l,a
+        add hl,hl
+        add hl,hl
+        ld a,h
+        ld (PK),a
+        ld a,(SSEED)            ; x 256 ((s0 lo & 31) - 16): +-4,096
+        and 31
+        sub 16
+        ld (PPOS+1),a
+        rla
+        sbc a,a
+        ld (PPOS+2),a
+        ld a,(SSEED+4)          ; sun, x 65,536: x (s2 lo & 7) - 4,
+        and 7                   ; y (s1 hi & 3) - 2, z (s0 hi & 15) + 4;
+        sub 4                   ; k = (s1 lo & 63) | 64: R = 32,768..65,024
+        ld (SPOS+2),a
+        ld a,(SSEED+3)
+        and 3
+        sub 2
+        ld (SPOS+5),a
+        ld a,(SSEED+1)
+        and 15
+        add a,4
+        ld (SPOS+8),a
+        ld a,(SSEED+2)
+        and $3F
+        or $40
+        ld (SK),a
         ld hl,BST               ; nothing drawn in either buffer
         call INV2
         call INV2
@@ -107,9 +146,6 @@ PLINIT: ld hl,PLWS              ; all 0, boxes empty
         ld hl,PPOS              ; F6's compass points at the planet
         ld (DCPTR),hl
         ret
-PLPOS   d24 0,0,23845                   ; planet: 21,845 beyond the station
-        d24 -400000,150000,1000000      ; sun: ahead, up and left
-        d24 0,0,2000                    ; station
 
 ;---- PLMOVE -----------------------------------------------------------------
 PLMOVE: ld a,(PLON)
@@ -280,7 +316,7 @@ PLR:    ld a,(de)
         inc de
         call ROT2
         ld a,l
-        add a,9
+        add a,SPOS-PPOS
         ld l,a
         pop bc
         djnz .b
@@ -689,8 +725,8 @@ RANGE:  ld d,0
 ;---- PPROJ: project the body at HL (24-bit x,y,z), A = radius shift into
 ; the record whose box is at PBP (an invisible record: INV1).  Also PSX..PR
 PPROJ:  ld (.rs+1),a
-        ld de,PT
-        ld bc,9
+        ld de,PT                ; x, y, z and the radius factor k (PT+9)
+        ld bc,10
         ldir
         ld a,(PT+8)             ; z >= 4096
         or a
@@ -737,7 +773,13 @@ PPROJ:  ld (.rs+1),a
         push de
 .rs:    ld a,0                  ; SMC: radius shift
         add a,b
+        push af
+        ld a,(PT+9)             ; P2d: RECIP k / 256
         ld b,a
+        call MUL168
+        ld e,h
+        ld d,a
+        pop bc
 .r:     srl d
         rr e
         djnz .r
