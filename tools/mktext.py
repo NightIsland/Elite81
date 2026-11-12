@@ -24,7 +24,8 @@ PAIRS = ['AL', 'LE', 'XE', 'GE', 'ZA', 'CE', 'BI', 'SO', 'US', 'ES', 'AR', 'MA',
          'IN', 'DI', 'RE', 'A', 'ER', 'AT', 'EN', 'BE', 'RA', 'LA', 'VE', 'TI',
          'ED', 'OR', 'QU', 'AN', 'TE', 'IS', 'RI', 'ON']      # 'A' = "A?"
 CTRL = ['END', 'NL', 'NAME', 'DIST', 'ECO', 'GOV', 'TECH', 'POP', 'SPEC',
-        'PROD', 'RAD', 'NL2']
+        'PROD', 'RAD', 'NL2',
+        'FUEL', 'CASH', 'RATE', 'KILLS', 'HOLD']    # P2c: commander values (hyper.asm)
 
 TOKENS = [
     ('INDUS', 'INDUSTRIAL'), ('AGRI', 'AGRICULTURAL'),
@@ -37,7 +38,7 @@ TOKENS = [
     ('HUM', 'HUMAN COLONIALS'),
     ('ADJ1', 'LARGE '), ('', 'FIERCE '), ('', 'SMALL '),
     ('ADJ2', 'GREEN '), ('', 'RED '), ('', 'YELLOW '), ('', 'BLUE '), ('', 'BLACK '),
-    ('', 'HARMLESS '),
+    ('HARML', 'HARMLESS '),
     ('ADJ3', 'SLIMY '), ('', 'BUG-EYED '), ('', 'HORNED '), ('', 'BONY '), ('', 'FAT '),
     ('', 'FURRY '),
     ('SPC', 'RODENTS'), ('', 'FROGS'), ('', 'LIZARDS'), ('', 'LOBSTERS'), ('', 'BIRDS'),
@@ -57,12 +58,17 @@ TOKENS = [
     ('', 'MINERALS'), ('', '[T]'), ('', 'GOLD'), ('', '[KG]'), ('', 'PLATINUM'), ('', '[KG]'),
     ('', 'GEM-STONES'), ('', '[G]'), ('', 'ALIEN ITEMS'), ('', '[T]'),
     # F12 docked (rows 19..22, 4x5): "FUEL: " x.x " LIGHT YEARS", "CASH:" n.n
-    # " CR" (numbers printed by dock.asm), a blank row, the key help
-    ('DOCK', 'FUEL: '),
-    ('DOCK2', ' LIGHT YEARS{NL}CASH:'),
-    ('DOCK3', ' CR{NL}{NL}'),
+    # " CR" (P2c: the numbers are controls, so the status screen shares the
+    # token), a blank row, then the key help
+    ('DOCK', 'FUEL: {FUEL} LIGHT YEARS{NL}CASH:{CASH} CR{NL}{NL}'),
     ('DKHLP', '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH  6:SAVE  7:LOAD'),   # key help: menu (F13: 6, 7)
     ('DKCHH', 'O/P:SELECT  Q/A/SPACE:DONE'),                    # chart from the menu
+    # P2c status screen (in flight, key 1); ratings TK_RATE + RATING (P2a: 0..8)
+    ('STS', 'STATUS'),
+    ('STAT', '[STS]{NL}{NL}SYSTEM: {NAME}{NL}[DOCK]LEGAL [STS]: CLEAN{NL}RATING: {RATE}{NL}'
+             'KILLS: {KILLS}{NL}CARGO: {HOLD} T{NL}{NL}1:[STS]  2:DATA  3:PRICES  4:FLIGHT'),
+    ('RATE', '[HARML]'), ('', 'MOSTLY [HARML]'), ('', '[POOR]'), ('', '[AVG]'), ('', 'ABOVE [AVG]'),
+    ('', 'COMPETENT'), ('', 'DANGEROUS'), ('', 'DEADLY'), ('', 'ELITE'),
 ]
 NAMES = {n: i for i, (n, _) in enumerate(TOKENS) if n}
 END = 96

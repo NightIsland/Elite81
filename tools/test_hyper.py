@@ -255,7 +255,10 @@ for _ in range(10):
 sn = snapshot()
 keys.clear()
 t_idle = call(HUPD3)
-check('C up: nothing changes', snapshot() == sn)
+def nostack(sn_):                       # (P2c: HUPD calls CMREL, which leaves a return address in dead stack)
+    lo = S['STACKTOP'] - S['STACKSIZE'] - 0x4000
+    return sn_[:lo] + sn_[lo + S['STACKSIZE']:]
+check('C up: nothing changes', nostack(snapshot()) == nostack(sn))
 
 # ---- 3. chart session, back to flight; lockstep against no chart -------------------
 CROW = (0xFE, 0x08)

@@ -9,7 +9,7 @@ MODULES = {'MAIN': 'F0', 'DISPLAY': 'F1', 'GFX': 'F2', 'MATHS': 'F3',
            'SHIP': 'F4', 'FLIGHT': 'F5', 'DASH': 'F6', 'PLANET': 'F7',
            'COMBAT': 'F8', 'GALAXY': 'F9', 'MARKET': 'F10', 'HYPER': 'F11',
            'DOCK': 'F12', 'SAVE': 'F13'}
-PHASE2 = {'P2b': 'F6'}         # phase-2 rows whose "+N" extends one feature's module
+PHASE2 = {'P2b': 'F6', 'P2c': 'F11'}         # phase-2 rows whose "+N" extends one feature's module
 UNBUDGETED = {'TEST'}           # test cards etc.: reported, never checked
 STATIC = {'MTAB': 512, 'BLUE': 1500, 'TEXT': 1200, 'FONT': 260}  # static data: fixed budgets, not code
 

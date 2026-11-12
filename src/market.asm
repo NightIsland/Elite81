@@ -327,7 +327,7 @@ MROW:   ld c,a                  ; item A on row A+MR0
         DUP MR0
         inc c
         EDUP
-        push af
+.c:     push af                 ; (P2c's price list: item A on row C)
         call MCLR
         ld a,MCNAM*MCX+TXMX
         MCOL

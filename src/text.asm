@@ -5,7 +5,7 @@
 ;=============================================================================
 
 TEND     equ 96
-NTOK     equ 92
+NTOK     equ 101
 CC_END    equ 96
 CC_NL     equ 97
 CC_NAME   equ 98
@@ -18,6 +18,11 @@ CC_SPEC   equ 104
 CC_PROD   equ 105
 CC_RAD    equ 106
 CC_NL2    equ 107
+CC_FUEL   equ 108
+CC_CASH   equ 109
+CC_RATE   equ 110
+CC_KILLS  equ 111
+CC_HOLD   equ 112
 TK_INDUS  equ 128
 TK_AGRI   equ 129
 TK_RICH   equ 130
@@ -29,6 +34,7 @@ TK_GOV    equ 142
 TK_HUM    equ 150
 TK_ADJ1   equ 151
 TK_ADJ2   equ 154
+TK_HARML  equ 159
 TK_ADJ3   equ 160
 TK_SPC    equ 166
 TK_SRC    equ 174
@@ -40,10 +46,11 @@ TK_CR     equ 179
 TK_MKEYS  equ 180
 TK_ITEM   equ 181
 TK_DOCK   equ 215
-TK_DOCK2  equ 216
-TK_DOCK3  equ 217
-TK_DKHLP  equ 218
-TK_DKCHH  equ 219
+TK_DKHLP  equ 216
+TK_DKCHH  equ 217
+TK_STS    equ 218
+TK_STAT   equ 219
+TK_RATE   equ 220
 
 TEXT_START:
 PAIRS:
@@ -235,21 +242,44 @@ TOKTAB:
         db 64,46,82,0,46,92,50,56,96
 ; 182: [T]
         db 176,96
-; 215: FUEL: 
-        db 43,58,42,49,14,0,96
-; 216:  LIGHT YEARS{NL}CASH:
-        db 0,49,46,44,45,57,0,62,42,74,56,97,40,38,56,45
-        db 14,96
-; 217:  CR{NL}{NL}
-        db 0,40,55,97,97,96
-; 218: 1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH  6:SAVE  7:LOAD
+; 215: FUEL: {FUEL} LIGHT YEARS{NL}CASH:{CASH} CR{NL}{NL}
+        db 43,58,42,49,14,0,108,0,49,46,44,45,57,0,62,42
+        db 74,56,97,40,38,56,45,14,109,0,40,55,97,97,96
+; 216: 1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH  6:SAVE  7:LOAD
         db 29,14,75,55,48,42,57,0,0,30,14,40,45,74,57,0
         db 0,31,14,41,81,38,0,0,32,14,43,58,42,49,0,0
         db 33,14,85,58,51,40,45,0,0,34,14,56,38,86,0,0
         db 35,14,49,52,38,41,96
-; 219: O/P:SELECT  Q/A/SPACE:DONE
+; 217: O/P:SELECT  Q/A/SPACE:DONE
         db 52,24,53,14,56,42,65,40,57,0,0,54,24,38,24,56
         db 53,38,69,14,41,95,42,96
+; 218: STATUS
+        db 56,57,81,72,96
+; 219: [STS]{NL}{NL}SYSTEM: {NAME}{NL}[DOCK]LEGAL [STS]: CLEAN{NL}RATING: {RATE}{NL}KILLS: {KILLS}{NL}CARGO: {HOLD} T{NL}{NL}1:[STS]  2:DATA  3:PRICES  4:FLIGHT
+        db 218,97,97,56,62,56,92,50,14,0,98,97,215,65,44,64
+        db 0,218,14,0,40,65,91,97,84,87,51,44,14,0,110,97
+        db 48,46,49,49,56,14,0,111,97,40,74,44,52,14,0,112
+        db 0,57,97,97,29,14,218,0,0,30,14,41,81,38,0,0
+        db 31,14,53,94,69,56,0,0,32,14,43,49,46,44,45,57
+        db 96
+; 220: [HARML]
+        db 159,96
+; 221: MOSTLY [HARML]
+        db 50,52,56,57,49,62,0,159,96
+; 222: [POOR]
+        db 132,96
+; 223: [AVG]
+        db 131,96
+; 224: ABOVE [AVG]
+        db 38,39,52,86,0,131,96
+; 225: COMPETENT
+        db 40,52,50,53,42,92,51,57,96
+; 226: DANGEROUS
+        db 41,91,67,55,52,72,96
+; 227: DEADLY
+        db 41,42,38,41,49,62,96
+; 228: ELITE
+        db 42,49,46,92,96
 TEXT_END:
 
 ; F9c font (4x5 only): 42 glyphs (:()>-/.0123456789ABCDEFGHIKLMNOPQRSTUVWXYZ), space skipped

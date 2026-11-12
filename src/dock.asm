@@ -103,13 +103,7 @@ DOCKED: call DISPON             ; (a new game: the display is not on yet)
         ld (HTX),hl
 .all:   ld a,TK_DKHLP           ; the menu's key help
         call .bot
-.dat:   call GFIRST             ; data on the target: walk the galaxy to it
-.w:     call GNEXT
-        ld hl,(SYSX)
-        ld de,(HTX)
-        or a
-        sbc hl,de
-        jr nz,.w
+.dat:   call HWALK              ; data on the target (SYS = it)
         ld a,TK_DATA
         call SCRN
 .key:   call CMREL              ; keys 1..7: released, then a press (F13:
@@ -156,24 +150,15 @@ DOCKED: call DISPON             ; (a new game: the display is not on yet)
         jp FLY
 
 ; .bot: lines VIEWH.. cleared; fuel, cash, key help token A (rows DROW..)
-.bot:   ld (.hl+1),a            ; SMC
+.bot:   push af
         ld c,VIEWH
         ld a,NLINES-VIEWH
         call CLRLINES
         ld bc,DROW
         call TXAT
-        ld a,TK_DOCK            ; "FUEL: "
-        call TPRINT
-        ld hl,(FUEL)
-        call TNUMD
-        ld a,TK_DOCK2           ; " LIGHT YEARS", then "CASH:" on the next
-        call TPRINT
-        ld e,1
-        ld a,DCASH
-        call MNUMC
-        ld a,TK_DOCK3           ; " CR", a blank row
-        call TPRINT
-.hl:    ld a,0                  ; SMC: the key help
+        ld a,TK_DOCK            ; fuel, cash (the token's controls, P2c:
+        call TPRINT             ; hyper.asm's CFUEL, CCASH), a blank row
+        pop af                  ; the key help
         jp TPRINT
 
 DTUN:   ld a,GM_EOR             ; F11's tunnel in EOR

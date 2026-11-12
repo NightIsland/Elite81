@@ -39,7 +39,10 @@ the rating (Harmless .. Elite); a jump keeps your energy and shields.  F11: C op
 chart (flight pauses): O / P pick a star, row 0 shows "NAME d.d/f.f"
 (distance / fuel in light years), SPACE jumps there if it is in range (fuel
 falls by the distance; 7.0 LY at the start, refuel when docked), Q or
-A goes back to flight.  After a jump the new system starts with its planet
+A goes back to flight.  P2c: 1 status (system, fuel, cash, legal status, rating,
+kills, tonnes of cargo), 2 data on the chart's target, 3 prices here (the
+market's list, view only); flight pauses, the dashboard stays; inside, 1 / 2 /
+3 change screen and 4 (any other digit) goes back to flight.  After a jump the new system starts with its planet
 ahead and the station 34,768 units out (outside the safe zone).  The bottom 32 lines are the F6
 dashboard, laid out as Elite (P2b): left FS/AS (shield) and FU (fuel) bars,
 CT/LT labels for later; centre the scanner with a blip per ship and the
@@ -71,6 +74,7 @@ there, so it takes no room from the game (harness only; T1).
     python3 tools/test_market.py --png build/market.png  # F10 market vs Elite's formula, trading rules, screen
     python3 tools/test_hyper.py --png build/hyper.png    # F11 chart target, range, fuel, jump, arrival, flight picture after the chart
     python3 tools/test_dock.py --png build/dock.png      # F12 docking checks, docked menu (market, chart, data, fuel), launch
+    python3 tools/test_screens.py --png build/screens.png  # P2c screens in flight (status, data, prices), flight picture after them
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
     python3 tools/f4e_compare.py --png build/f4e_tiers.png  # F4e: tiers vs full pipeline (pixels, crops)

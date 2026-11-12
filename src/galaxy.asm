@@ -501,8 +501,7 @@ TCTL:   add a,a                 ; A = byte - 128 (-32..-1): entry 2*(byte-96)
         ld l,a
         jp (hl)
 
-CTAB:   dw TRET,TNL,CNAME,CDIST,CECO,CGOV,CTECH,CPOP,CSPEC,CPROD,CRAD,CNL2
-        ASSERT CC_END == 96 && CC_RAD == 106 && CC_NL2 == 107
+; (CTAB, the control codes' table, is in hyper.asm since P2c added its own)
 
 CNAME:  ld hl,SNAME
         jr TSTR

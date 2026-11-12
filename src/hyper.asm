@@ -27,11 +27,26 @@
 ; is in it, so two in a row are fine).  SYS is left at the target's x, y (F12:
 ; SETCUR before MARKET, as F10 says).
 ;
+; P2c, screens in flight: 1 status (token STAT: system, fuel, cash, legal
+; status, rating, kills, tonnes of cargo), 2 data on the target (F9's
+; screen for HTX), 3 prices (F10's market rows, a row higher so that all 17
+; fit the view; nothing to trade with).  They share the chart's way in and
+; out: drawn in the view of the back buffer, which is shown (the dashboard
+; under it stays), flight paused; inside, 1 / 2 / 3 change screen and any
+; other digit (4) goes back to flight: speed restored, turns dropped, that
+; buffer repaired (.rep).  Keys through F13's CMREL, which reads both digit
+; rows at once, so 0 / 9 / 8 do as 1 / 2 / 3.  The status values are control
+; codes of the token printer (CFUEL.. below; CTAB moved here from
+; galaxy.asm with them); F12's docked rows use the same token for fuel and
+; cash.
+;
 ; Entry points (none touch IX, IY or AF'; all clobber everything)
 ;   HINIT    FLY's start (in place of CBINIT): new game (GINIT, MINIT, full
 ;            fuel) or, after a jump, arrival; then CBINIT
 ;   HUPD     FLY's loop (in place of FLIPW): FLIPW, then the chart if C is
-;            down (returns to the loop, or jumps and restarts FLY)
+;            down (returns to the loop, or jumps and restarts FLY), or a
+;            screen if 1 / 2 / 3 is (P2c)
+;   HWALK    SYS = the target system (HTX), A = its number
 ;=============================================================================
 
 FUEL    equ HYPWS               ; fuel, 0.1 LY (a word: high byte 0)
@@ -73,14 +88,22 @@ HINIT:  ld hl,HJUMP
 
 ;---- HUPD -------------------------------------------------------------------
 HUPD:   call FLIPW
+        call CMREL              ; P2c: 1 / 2 / 3 open a screen
+        and 7
+        jr nz,.go
         ld a,$FE                ; SHIFT Z X C V: C opens the chart
         in a,($FE)
         and 8
         ret nz
-.chart: ld a,(USPEED)           ; F12's docked menu enters here
+.chart: xor a                   ; F12's docked menu enters here
+.go:    ld c,a                  ; C = screen keys, 0 = the chart
+        ld a,(USPEED)
         push af
         ld a,(DRAWBUF)          ; show the back buffer and draw the chart
-        ld (SHOWBUF+1),a        ; in it (the other keeps the flight picture)
+        ld (SHOWBUF+1),a        ; or screen in it (the other keeps the
+        ld a,c                  ; flight picture)
+        or a
+        jp nz,.scr
         call CHART
         ld hl,CLIST
 .cur:   ld (HCP),hl
@@ -122,18 +145,7 @@ HUPD:   call FLIPW
         ld (FUEL),a
         ld hl,(DENRG)           ; P2a: energy and shields kept for arrival
         ld (HKEEP),hl
-        call GFIRST             ; the target's number: walk the galaxy to
-.w:     push bc                 ; its x, y (GFIRST's LDIR leaves B = 0)
-        call GNEXT
-        pop bc
-        ld hl,(SYSX)
-        ld de,(HTX)
-        or a
-        sbc hl,de
-        jr z,.f
-        inc b
-        jr .w
-.f:     ld a,b
+        call HWALK              ; the target's number
         call SETCUR
         call HTUN               ; tunnel over the chart (HMARK left EOR on)
         ld (HJUMP),a            ; (NC here, C from .q: kept to .out's jp)
@@ -147,12 +159,14 @@ HUPD:   call FLIPW
         ld a,h
         ld (USPEED),a
         jp nc,FLY               ; jumped: start the new system
+        ld a,GM_EOR             ; (P2c's screens leave ink on)
+        call GMODE
 .rep:   ld c,0                  ; the chart's buffer back to a flight (SMC:
                                 ; F12 makes it RET while docked)
         ld a,VIEWH              ; picture: view clear, planet and sun not
-        call CLRLINES           ; drawn, dust at its old positions (EOR
-        call BSTB               ; still on from HMARK; this buffer's dust
-        call INV2               ; offset is the other one's, UDOLD, 6 <-> 8)
+        call CLRLINES           ; drawn, dust at its old positions (EOR;
+        call BSTB               ; this buffer's dust offset is the other
+        call INV2               ; one's, UDOLD, 6 <-> 8)
         ld a,(UDOLD)
         xor 6^8
         ld l,a
@@ -174,6 +188,78 @@ HUPD:   call FLIPW
         xor (SCREEN^SCREEN_B)>>8 ; one again, and FLIPW shows it)
         ld (SHOWBUF+1),a
         ret
+
+; P2c: screen for the keys in A (bit 0 status, 1 data, 2 prices; none of
+; them: back to flight), then keys up, a press, and again
+.scr:   push af
+        ld a,(CURSYS)           ; SYS = here (the chart leaves its target
+        call SETCUR             ; there): the status's name, the prices'
+        pop af
+        rra
+        jr c,.st
+        rra
+        jr c,.da
+        rra
+        ccf
+        jr c,.out               ; (C: not a jump)
+        ld c,0                  ; prices: F10's rows 1..17 and header
+        ld a,VIEWH
+        call CLRLINES
+        ld a,NITEM-1
+.pr:    push af
+        ld c,a
+        inc c
+        call MROW.c
+        pop af
+        sub 1
+        jr nc,.pr
+        call MHEAD
+        jr .sk
+.da:    call HWALK
+        ld a,TK_DATA
+        db $01                  ; (LD BC,nn: skips LD A,TK_STAT)
+.st:    ld a,TK_STAT
+        call SCRN
+.sk:    call CMREL
+        jr nz,.sk
+.sw:    call CMREL
+        jr z,.sw
+        jr .scr
+
+;---- HWALK: SYS = the system at HTX (walking the galaxy), A = its number ----
+HWALK:  call GFIRST             ; (its LDIR leaves B = 0)
+.w:     push bc
+        call GNEXT
+        pop bc
+        ld hl,(SYSX)
+        ld de,(HTX)
+        or a
+        sbc hl,de
+        ld a,b
+        ret z
+        inc b
+        jr .w
+
+;---- the token printer's control codes (TCTL, galaxy.asm; mktext.py CTRL) ----
+CTAB:   dw TRET,TNL,CNAME,CDIST,CECO,CGOV,CTECH,CPOP,CSPEC,CPROD,CRAD,CNL2
+        dw CFUEL,CCASH,CRATE,CKILL,CHOLD        ; P2c
+        ASSERT CC_END == 96 && CC_RAD == 106 && CC_NL2 == 107
+        ASSERT CC_FUEL == 108 && CC_HOLD == 112
+
+CFUEL:  ld hl,(FUEL)            ; x.x light years
+        jp TNUMD
+CCASH:  ld e,1                  ; cash, ending before column DCASH
+        ld a,DCASH
+        jp MNUMC
+CRATE:  ld a,(RATING)           ; Harmless .. Elite
+        add a,TK_RATE
+        jp TPRINT
+CHOLD:  call MUSED              ; tonnes in the hold
+        ld l,a
+        ld h,0
+        jr CKILL.n
+CKILL:  ld hl,(KILLS)
+.n:     jp TNUM
 
 ;---- HTUN: the tunnel, in the current GMODE (EOR); A = CENY+, NC on return ---
 HTUN:   ld a,2                  ; EOR-filled 4r x 2r rectangles about the
