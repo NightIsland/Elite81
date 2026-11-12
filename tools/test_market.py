@@ -178,7 +178,7 @@ def text(px, col, row, s):          # 4x5, 64 columns (SCHR)
             for yy, b in enumerate(fontdata.SMALL[ch]):
                 for xx in range(3):
                     if b & (0x80 >> xx):
-                        px[row * RH + yy][4 * col + xx] ^= 1
+                        px[row * RH + S['TXMY'] + yy][4 * col + S['TXMX'] + xx] ^= 1
         col += 1
         assert col <= NCOL, s
 def rtext(px, end, row, s): text(px, end - len(s), row, s)
@@ -198,13 +198,13 @@ def ocr(buf, rows=NROW):            # read the text back from the screen
     for row in range(rows):
         s = ''
         for col in range(NCOL):
-            x0, w, h = 4 * col, 3, 5
+            x0, w, h = 4 * col + S['TXMX'], 3, 5
             g = []
             for y in range(h):
                 v = 0
                 for k in range(w):
                     x = x0 + k
-                    if (m.memory[SCR[buf] + (row * RH + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
+                    if (m.memory[SCR[buf] + (row * RH + S['TXMY'] + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
                         v |= 0x80 >> k
                 g.append(v)
             s += ' ' if not any(g) else SGLY.get(tuple(g), '#')
@@ -251,7 +251,7 @@ def state():
 
 # ---- 4. MNUM / MNUMC ---------------------------------------------------------------
 def mnum_case(v, dec, col, cash=False):
-    m.set_memory_block(SCR[0], bytes([BG]) * 32 * RH)
+    m.set_memory_block(SCR[0], bytes([BG]) * 32 * (RH + S['TXMY']))
     call('MRSET', c=0)
     if cash:
         m.set_memory_block(CASH, v.to_bytes(4, 'little'))

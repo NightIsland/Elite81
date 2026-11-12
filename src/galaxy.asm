@@ -18,7 +18,8 @@
 ;   CHART    short-range chart round the current system     all but IX,IY
 ;   DATA     A = system: its data screen (distance from current)  all
 ;   SCRN     A = token: clear the view, rule, print the token from row 0
-;   TXAT     B = column (0..63), C = text row (6 lines): SCL, SCPX  A,HL
+;   TXAT     B = column (0..63), C = text row (6 lines): SCL, SCPX,
+;            x = TXMX + 4 B, line = TXMY + 6 C               A,HL
 ;   TPRINT   A = token byte (char, pair, control, token) at SCL/SCPX,
 ;            which advance; lines are <= 64 characters (no wrap)  all but IX,IY
 ;   TSTR     print the token bytes at HL up to TEND             all
@@ -52,6 +53,8 @@ GALWSZ  equ 42
         ASSERT (TOKIX & $FF) == 0 && NTOK <= 128
 
 CHCY    equ 64                  ; chart centre line (x: CENX)
+TXMX    equ 2                   ; text margins (pixels, lines): column 0 at
+TXMY    equ 2                   ; x 2, row 0 at line 2 (clear of the border)
 
 GALAXY_START:
 
@@ -254,7 +257,7 @@ CHART:  ld a,TK_SRC
         inc a
         ld b,a
         add a,d
-        cp 65
+        cp 64                   ; (cell 63 kept clear: the right edge)
         jr c,.y
         ld a,e
         sub d
@@ -357,11 +360,13 @@ SCRN:   push af
 TXAT:   ld a,b
         add a,a
         add a,a
+        add a,TXMX
         ld (SCPX),a
-        ld a,c                  ; SCL = DRAWBUF page + 6 C lines
+        ld a,c                  ; SCL = DRAWBUF page + 6 C + TXMY lines
         add a,a
         add a,c
         add a,a
+        add a,TXMY
         ld l,a
         ld h,0
         add hl,hl
@@ -479,7 +484,7 @@ TNL:    ld de,6*32              ; next row: 6 lines down, column 0
 TNLD:   ld hl,(SCL)
         add hl,de
         ld (SCL),hl
-        xor a
+        ld a,TXMX
         ld (SCPX),a
         ret
 CNL2:   ld de,8*32              ; data screen: rows 8 lines apart

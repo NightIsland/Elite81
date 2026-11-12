@@ -197,7 +197,7 @@ def text(px, col, row, s):              # 4x5 (SCHR), 64 columns, 6-line rows, E
             for yy, b in enumerate(fontdata.SMALL[ch]):
                 for xx in range(3):
                     if b & (0x80 >> xx):
-                        px[row * 6 + yy][4 * col + xx] ^= 1
+                        px[row * 6 + S['TXMY'] + yy][4 * col + S['TXMX'] + xx] ^= 1
         col += 1
         assert col <= 64
 def tenths(v): return f"{v // 10}.{v % 10}"

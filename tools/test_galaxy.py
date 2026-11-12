@@ -228,22 +228,23 @@ if a.scom:                          # the glyphs as X3 showed them
 # ---- 5. screens: pixel models --------------------------------------------------
 ZX = mktext.ZX
 def blank(): return [[0] * 256 for _ in range(VH)]
+MX, MY = S['TXMX'], S['TXMY']       # text margins
 def text(px, col, row, s):          # 4x5, 64 columns, 6-line rows; \v = NL2 (8 lines)
-    y = 6 * row
+    y = 6 * row + MY
     for ch in s:
         if ch in '\n\v':
             col, y = 0, y + (8 if ch == '\v' else 6)
             continue
-        small(px, col, y, ch)
+        small(px, col, y, ch, MX)
         col += 1
         assert col <= 64, s
-def small(px, cell, y, s):          # 4x5 in 4-pixel cells (SCHR)
+def small(px, cell, y, s, dx=0):    # 4x5 in 4-pixel cells (SCHR)
     for ch in s:
         if ch != ' ':
             for yy, b in enumerate(fontdata.SMALL[ch]):
                 for xx in range(3):
                     if b & (0x80 >> xx):
-                        px[y + yy][cell * 4 + xx] ^= 1
+                        px[y + yy][cell * 4 + dx + xx] ^= 1
         cell += 1
 def span(px, x0, x1, y):
     for x in range(x0, x1 + 1): px[y][x] = 1
@@ -256,7 +257,7 @@ def tobytes(px):
             out.append(v ^ BG)
     return bytes(out)
 SGLY = {tuple(g): c for c, g in fontdata.SMALL.items() if c in mktext.glyphs()}
-DATAY = [0, 12, 24, 32, 40, 48, 56, 64, 72]     # data screen text lines (NL2: 8 apart)
+DATAY = [y + S['TXMY'] for y in (0, 12, 24, 32, 40, 48, 56, 64, 72)]   # data screen lines (NL2: 8 apart)
 def ocr(buf, ys=DATAY):             # read 4x5 text back from the screen
     lines = []
     for top in ys:
@@ -266,7 +267,7 @@ def ocr(buf, ys=DATAY):             # read 4x5 text back from the screen
             for y in range(5):
                 v = 0
                 for k in range(3):
-                    x = 4 * col + k
+                    x = 4 * col + S['TXMX'] + k
                     if (m.memory[SCR[buf] + (top + y) * 32 + (x >> 3)] ^ BG) & (0x80 >> (x & 7)):
                         v |= 0x80 >> k
                 g.append(v)
@@ -285,7 +286,7 @@ def data_text(n, cur):
 def chart_model(cur):
     px = blank()
     span(px, 0, 255, 9)
-    small(px, 0, 0, 'SHORT RANGE CHART')
+    text(px, 0, 0, 'SHORT RANGE CHART')
     c, L = G[cur], []
     for g in G:                     # pass 1: stars
         dx, dy = g['x'] - c['x'], g['y'] - c['y']
@@ -297,7 +298,7 @@ def chart_model(cur):
         L.append((x, y, g))
     for x, y, g in L:               # pass 2: names where the screen is empty
         d, e = 2 * len(g['pairs']), x >> 2
-        a = e + 1 if e + 1 + d <= 64 else e - d
+        a = e + 1 if e + 1 + d <= 63 else e - d
         for t in (y - 2, y + 4, y - 8):
             if 11 <= t <= 106 and not any(px[r][a * 4 + k] for r in range(t - 1, t + 6)
                                           for k in range(4 * d)):

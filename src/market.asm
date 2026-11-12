@@ -290,6 +290,7 @@ MCLR:   push bc                 ; clear text row C, cursor to its column 0
         add a,a
         add a,c
         add a,a
+        add a,TXMY
         ld c,a
         ld a,MRH
         call CLRLINES
@@ -301,11 +302,11 @@ MHEAD:  ld c,0                  ; row 0: name, " CR", "T", cash, free hold
         call MCLR
         ld a,CC_NAME
         call TPRINT
-        ld a,MCPRI*MCX
+        ld a,MCPRI*MCX+TXMX
         MCOL
         ld a,TK_CR
         call TPRINT
-        ld a,MCHLD*MCX
+        ld a,MCHLD*MCX+TXMX
         MCOL
         ld a,TK_T
         call TPRINT
@@ -327,7 +328,7 @@ MROW:   ld c,a                  ; item A on row A+MR0
         EDUP
         push af
         call MCLR
-        ld a,MCNAM*MCX
+        ld a,MCNAM*MCX+TXMX
         MCOL
         pop af
         push af
@@ -335,7 +336,7 @@ MROW:   ld c,a                  ; item A on row A+MR0
         add a,TK_ITEM
         push af
         call TPRINT
-        ld a,MCUNI*MCX
+        ld a,MCUNI*MCX+TXMX
         MCOL
         pop af
         inc a
@@ -391,6 +392,7 @@ MNUM:   exx
         sub c
         add a,a
         add a,a
+        add a,TXMX
         MCOL
 .dg:    ld a,b                  ; last digit of tenths: "." first
         cp c
