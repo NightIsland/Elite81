@@ -30,7 +30,8 @@
 ;            current system (after CHART call SETCUR again)  all but IX,IY
 ;   MNUM     HL = number, E = 1 if in tenths (one decimal), A = column after
 ;            its last character on the current row: printed right-aligned
-;            by subtracting powers of ten (F10c)       all but IX,IY,AF'
+;            by subtracting powers of ten (F10c); A = 0: at the text cursor
+;            (S1: galaxy's TNUM, TNUMD)                all but IX,IY,AF'
 ;   MNUMB    the same for the byte at HL (E = 0)
 ;   MNUMC    the same for CASH (32-bit)
 ; F11: on arrival set MFLUCT (random) and SETCUR, then MKMKT.
@@ -64,10 +65,9 @@ MCX     equ 4                   ; column -> pixels (SCPX)
 MARKET_START:
 
 MINIT:  ld hl,MKTWS             ; the whole commander block, HYPWS and
-        ld de,MKTWS+1           ; CMDRX too (P2a: kills, rating)
-        ld bc,CMDRX+CMDRXSZ-MKTWS-1
-        ld (hl),b
-        ldir
+        ld bc,CMDRX+CMDRXSZ-MKTWS-1 ; CMDRX too (P2a: kills, rating)
+        xor a
+        call FILL
         ld hl,1000
         ld (CASH),hl
 MKMKT:  ld hl,MTAB
@@ -105,9 +105,7 @@ MKMKT:  ld hl,MTAB
         ld (MKT+2*NITEM-1),a    ; alien items: none for sale
         ret
 
-MARKET: ld c,0                  ; whole screen clear, key help at the bottom
-        ld a,NLINES
-        call CLRLINES
+MARKET: call CLRALL             ; whole screen clear, key help at the bottom
         call SHELP              ; key help (P2e: the digits, row MRHLP)
         ld a,NITEM-1            ; all item rows, then the header
 .s:     push af
@@ -400,6 +398,8 @@ MNUM:   exx
         jr nc,.c
         djnz .z                 ; (B >= 2 here)
 .c:     ld a,0                  ; SMC: column - digits - "."
+        or a                    ; (S1: column 0: at the cursor, TNUM)
+        jr z,.dg
         sub b
         sub c
         add a,a

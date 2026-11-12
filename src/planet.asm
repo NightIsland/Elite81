@@ -87,10 +87,9 @@ PLANET_START:
 
 ;---- PLINIT -----------------------------------------------------------------
 PLINIT: ld hl,PLWS              ; all 0, boxes empty
-        ld de,PLWS+1
         ld bc,$7F
-        ld (hl),b
-        ldir
+        xor a
+        call FILL
         ld hl,PLZ               ; planet 21,845 beyond the station (z 2,000)
         ld (PPOS+S_Z),hl
         ld hl,STZ
@@ -672,7 +671,7 @@ CLRD:   push hl
         pop hl
         call LDBOX
         ret z
-        jp PLDMG
+        jr PLDMG
 CLRB:   call LDBOX
         ret z
         jp CLRBOX

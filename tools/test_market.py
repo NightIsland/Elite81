@@ -63,6 +63,7 @@ def setbuf(b): m.memory[S['DRAWBUF']] = SCR[b] >> 8
 ALLOWED = set(range(WS, WS + S['MKTWSZ'])) | set(range(GWS, GWS + S['GALWSZ'])) \
     | set(range(S['STACKTOP'] - 64, S['STACKTOP'])) | {S['SV_FRAMES']} | set(range(S['SQLO'], S['SQLO'] + 512))
 ALLOWED |= set(range(S['TOKIX'], S['TOKIX'] + 2 * S['NTOK']))
+ALLOWED |= set(range(S['SINTAB'], S['SINTAB'] + 256)) | set(range(S['FSML'], S['FSML'] + 250))  # S1: MKSQ builds them
 for mod in ('GFX', 'MATHS', 'GALAXY', 'MARKET', 'HYPER'):        # SMC (GMODE, DRAWG), work bytes
     ALLOWED |= set(range(S[mod + '_START'], S[mod + '_END']))
 LOW = (0x4009, 0xC000)

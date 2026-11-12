@@ -30,6 +30,7 @@
 ;   CLRBOX   fill bytes x B..D (pixels, B <= D; whole bytes) by lines C..E
 ;            (C <= E) with paper; nothing outside them.  Clobbers A,BC,DE,HL
 ;   CLRLINES fill A lines (A >= 1) from line C with paper.  Same clobbers
+;   CLRALL   CLRLINES of the whole screen; CLRVW of the view (S1)
 ;   PCHAR    EOR ROM-font char A at byte address HL (0-63; +128 inverse),
 ;            HL advances one column.                     Clobbers A, BC, DE
 ;   PSTR     PCHAR the string at DE (ends $FF) from HL.  Clobbers A,BC,DE,HL
@@ -474,6 +475,11 @@ HSONE:  and d                   ; one byte: both masks
         jp APPLY
 
 ;---- CLRLINES / CLRBOX --------------------------------------------------------
+; S1: CLRVW = CLRLINES 0, VIEWH (the view); CLRALL = CLRLINES 0, NLINES
+CLRVW:  ld a,VIEWH
+        jr CLRTOP
+CLRALL: ld a,NLINES
+CLRTOP: ld c,0
 CLRLINES:
         add a,c                 ; -> CLRBOX 0,255, C, C+A-1
         dec a

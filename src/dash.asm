@@ -4,8 +4,8 @@
 ; The dashboard is lines VIEWH..NLINES-1 (32 lines) of both buffers, in three
 ; panels split by vertical rules (LDIV, RDIV), labels in the 4x5 font
 ; (SCHR), rows ROWn 6 lines apart (label 5 lines, bar on its middle 3):
-;   left    FS (our one shield; P2e: AS dropped), FU (fuel), CT LT
-;           (labels only, for later): bars from LBX, 0-BARW px
+;   left    FS (our one shield; P2e: AS dropped), FU (fuel) (S1: the CT LT
+;           labels dropped: nothing behind them): bars from LBX, 0-BARW px
 ;   centre  scanner: ellipse SCA x SCB at SCX,SCY with a 45-degree view V;
 ;           one blip per slot: 2x2 head on a 1-px stick (Elite's SCAN);
 ;           compass circle top right with a dot toward the target (2x2 in
@@ -171,10 +171,9 @@ DINIT:  ld a,(DRAWBUF)
         pop bc
         djnz .r
         jr .t
-.te:    ld hl,SCREEN+VIEWH*32   ; same frame in B
-        ld de,SCREEN_B+VIEWH*32
-        ld bc,(NLINES-VIEWH)*32
-        ldir
+.te:    ld a,SCREEN_B>>8        ; same frame in B (S1: DREST; the state
+        ld (DRAWBUF),a          ; it copies is cleared below)
+        call DREST
         pop af
         ld (DRAWBUF),a
         ld hl,$FFFF             ; full energy and shield (placeholder for F8)
@@ -182,11 +181,9 @@ DINIT:  ld a,(DRAWBUF)
         ld hl,SLOTS             ; compass stub: slot 0 (F7: the planet)
         ld (DCPTR),hl
         ld hl,DCN               ; nothing drawn (bars 0, objects x = 0)
-        ld de,DCN+1
         ld bc,DSTA+2*DSTSZ-DCN-1
-        ld (hl),0
-        ldir
-        ret
+        xor a
+        jp FILL
         ASSERT (SCREEN & $1FFF) == 0
 
 ;---- DREST ------------------------------------------------------------------
@@ -803,7 +800,7 @@ DFRAME  db 0,VIEWH,255,VIEWH                    ; rule
         db SCX,SCY,SCX-32,SCY-11                ; scanner: 45-degree view
         db SCX,SCY,SCX+32,SCY-11
         db $FF
-DLAB    db LX,ROW0,4,$2B,$38,$2B,$3A,$28,$39,$31,$39    ; FS FU CT LT (P2e: no AS)
+DLAB    db LX,ROW0,2,$2B,$38,$2B,$3A    ; FS FU (P2e: no AS; S1: no CT, LT)
         db RX,ROW0,3,$38,$35,$37,$31,$29,$28    ; SP RL DC  (ZX81 codes)
         db RX,BKROW+3,1,$2A,$33                 ; EN
         db $FE

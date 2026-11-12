@@ -134,10 +134,9 @@ COMBAT_START:
 
 ;---- CBINIT -----------------------------------------------------------------
 CBINIT: ld hl,CBWS
-        ld de,CBWS+1
         ld bc,255
-        ld (hl),b
-        ldir
+        xor a
+        call FILL
         ld a,2                  ; AY: register 2 = $A5, read back
         out ($CF),a
         ld a,$A5
@@ -391,9 +390,7 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         jp DASH
 
 ;---- DEAD: GAME OVER in the view for 3 s, then start again -----------------
-DEAD:   ld c,0
-        ld a,VIEWH
-        call CLRLINES
+DEAD:   call CLRVW
         ld bc,(11*8)<<8|(CENY-4)
         call ADDR
         ld de,GOTXT

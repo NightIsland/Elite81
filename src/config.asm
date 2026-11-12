@@ -29,6 +29,9 @@ STACKSIZE equ 128
 ; ---- maths (F3) -------------------------------------------------------------
 SQLO     equ $A400                      ; quarter squares, low bytes
 SQHI     equ SQLO+$100                  ; high bytes (built by MKSQ)
+SINTAB   equ $BA00                      ; S1: sine page (MKSIN, from MKSQ)
+FSML     equ $BB00                      ; S1: 4x5 font, 5 bytes per ZX81 code
+                                        ; GF0..63 (250; MKFNT, from MKSQ)
 
 ; ---- 3D (F4) ----------------------------------------------------------------
 RECIP    equ $A600                      ; reciprocals, built by MKRECIP
@@ -79,10 +82,10 @@ MKTWS    equ $B840                      ; fluctuation, cash, cargo, market,
                                         ; cursor, keys (63 bytes; provisional)
 
 ; ---- hyperspace and fuel (F11) ---------------------------------------------
-HYPWS    equ $B880                      ; fuel, chart cursor, target (8 bytes;
+HYPWS    equ $B880                      ; chart cursor, target, fuel (8 bytes;
                                         ; provisional, from the pool)
 
-; ---- commander extras (phase 2; F13 saves $B840-$B89F) ----------------------
+; ---- commander extras (phase 2; F13 saves MFLUCT..CARGO, FUEL and CMDRX) ----
 CMDRX    equ $B888                      ; $B888-$B89F, cleared at a new game
 CMDRXSZ  equ 24                         ; (MINIT)
 KILLS    equ CMDRX                      ; P2a: kills (word)

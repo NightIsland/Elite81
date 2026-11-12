@@ -147,6 +147,22 @@ def fontbytes():
     return gf0, idx, sml
 
 
+def fontrows():
+    """S1: the font as MKFNT builds it in FSML: 5 rows per ZX81 code GF0..63
+    (blank where there is no glyph)."""
+    gf0, idx, sml = fontbytes()
+    g = glyphs()
+    return [b for c in range(len(idx)) for b in
+            (sml[5 * idx[c]:5 * idx[c] + 5] if idx[c] or ZX[g[0]] == gf0 + c else [0] * 5)]
+
+
+def fontpack():
+    """S1: FPACK, a word per code GF0..63: rows r0..r4 (bits 7-5 of each
+    row byte) in bits 15-13, 12-10, 9-7, 6-4, 3-1."""
+    r = fontrows()
+    return [sum((r[5 * c + k] >> 5) << (13 - 3 * k) for k in range(5)) for c in range(len(r) // 5)]
+
+
 if __name__ == '__main__':
     checklines()
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
@@ -173,16 +189,15 @@ if __name__ == '__main__':
         for k in range(0, len(b), 16):
             L.append('        db ' + ','.join(str(x) for x in b[k:k + 16]))
     L += ['TEXT_END:', '']
-    gf0, idx, sml = fontbytes()
+    gf0 = fontbytes()[0]
+    fp = fontpack()
     L += [f'; F9c font (4x5 only): {len(glyphs())} glyphs ({"".join(glyphs())}), space skipped',
-          f'GF0      equ {gf0}', 'FONT_START:', 'GIDX:                   ; ZX81 code GF0..63 -> glyph']
-    for k in range(0, len(idx), 16):
-        L.append('        db ' + ','.join(str(x) for x in idx[k:k + 16]))
-    L.append('FSML:                   ; 4x5: 5 rows each, bits 7-5')
-    for k in range(0, len(sml), 15):
-        L.append('        db ' + ','.join(f'${x:02X}' for x in sml[k:k + 15]))
+          f'GF0      equ {gf0}', 'FONT_START:',
+          'FPACK:                  ; S1: a word per ZX81 code GF0..63, rows r0..r4 in',
+          '                        ; bits 15-13 .. 3-1 (MKFNT builds FSML from it)']
+    for k in range(0, len(fp), 8):
+        L.append('        dw ' + ','.join(f'${x:04X}' for x in fp[k:k + 8]))
     L += ['FONT_END:', '']
     open(os.path.join(root, 'src', 'text.asm'), 'w').write('\n'.join(L))
     n = 64 + sum(len(b) for b in table())
-    f = fontbytes()
-    print(f'src/text.asm: {len(TOKENS)} tokens, {n} bytes; font {len(f[1]) + len(f[2])} bytes')
+    print(f'src/text.asm: {len(TOKENS)} tokens, {n} bytes; font {2 * len(fontpack())} bytes')

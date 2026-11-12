@@ -5,8 +5,9 @@
 ; (CMSZ bytes) is part of the .P itself, between the end of VARS and E_LINE
 ; (main.asm), so SAVE writes the whole game with the commander in it and
 ; LOADing that file brings it back.  Docked (P2e: hyper.asm's dispatcher):
-;   S SAVE  the commander block $B840-$B89F (MKTWS, HYPWS, CMDRX), the
-;           current system and a "saved" mark are copied into CMDR, then the
+;   S SAVE  the commander (S1: only what the game doesn't rebuild: MFLUCT,
+;           CASH, CARGO; FUEL and CMDRX), the current system and a "saved"
+;           mark are copied into CMDR, then the
 ;           program is saved as JAMESON: ZXpand overlay ROM present (its API
 ;           at $1FF2-$1FFF; the internal ROM has the font's blank top row of
 ;           "Z" at $1FF8): API_FILEOP save ">JAMESON" (">": overwrite) to the
@@ -18,8 +19,10 @@
 ;           BREAK (SPACE) during a tape save: the ROM's error return goes
 ;           through ERR_SP, which points at CMBRK: back to DOCKED.
 ; New game (CMNEW, from DKINIT: power on or GAME OVER): F11's new commander,
-; then the saved one if CMDR holds one (CMLOAD: block copied back, its system
-; made current), then docked.  So LOAD "JAMESON" (SD card or tape) starts
+; then the saved one if CMDR holds one (CMLOAD: the two pieces copied back,
+; its system made current, its market rebuilt from the saved MFLUCT, the
+; chart's target here; the market cursor and keys and the chart cursor are
+; the new game's), then docked.  So LOAD "JAMESON" (SD card or tape) starts
 ; with that commander, and GAME OVER brings back the last save.  (P2e: the
 ; LOAD key, 7, is gone: this auto-load does it.)
 ;
@@ -30,10 +33,12 @@
 
 SV_ERRSP  equ $4002             ; ROM error: SP from here, then RET
 SV_NXTLIN equ $4029
-CMBLK     equ MKTWS             ; commander block: MKTWS, HYPWS, CMDRX
-CMBSZ     equ 96
-CMSZ      equ CMBSZ+2           ; CMDR: block, system, saved mark (main.asm)
-        ASSERT HYPWS == MKTWS+64 && HYPWS+8 == $B888 && CMBLK+CMBSZ == $B8A0
+CMB1      equ MKTWS             ; S1: the commander, two pieces: MFLUCT,
+CMB1SZ    equ 22                ; CASH, CARGO (MKT, the cursor and keys
+CMB2      equ FUEL              ; are rebuilt), then FUEL and CMDRX (HCP,
+CMB2SZ    equ 2+CMDRXSZ         ; HTX, HDST are not saved)
+CMSZ      equ CMB1SZ+CMB2SZ+2   ; CMDR: pieces, system, saved mark (main.asm)
+        ASSERT MKT == CMB1+CMB1SZ && FUEL+2 == CMDRX
 ROM_HDR   equ $02FF             ; ROM SAVE after NAME: HL = name, DE = leader
 ROM_SLOWF equ $0207             ; ROM SLOW/FAST: display back on (SLOW)
 API_FILEOP equ $1FF8            ; ZXpand: DE = name (HBT), A = $FF save
@@ -48,16 +53,25 @@ CMLOAD: ld a,(CMDR+CMSZ-1)      ; saved?
         or a
         ret z                   ; no: as if no key (Z)
         ld hl,CMDR
-        ld de,CMBLK
-        ld bc,CMBSZ
+        ld de,CMB1
+        ld bc,CMB1SZ
         ldir
-        ld a,(hl)               ; its system
-        call SETCUR
+        ld de,CMB2              ; (B = 0)
+        ld c,CMB2SZ
+        ldir
+        ld a,(hl)               ; its system, its market (MFLUCT kept: the
+        call SETCUR             ; saved prices), the target here
+        call MKMKT
+        ld hl,(CURX)
+        ld (HTX),hl
         jr CMEND
 
-CMSAVE: ld hl,CMBLK             ; block, system, mark into the program
+CMSAVE: ld hl,CMB1              ; pieces, system, mark into the program
         ld de,CMDR
-        ld bc,CMBSZ
+        ld bc,CMB1SZ
+        ldir
+        ld hl,CMB2              ; (B = 0)
+        ld c,CMB2SZ
         ldir
         ld a,(CURSYS)
         ld (de),a

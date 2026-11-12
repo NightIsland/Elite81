@@ -51,7 +51,7 @@ counts towards the rating (Harmless .. Elite); a jump keeps your energy and
 shields.  After a jump the new system starts with its planet ahead and the
 station 34,768 units out (outside the safe zone).  The bottom 32 lines are
 the F6 dashboard, laid out as Elite (P2b): left FS (shield) and FU (fuel)
-bars (P2e: one shield, AS gone), CT/LT labels for later; centre the scanner
+bars (P2e: one shield, AS gone; S1: CT/LT labels gone); centre the scanner
 with a blip per ship and the compass (pointing at the planet); right SP bar,
 RL/DC markers and the four energy banks (EN).
 `build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between

@@ -135,7 +135,7 @@ def model_line(d, x0, y0, x1, y1, f=ink):
         for _ in range(dy + 1):
             f(d, x, y); y += sy; err -= dx
             if err < 0: err += dy; x += 1
-SIN = [s8(m.memory[S['SINTAB'] + i]) for i in range(256)]
+SIN = [round(127 * math.sin(2 * math.pi * i / 256)) for i in range(256)]   # S1: SINTAB is built by MKSQ
 def ell(d, ax, by, cx, cy):
     def pt(t):
         r7 = lambda v: ((v + 64) >> 7)
@@ -149,7 +149,7 @@ def text(d, x, y, s):
     """4x5 labels as SCHR draws them: EOR, glyph bits 7-5, 4 px a character."""
     for ch in s:
         c = 0x26 + ord(ch) - 65
-        g = S['FSML'] + 5 * m.memory[S['GIDX'] + c - S['GF0']]
+        g = S['FSML'] + 5 * (c - S['GF0'])      # S1: built by MKSQ (MKFNT)
         for r in range(5):
             bits = m.memory[g + r]
             for b in range(8):
@@ -162,7 +162,7 @@ def model_frame():
         model_line(d, x0, y0, x1, y1)
     ell(d, S['SCA'], S['SCB'], SCX, SCY)
     ell(d, S['CPR'], S['CPR'], CPX, CPY)
-    for i, lab in enumerate(('FS', 'FU', 'CT', 'LT')):     # P2e: one shield (AS gone)
+    for i, lab in enumerate(('FS', 'FU')):     # P2e: one shield (AS gone); S1: CT, LT gone
         text(d, S['LX'], ROW[i], lab)
     for i, lab in enumerate(('SP', 'RL', 'DC')):
         text(d, S['RX'], ROW[i], lab)

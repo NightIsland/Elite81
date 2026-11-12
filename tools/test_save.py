@@ -9,6 +9,8 @@ $FF save; present when $1FF8 is not the internal ROM font's 0), ROM SLOW/FAST
 $4009..E_LINE, which is what either device writes, as a .P.
 Docked (power-on through START and FLY: new commander at Lave), a random
 commander (cash, hold, market, fuel, chart state, CMDRX, current system) is
+(S1: of it only MFLUCT, cash, hold, fuel and CMDRX are saved; the market is
+rebuilt from MFLUCT, the target is here, the cursors are a new game's)
 saved with S (P2e; was key 6), on tape and on the ZXpand; checked: the call sequence
 (HALT, NMIs off, CDFLAG $40, then the device), the name (">JAMESON" for the
 API, "JAMESON" with the $12CB leader for the tape), the saved image (the
@@ -41,7 +43,9 @@ S = z81.symbols(a.sym)
 NL, BG = S['NLINES'], S['BG']
 SCR = (S['SCREEN'], S['SCREEN_B'])
 WAIT, STACKTOP = S['MKEY'], S['STACKTOP']        # P2e: docked screens wait in MKEY
-BLK, BSZ, CMDR, CMSZ = S['CMBLK'], S['CMBSZ'], S['CMDR'], S['CMSZ']
+CMDR, CMSZ = S['CMDR'], S['CMSZ']
+BLK, BSZ = S['MKTWS'], S['CMDRX'] + S['CMDRXSZ'] - S['MKTWS']   # MKTWS, HYPWS, CMDRX
+PIECES = ((S['CMB1'], S['CMB1SZ']), (S['CMB2'], S['CMB2SZ']))   # S1: what is saved
 CURSYS, CASH, FUEL = S['CURSYS'], S['CASH'], S['FUEL']
 HDR, SLOWF, API = S['ROM_HDR'], S['ROM_SLOWF'], S['API_FILEOP']
 E_LINE, STKBOT, STKEND, NXTLIN, ERRSP, CDFLAG = 0x4014, 0x401A, 0x401C, 0x4029, 0x4002, 0x403B
@@ -215,8 +219,23 @@ def screen_model(sysn, fuel, cr):       # the docked status screen (P2e), its ro
     c = tenths(cr)
     return ['STATUS', 'SYSTEM: ' + G[sysn]['name'], f'FUEL: {tenths(fuel)} LIGHT YEARS',
             'CASH:' + ' ' * (DCASH - 5 - len(c)) + c + ' CR', HELP]
-def cmdr():
-    return mem(BLK, BLK + BSZ), m.memory[CURSYS], rd16(S['CURX'])
+def saved_part():                       # S1: the saved pieces
+    return b''.join(mem(ad, ad + n) for ad, n in PIECES)
+def cmdr():                             # (the market follows from MFLUCT and the system)
+    return saved_part(), m.memory[CURSYS], rd16(S['CURX']), mem(S['MKT'], S['MKT'] + 34)
+def sub(label, a=0):
+    m.a = a
+    sp = m.sp
+    m.sp = STACKTOP - 64
+    m.memory[m.sp], m.memory[m.sp + 1] = 0xF0, 0x3F
+    m.memory[0x3FF0] = 0x76
+    m.pc = S[label]
+    m.set_breakpoint(0x3FF0)
+    while m.pc != 0x3FF0:
+        m.ticks_to_stop = 100_000
+        m.run()
+    m.clear_breakpoint(0x3FF0)
+    m.sp = sp
 def random_cmdr():
     blk = bytearray(rnd.randrange(256) for _ in range(BSZ))
     blk[FUEL - BLK:FUEL - BLK + 2] = bytes([rnd.randrange(71), 0])
@@ -224,18 +243,8 @@ def random_cmdr():
     blk[S['RATING'] - BLK] %= 9         # (P2e's status screen prints the rating: 0..8)
     m.set_memory_block(BLK, bytes(blk))
     n = rnd.randrange(256)
-    m.a = n
-    sp = m.sp
-    m.sp = STACKTOP - 64
-    m.memory[m.sp], m.memory[m.sp + 1] = 0xF0, 0x3F
-    m.memory[0x3FF0] = 0x76
-    m.pc = S['SETCUR']
-    m.set_breakpoint(0x3FF0)
-    while m.pc != 0x3FF0:
-        m.ticks_to_stop = 100_000
-        m.run()
-    m.clear_breakpoint(0x3FF0)
-    m.sp = sp
+    sub('SETCUR', n)
+    sub('MKMKT')                        # (its market, as the game keeps it)
     wr16(S['HTX'], rd16(S['CURX']))     # (DOCKED's target: here)
     return n
 
@@ -301,21 +310,24 @@ for dev in ('tape', 'api'):
                   kinds == ['halt', 'nmi off', 'cdflag', 'tape', 'cdflag'] and events[2][1] == 0x40
                   and devev[0][1] == ('JAMESON', 0x12CB), events)
         check(f'{tag}: back at the menu, commander kept, stack as before', cmdr() == want and m.sp == sp0
-              and shown() == screen_model(n, want[0][FUEL - BLK],
+              and shown() == screen_model(n, want[0][S['CMB1SZ']],
                                           int.from_bytes(want[0][CASH - BLK:CASH - BLK + 4], 'little')), shown())
         check(f'{tag}: writes', not bad, [hex(x) for x in bad[:6]])
         img = saved.get('image', b'')
         def sv(ad): return img[ad - 0x4009] | img[ad - 0x4008] << 8
+        check(f'{tag}: slot {CMSZ} bytes (S1: was 98)', CMSZ == 50)
         check(f'{tag}: image = a .P: length, E_LINE, STKBOT/STKEND, NXTLIN line 2, CDFLAG $40',
               len(img) == len(img0) and (sv(E_LINE), sv(STKBOT), sv(STKEND), sv(NXTLIN), img[CDFLAG - 0x4009]) ==
               (S['ELINE'], S['ELINE'] + 5, S['ELINE'] + 5, S['LINE2'], 0x40))
-        check(f'{tag}: slot = block, system, mark', img[CMDR - 0x4009:] == want[0] + bytes([n, 1]))
+        check(f'{tag}: slot = the pieces, system, mark', img[CMDR - 0x4009:] == want[0] + bytes([n, 1]))
         # LOAD: a fresh machine, the image at $4009, autorun (START)
         m = machine(img, zxpand=dev == 'api')
         power_on()
-        scr = screen_model(n, want[0][FUEL - BLK], int.from_bytes(want[0][CASH - BLK:CASH - BLK + 4], 'little'))
+        scr = screen_model(n, want[0][S['CMB1SZ']], int.from_bytes(want[0][CASH - BLK:CASH - BLK + 4], 'little'))
         check(f'{tag}: loaded: starts with it exactly (auto-load)', cmdr() == want, (cmdr()[1:], want[1:]))
         check(f'{tag}: loaded: CURX/Y = its coordinates', want[2] == G[n]['x'] | G[n]['y'] << 8)
+        check(f'{tag}: loaded: target here, chart and market cursors a new game\'s (S1: not saved)',
+              (rd16(S['HTX']), rd16(S['HDST']), rd16(S['HCP']), m.memory[S['MCUR']]) == (want[2], 0, 0, 0))
         check(f'{tag}: loaded: docked screen of it', shown() == scr, shown())
         sp1 = m.sp
         sn = mem(0x4000, 0xC000)        # launch: P2d's bodies from the loaded system
@@ -343,7 +355,7 @@ events.clear()
 saved.clear()
 key('S', tape='break')
 check('break: back at the docked menu, commander kept, stack steady', cmdr() == want and m.sp == sp0
-      and shown()[1:] == screen_model(n, want[0][FUEL - BLK],
+      and shown()[1:] == screen_model(n, want[0][S['CMB1SZ']],
                                       int.from_bytes(want[0][CASH - BLK:CASH - BLK + 4], 'little'))[1:], shown())
 check('break: ERR_SP pointed at CMBRK', rd16(rd16(ERRSP)) == S['CMBRK'])
 

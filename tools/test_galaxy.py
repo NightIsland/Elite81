@@ -45,6 +45,7 @@ def mem(lo, hi): return bytes(m.memory[lo:hi])
 def setbuf(b): m.memory[S['DRAWBUF']] = SCR[b] >> 8
 ALLOWED = set(range(WS, WS + S['GALWSZ'])) | set(range(S['STACKTOP'] - 64, S['STACKTOP']))
 ALLOWED |= set(range(S['CLIST'], S['CLIST'] + 7 * 21)) | set(range(S['TOKIX'], S['TOKIX'] + 256))
+ALLOWED |= set(range(S['SINTAB'], S['SINTAB'] + 256)) | set(range(S['FSML'], S['FSML'] + 250))  # S1: MKSQ builds them
 for mod in ('GFX', 'MATHS', 'GALAXY'):  # SMC (GMODE, DRAWG, chart masks), work bytes
     ALLOWED |= set(range(S[mod + '_START'], S[mod + '_END']))
 LOW = (0x4009, 0xC000)
@@ -211,9 +212,12 @@ check('pairs', mem(S['PAIRS'], S['PAIRS'] + 64) == bytes(mktext.pairbytes()))
 # ---- 4. fonts ------------------------------------------------------------------
 gf0, idx, fs = mktext.fontbytes()
 check('GF0', S['GF0'] == gf0)
-check('GIDX', mem(S['GIDX'], S['GIDX'] + len(idx)) == bytes(idx))
 check('no MSX table', 'FMSX' not in S and 'MCHR' not in S)
-check('FSML', mem(S['FSML'], S['FSML'] + len(fs)) == bytes(fs))
+fp = mktext.fontpack()                  # S1: packed in the .P, built by MKSQ (MKFNT)
+check('FPACK', [m.memory[S['FPACK'] + 2 * i] | m.memory[S['FPACK'] + 2 * i + 1] << 8 for i in range(len(fp))] == fp)
+check('FSML (MKFNT)', mem(S['FSML'], S['FSML'] + 5 * len(idx)) == bytes(mktext.fontrows()))
+check('FSML glyphs', all(mem(S['FSML'] + 5 * c, S['FSML'] + 5 * c + 5) == bytes(fs[5 * idx[c]:5 * idx[c] + 5])
+                         for c in range(len(idx)) if idx[c]))
 if a.scom:                          # the glyphs as X3 showed them
     sys.argv = ['fonts.py', a.scom]
     x3 = open('exp/x3/fonts.py').read()

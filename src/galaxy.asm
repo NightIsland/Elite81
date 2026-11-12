@@ -25,6 +25,7 @@
 ;            which advance; lines are <= 64 characters (no wrap)  all but IX,IY
 ;   TSTR     print the token bytes at HL up to TEND             all
 ;   TNUM     HL unsigned in decimal; TNUMD the same /10 with one decimal
+;            (S1: both MNUM at the cursor)               all but IX,IY,AF'
 ;   TNL      text cursor to column 0 of the next row      A,DE,HL
 ;   TCHR     A = char 0..63 (= SCHR)                 all but IX,IY
 ;
@@ -344,9 +345,7 @@ CHART:  ld a,TK_SRC
 DATA:   call GSYS
         ld a,TK_DATA
 SCRN:   push af
-        ld c,0
-        ld a,NLINES             ; (P2e: screens are full-screen)
-        call CLRLINES
+        call CLRALL             ; (P2e: screens are full-screen)
         ld a,GM_INK
         call GMODE
         ld bc,9                 ; rule: x 0..255 on line 9
@@ -419,11 +418,11 @@ CSPEC:  ld a,(SSEED+4)          ; s2 lo bit 7: alien species (TT25)
         add a,b
         and 7
         add a,TK_SPC
-        jp TPRINT
+        jr TPRINT
 .o:     cp b
         ret nc
         add a,c
-        jp TPRINT
+        jr TPRINT
 
 TPRINT: cp 64
         jr c,TCHR
@@ -466,11 +465,13 @@ TCHR:
 SCHR:   ld hl,SCPX
         or a
         jr z,.n
-        call GLYPH
-        add hl,de               ; x 5 rows
-        ld de,FSML
-        add hl,de
-        ex de,hl
+        sub GF0                 ; DE = FSML + 5 (A - GF0) (S1: one page,
+        ld e,a                  ; built by MKFNT)
+        add a,a
+        add a,a
+        add a,e
+        ld e,a
+        ld d,FSML>>8
         ld hl,(SCL)
         ld a,(SCPX)
         ld b,5
@@ -541,30 +542,11 @@ CPROD:  ld a,(SECO)             ; (eco^7 + 3)(gov + 4) pop 8
         jr TNUM
 
 CDIST:  call GDIST           ; falls into TNUMD
-TNUMD:  ld a,$FF                ; HL/10 "." HL%10: chars pushed last first
-        push af
-        ld c,10
-        call DIV16
-        add a,28
-        push af
-        ld a,27                 ; "."
-        push af
-        jr TNUM.d
-TNUM:   ld a,$FF                ; $FF marks the end
-        push af
-.d:     ld c,10
-        call DIV16
-        add a,28                ; "0" = 28
-        push af
-        ld a,h
-        or l
-        jr nz,.d
-.p:     pop af
-        inc a
-        ret z
-        dec a
-        call TCHR
-        jr .p
+TNUMD:  ld e,1                  ; S1: F10c's MNUM at the cursor (column 0)
+        jr TNUM.c
+TNUM:   ld e,0
+.c:     xor a
+        jp MNUM
 
 
 GDIST:  ld hl,CURX              ; 4 sqrt(dx^2 + (dy/2)^2) in 0.1 LY (Elite)
@@ -631,19 +613,6 @@ DRAWG:  ld c,a
         add hl,bc
         pop bc
         djnz .r
-        ret
-
-; GLYPH: A = char -> DE = glyph number, HL = 4 x it
-GLYPH:  sub GF0
-        ld e,a
-        ld d,0
-        ld hl,GIDX
-        add hl,de
-        ld e,(hl)
-        ld l,e
-        ld h,d
-        add hl,hl
-        add hl,hl
         ret
 
 GSEED:  dw $5A4A,$0248,$B753    ; galaxy seeds (1; phase 2 rotates them)

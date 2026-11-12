@@ -53,10 +53,11 @@
 ;   HWALK    SYS = the target system (HTX), A = its number
 ;=============================================================================
 
-FUEL    equ HYPWS               ; fuel, 0.1 LY (a word: high byte 0)
-HCP     equ HYPWS+2             ; chart cursor: its CLIST entry
-HTX     equ HYPWS+4             ; target x, y (galaxy)
-HDST    equ HYPWS+6             ; distance to it, 0.1 LY
+HCP     equ HYPWS               ; chart cursor: its CLIST entry
+HTX     equ HYPWS+2             ; target x, y (galaxy)
+HDST    equ HYPWS+4             ; distance to it, 0.1 LY
+FUEL    equ HYPWS+6             ; fuel, 0.1 LY (a word: high byte 0); last,
+                                ; so that it is saved with CMDRX (S1, F13)
 HYPWSZ  equ 8
 FUELMX  equ 70                  ; 7.0 LY
 HCOL    equ 20                  ; chart row 0: target, distance / fuel from
@@ -214,9 +215,9 @@ HOUT:   call HDROP              ; turns summed meanwhile dropped, speed back
         ld (USPEED),a
         ld a,GM_EOR
         call GMODE
-        ld c,0                  ; the screens' buffer back to a flight
-        ld a,VIEWH              ; picture: view clear, planet and sun not
-        call CLRLINES           ; drawn, dust at its old positions (EOR;
+        call CLRVW              ; the screens' buffer back to a flight
+                                ; picture: view clear, planet and sun not
+                                ; drawn, dust at its old positions (EOR;
         call BSTB               ; this buffer's dust offset is the other
         call INV2               ; one's, UDOLD, 6 <-> 8), dashboard copied
         ld a,(UDOLD)            ; from the other buffer (DREST)

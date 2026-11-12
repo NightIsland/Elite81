@@ -125,14 +125,10 @@ FLY:    di
         call MKRECIP
         ld a,SCREEN>>8          ; clear both buffers, then draw into B (A
         ld (DRAWBUF),a          ; first: after docking, a jump or GAME OVER
-        ld c,0                  ; DRAWBUF may already be B, F12)
-        ld a,NLINES
-        call CLRLINES
+        call CLRALL             ; DRAWBUF may already be B, F12)
         ld a,SCREEN_B>>8
         ld (DRAWBUF),a
-        ld c,0
-        ld a,NLINES
-        call CLRLINES
+        call CLRALL
         call FLINIT
         call DINIT              ; F6 dashboard
         call DKINIT             ; F12: launch, arrival (F11) or new game
@@ -162,21 +158,17 @@ FLY:    di
 
 ;---- FLINIT -----------------------------------------------------------------
 FLINIT: ld hl,FLYWS             ; slots and boxes: empty
-        ld de,FLYWS+1
         ld bc,UVARS-FLYWS-1
-        ld (hl),$FF
-        ldir
-        ld h,d                  ; variables, dust, template: 0
-        ld l,e
-        inc de
+        ld a,$FF
+        call FILL
+        ex de,hl                ; variables, dust, template: 0
         ld bc,DUSTWS+255-UVARS
-        ld (hl),0
-        ldir
+        xor a
+        call FILL
         ld hl,CACHE0            ; caches: invalid
-        ld de,CACHE0+1
         ld bc,NSLOT*CACHESZ-1
-        ld (hl),$FF
-        ldir
+        ld a,$FF
+        call FILL
         ld hl,$ACE1
         ld (USEED),hl
         ld hl,DUST

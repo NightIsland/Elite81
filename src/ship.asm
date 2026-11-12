@@ -1718,11 +1718,10 @@ PMUL:   push bc
 
 ;---- MKRECIP: RECIP[2(M-128)] = round(2^22 / (M+1/2)) = (2^23+M) div (2M+1)
 MKRECIP:
-        ld hl,FCACHE0           ; face caches: blueprint 0 = never matches
-        ld de,FCACHE0+1
+        ld hl,FCACHE0           ; face caches: blueprint $0101 never matches
         ld bc,5*CACHESZ-1
-        ld (hl),b               ; B = 1: blueprint $0101 never matches
-        ldir
+        ld a,1
+        call FILL
         ld hl,CACHE0
         ld (DSCACHE),hl
         ld de,RECIP
@@ -1766,7 +1765,7 @@ MKRECIP:
         ex de,hl
         inc a
         jr nz,.m
-        jp MKLOG
+        jr MKLOG
 
 ; MKLOG (MKRECIP falls into it): LOGLO/LOGHI[i] = round(256 log2 i), i =
 ; 1..511, and ALOG[f] = floor(256 2^(f/256)) - 256, from e(k) = 256 2^(k/512)

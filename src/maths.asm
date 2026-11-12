@@ -9,7 +9,9 @@
 ; so MULS is exact over the full -128..127 range.
 ;
 ; Entry points                                            Clobbers
-;   MKSQ     build SQLO/SQHI (call once at start)         A,C,DE,HL
+;   MKSQ     build SQLO/SQHI, then (S1) SINTAB from the    A,BC,DE,HL
+;            quarter wave SINQ and the 4x5 font FSML from
+;            FPACK (call once at start; FLY does)
 ;   MULS     HL = B*C            signed 8x8               A,C,DE   (B kept)
 ;   MUL168   A:HL = DE*B         signed 16x8 -> 24        C,DE     (B kept)
 ;   MUL1616  DE:HL = DE*BC       signed 16x16 -> 32       A,BC
@@ -18,7 +20,10 @@
 ;   DIVS     HL = HL/C           HL signed, C unsigned,   A,B
 ;                                rounds toward zero
 ;   SQRT     A = floor(sqrt(HL)) unsigned                 B,DE,HL
+;   FILL     BC+1 bytes from HL = A (S1)                  BC,DE,HL
 ;   SIN/COS  A = 127*sin(A*2pi/256) (s.7)                 HL
+; S1: SINTAB (256) and FSML (250) are built in upper RAM (config.asm);
+; only the quarter wave (65) and the packed font (100) ship in the .P.
 ; IX, IY and AF' are never touched.
 ;=============================================================================
 
@@ -53,7 +58,62 @@ MKSQ:   ld hl,0                 ; q
         ld a,c
         cp 129
         jr nz,.l
+                                ; (falls into MKSIN)
+
+;---- MKSIN (S1): SINTAB from q = SINQ[i], i = 0..64: T[i] = T[128-i] = q,
+; T[128+i] = T[-i] = -q (exact: the table is symmetric)
+MKSIN:  ld de,SINQ
+        ld h,SINTAB>>8
+        ld c,0                  ; i
+.s:     ld a,(de)
+        inc de
+        ld l,c
+        ld (hl),a               ; T[i] = q
+        ld b,a
+        neg
+        set 7,l
+        ld (hl),a               ; T[128+i] = -q
+        push af
+        xor a
+        sub c
+        ld l,a
+        pop af
+        ld (hl),a               ; T[-i] = -q
+        res 7,l                 ; (i = 0: T[0] again; q = 0)
+        ld (hl),b               ; T[128-i] = q
+        inc c
+        ld a,c
+        cp 65
+        jr nz,.s
+                                ; (falls into MKFNT)
+
+;---- MKFNT (S1): the 4x5 font FSML (5 rows per ZX81 code GF0..63, bits 7-5)
+; from FPACK (text.asm), a word per code: rows r0..r4 (3 bits each) in bits
+; 15-13, 12-10, 9-7, 6-4, 3-1
+MKFNT:  ld hl,FPACK
+        ld de,FSML
+.g:     ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        push hl
+        ld h,b
+        ld l,c
+        ld b,5
+.r:     ld a,h
+        and $E0
+        ld (de),a
+        inc e                   ; (FSML: one page)
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        djnz .r
+        pop hl
+        ld a,e
+        cp 5*(64-GF0)
+        jr nz,.g
         ret
+        ASSERT (FSML & $FF) == 0 && 5*(64-GF0) < 256 && (SINTAB & $FF) == 0
 
 ;---- MULS: HL = B*C, signed, full range -------------------------------------
         MACRO SQDIFF            ; HL = q(E) - q(L).  Clobbers A,C,D
@@ -215,6 +275,14 @@ DIVL:   add hl,hl
 .n:     djnz DIVL
         ret
 
+;---- FILL (S1): BC+1 bytes from HL set to A (the init code's clears) -------
+FILL:   ld (hl),a
+        ld d,h
+        ld e,l
+        inc de
+        ldir
+        ret
+
 ;---- SQRT: A = floor(sqrt(HL)), two bits per step ---------------------------
 SQRT:   ld de,$0040
         ld a,l
@@ -237,12 +305,8 @@ SQRT:   ld de,$0040
 
 ;---- SIN / COS --------------------------------------------------------------
 COS:    add a,64
-SIN:    ld hl,SINTAB
-        add a,l
+SIN:    ld h,SINTAB>>8          ; (S1: SINTAB a page in upper RAM)
         ld l,a
-        adc a,h
-        sub l
-        ld h,a
         ld a,(hl)
         ret
 
@@ -250,21 +314,10 @@ MATHS_END:
 
 ;---- static table (budget: F3 static 512) -----------------------------------
 MTAB_START:
-SINTAB:                         ; round(127*sin(i*2pi/256)), i = 0..255
+SINQ:                           ; round(127*sin(i*2pi/256)), i = 0..64 (MKSIN)
         db 0,3,6,9,12,16,19,22,25,28,31,34,37,40,43,46
         db 49,51,54,57,60,63,65,68,71,73,76,78,81,83,85,88
         db 90,92,94,96,98,100,102,104,106,107,109,111,112,113,115,116
         db 117,118,120,121,122,122,123,124,125,125,126,126,126,127,127,127
-        db 127,127,127,127,126,126,126,125,125,124,123,122,122,121,120,118
-        db 117,116,115,113,112,111,109,107,106,104,102,100,98,96,94,92
-        db 90,88,85,83,81,78,76,73,71,68,65,63,60,57,54,51
-        db 49,46,43,40,37,34,31,28,25,22,19,16,12,9,6,3
-        db 0,-3,-6,-9,-12,-16,-19,-22,-25,-28,-31,-34,-37,-40,-43,-46
-        db -49,-51,-54,-57,-60,-63,-65,-68,-71,-73,-76,-78,-81,-83,-85,-88
-        db -90,-92,-94,-96,-98,-100,-102,-104,-106,-107,-109,-111,-112,-113,-115,-116
-        db -117,-118,-120,-121,-122,-122,-123,-124,-125,-125,-126,-126,-126,-127,-127,-127
-        db -127,-127,-127,-127,-126,-126,-126,-125,-125,-124,-123,-122,-122,-121,-120,-118
-        db -117,-116,-115,-113,-112,-111,-109,-107,-106,-104,-102,-100,-98,-96,-94,-92
-        db -90,-88,-85,-83,-81,-78,-76,-73,-71,-68,-65,-63,-60,-57,-54,-51
-        db -49,-46,-43,-40,-37,-34,-31,-28,-25,-22,-19,-16,-12,-9,-6,-3
+        db 127
 MTAB_END:
