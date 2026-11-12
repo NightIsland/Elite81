@@ -11,7 +11,7 @@
 ; O nothing; any command key leaves (P2e).  FUEL fills up 0.1 LY at a time at
 ; DKFP each while the cash lasts (F12's key 3, P2e); its price is that of a
 ; full tank.  An owned item shows OWNED; buying it, or without the cash,
-; does nothing.  A buy redraws the screen (as Elite).
+; does nothing (a full tank too).  A buy redraws the screen (as Elite).
 ;
 ; Equipment: one bit per item in EQUIP (CMDRX+4: saved by F13, cleared by
 ; MINIT): item n (1..4) is bit n-1 (EQ_BAY .. EQ_EEU).  Effects (in their
@@ -67,14 +67,19 @@ SHOP:   call HCUR               ; SYS = here (tech level, header)
         or a
         jr nz,.it
         ld hl,FUEL              ; fuel: fill up 0.1 LY at a time (F12)
+        ld d,0                  ; (0.1 LY bought)
 .f:     ld a,(hl)
         cp FUELMX
-        jr nc,.d
+        jr nc,.fe
         ld bc,DKFP
         call CRSUB
-        jr c,.d                 ; can't pay
+        jr c,.fe                ; can't pay
         inc (hl)
+        inc d
         jr .f
+.fe:    dec d                   ; nothing bought (full, or no cash): as an
+        jp m,.k                 ; owned item, no redraw
+        jr .d
 .it:    call EITEM
         jr nz,.k                ; owned
         call CRSUB
