@@ -33,7 +33,9 @@ GAME OVER restarts docked at Lave with a new commander.  In flight: O/P roll, Q/
 slower, M fire (keys read every frame; ZXpand+ joystick too; roll/pitch
 rates and ramps: the HANDLING constants in `src/flight.asm`); up to three
 ships (Cobra traders and pirates, Sidewinders, Vipers) attack or trade,
-stardust streams past.  F11: C opens the short-range
+stardust streams past.  P2a: an enemy that fires at you shows its beam for one
+update; a kill pays its bounty (pirates; traders nothing) and counts towards
+the rating (Harmless .. Elite); a jump keeps your energy and shields.  F11: C opens the short-range
 chart (flight pauses): O / P pick a star, row 0 shows "NAME d.d/f.f"
 (distance / fuel in light years), SPACE jumps there if it is in range (fuel
 falls by the distance; 7.0 LY at the start, refuel when docked), Q or
@@ -64,7 +66,7 @@ there, so it takes no room from the game (harness only; T1).
     python3 tools/test_ship.py --png build/ship_seq.png # F4 ship pipeline vs Python (~10 min; -n 200 is quicker)
     python3 tools/test_flight.py --png build/flight.png # F5 flight model, dust, schedule (~1 min)
     python3 tools/test_dash.py --png build/dash.png     # F6 dashboard and scanner (~1 min)
-    python3 tools/test_combat.py --png build/combat.png # F8 combat (~2 min)
+    python3 tools/test_combat.py --png build/combat.png # F8 combat, P2a beam, kills, rating (~3 min)
     python3 tools/test_galaxy.py --png build/galaxy.png  # F9 galaxy 1 vs Elite, chart, data screens, 4x5 font (-n 256: all; --scom scom32.asm: glyphs vs X3)
     python3 tools/test_market.py --png build/market.png  # F10 market vs Elite's formula, trading rules, screen
     python3 tools/test_hyper.py --png build/hyper.png    # F11 chart target, range, fuel, jump, arrival, flight picture after the chart

@@ -5,7 +5,10 @@
 ; Ship state in the spare bytes of each 36-byte block (ship.asm layout):
 ;   S_EXPL  1..$80 = exploding, frames since death; anything else = not
 ;           (0 from spawns and the station, $FF from FLINIT's empty slots)
-;   S_ENRG  energy (0 = dies this update);  S_ROLE 0 = trader, else hostile
+;   S_ENRG  energy (0 = dies this update)
+;   S_ROLE  bits 0-1 the spawn kind (0 Cobra trader, 1 Cobra pirate,
+;           2 Sidewinder, 3 Viper: BOUNTY's index), bit 7 set by our laser;
+;           0 = trader, else hostile
 ;   S_LCD   its laser's cooldown (frames);  S_SEED explosion cloud seed
 ; The station (T_CORIOLIS) takes no part: never hit, never steered.
 ;
@@ -20,6 +23,15 @@
 ;     (it dies, we take CDMG); hostile ships steer (TACT) and fire, in
 ;     CBIDLE from FLIP's wait (P1: shown and checked the next update)
 ;   we recharge (shields UFR, energy 1 per update); energy 0 -> game over
+;   an enemy that fired at us in the last CBIDLE (EFIRE): its beam, one ink
+;     line from the centre of its box drawn this update to the bottom centre
+;     of the view, kept in that buffer's record (CLAS+1..4) and erased by
+;     LASOFF two updates later, like our laser (P2a)
+;   a ship that dies (laser or collision) is a kill (P2a): BOUNTY by its
+;     spawn kind added to CASH (0.1 Cr), KILLS + 1, RATING from KILLS with
+;     Elite's thresholds (8 16 32 64 128 512 2560 6400 kills: Harmless,
+;     Mostly Harmless, Poor, Average, Above Average, Competent, Dangerous,
+;     Deadly, Elite = 0..8)
 ;   crosshair redrawn (ink)
 ; Damage to us (OUCH): DSHLD absorbs, the rest comes off DENRG (F6 shows
 ; both).
@@ -57,9 +69,10 @@
 ;   CBIDLE   tactics and collisions of the marked ships (F5's FLIPW, after
 ;            the picture is complete; P1)
 ;   CBSPN    set the spawn template UT's type and state (F5's spawner)
-;   LASOFF   erase our laser from DRAWBUF if it is there (STEPF, before the
-;            box clears; leaves GMODE paper if it did), unless CBUPD will
-;            fire and redraw it this update (P1)
+;   LASOFF   erase an enemy beam (P2a) and our laser from DRAWBUF if they
+;            are there (STEPF, before the box clears; leaves GMODE paper if
+;            it erased), our laser unless CBUPD will fire and redraw it this
+;            update (P1)
 ;   EXPDRAW  HL = S_TYPE of an exploding ship, DE = its box, BC = its F4c
 ;            cache: invalidate the cache, draw the cloud, write the box
 ;=============================================================================
@@ -102,7 +115,10 @@ CK      equ CBWS+36             ; scaling shifts
 EBOX    equ CBWS+37
 ESEED   equ CBWS+39
 CPEND   equ CBWS+40             ; slots whose TACT CBIDLE runs (P1)
-CLAS    equ CBWS                ; + DRAWBUF: 1 = our laser drawn there
+EFIRE   equ CBWS+41             ; slot bit of an enemy that fired (P2a)
+CLAS    equ CBWS                ; + DRAWBUF: bit 0 our laser drawn there,
+                                ; bit 1 an enemy beam (x0,y0,x1,y1 at +1)
+        ASSERT SCREEN>>8 > EFIRE-CBWS && (SCREEN_B-SCREEN)>>8 >= 5 && (SCREEN_B>>8)+4 < 256
         ASSERT CENX == $80
         ASSERT (CBWS & $FF) == 0 && SCREEN>>8 > 39 && (SCREEN_B>>8) < 256
         ASSERT (SLOTS & $FF) == 0 && SLOTS+NSLOT*SHIPSZ <= SLOTS+256
@@ -213,7 +229,47 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         ld l,a
         cp (SLOTS+NSLOT*SHIPSZ)&255
         jr nz,.h
-.nf:    ld hl,SLOTS             ; ---- each ship
+.nf:    ld hl,EFIRE             ; ---- an enemy's beam (P2a)
+        ld a,(hl)
+        ld (hl),0
+        or a
+        jr z,.nb
+        ld hl,(UBOX)            ; its box drawn this update
+.bx:    rra
+        jr c,.bf
+        inc l
+        inc l
+        inc l
+        inc l
+        jr .bx
+.bf:    ld a,(hl)               ; from the box centre (not drawn: no beam)
+        inc l
+        add a,(hl)
+        rra
+        ld b,a
+        inc l
+        ld a,(hl)
+        cp $FF
+        jr z,.nb
+        inc l
+        add a,(hl)
+        rra
+        ld c,a
+        ld de,CENX<<8|(VIEWH-1) ; to the bottom centre of the view
+        ld a,(DRAWBUF)
+        ld l,a
+        ld h,CLAS>>8
+        set 1,(hl)
+        inc l
+        ld (hl),b
+        inc l
+        ld (hl),c
+        inc l
+        ld (hl),d
+        inc l
+        ld (hl),e
+        call LINE
+.nb:    ld hl,SLOTS             ; ---- each ship
         ld a,1
 .sl:    ld (CBIT),a
         ld (CSHIP),hl
@@ -248,6 +304,39 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         ld l,a
         ld a,r
         ld (hl),a
+        dec l                   ; a kill (P2a): bounty by spawn kind
+        dec l
+        ld a,(hl)               ; S_ROLE
+        and 3
+        ld hl,BOUNTY
+        add a,l
+        ld l,a
+        ld c,(hl)
+        ld b,0
+        call CRADD
+        ld hl,(KILLS)
+        inc hl
+        ld (KILLS),hl
+        ld a,h                  ; rating (Elite's thresholds): >= 6400,
+        ld c,8                  ; 2560, 512, 256 kills by the high byte
+        cp 25
+        jr nc,.rt
+        dec c
+        cp 10
+        jr nc,.rt
+        dec c
+        cp 2
+        jr nc,.rt
+        dec c
+        or a
+        jr nz,.rt               ; 256..511: still Competent
+        ld a,l                  ; below: 128 64 32 16 8 by the top set bit
+.rb:    rla
+        jr c,.rt
+        dec c
+        jr nz,.rb
+.rt:    ld a,c
+        ld (RATING),a
         ld hl,BOOMS
         call SOUND
         jr .nx
@@ -262,7 +351,7 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         ld a,(CBIT)
         add a,a
         cp 1<<NSLOT
-        jr nz,.sl
+        jp nz,.sl
         ld a,(UFR)              ; ---- recharge: shields UFR, energy 1
         ld hl,DSHLD
         add a,(hl)
@@ -531,6 +620,8 @@ TACT:   ld hl,0                 ; CMAX = max |x|, |y|, |z| (low words)
         or a
         ret nz
         ld (hl),ECD
+        ld a,(CBIT)             ; its beam in the next CBUPD (P2a)
+        ld (EFIRE),a
         ld a,EDMG
                                 ; fall through
 ;---- OUCH: we take A damage: shields first, then energy ---------------------
@@ -646,7 +737,7 @@ HURT:   ld b,a
         xor a
         ld (hl),a
         inc l
-        set 0,(hl)
+        set 7,(hl)              ; S_ROLE: hostile, spawn kind kept (P2a)
         ret
 
 ;---- TYPEP: HL = CTYP entry for type A (keeps DE) ---------------------------
@@ -664,7 +755,18 @@ TYPEP:  ld l,a
 LASOFF: ld a,(DRAWBUF)
         ld l,a
         ld h,CLAS>>8
-        ld a,(hl)
+        bit 1,(hl)              ; P2a: an enemy beam, always erased
+        jr z,.l
+        res 1,(hl)
+        push hl
+        call LASDMG
+        pop hl
+        push hl
+        inc l
+        ld b,1
+        call LINES
+        pop hl
+.l:     ld a,(hl)
         or a
         ret z
         ld a,(FIREL)            ; P1: CBUPD fires again this update (M latched,
@@ -676,11 +778,7 @@ LASOFF: ld a,(DRAWBUF)
         cp b
         ret nc
 .e:     ld (hl),0
-        ld bc,0                 ; F7b: a held planet/sun under the lines
-        ld de,$FF00+VIEWH-1     ; must be redrawn: damage the whole view
-        call PLDMG              ; (architect, merge of F7b + F8)
-        ld a,GM_PAPER           ; whatever mode STEPF's dust left
-        call GMODE
+        call LASDMG
         ld hl,LLAS
         ld b,2
 LINES:  push bc
@@ -698,6 +796,13 @@ LINES:  push bc
         pop bc
         djnz LINES
         ret
+
+;---- LASDMG: before un-drawing lines -----------------------------------------
+LASDMG: ld bc,0                 ; F7b: a held planet/sun under the lines
+        ld de,$FF00+VIEWH-1     ; must be redrawn: damage the whole view
+        call PLDMG              ; (architect, merge of F7b + F8)
+        ld a,GM_PAPER           ; whatever mode STEPF's dust left
+        jp GMODE
 
 ;---- EXPDRAW ----------------------------------------------------------------
 EXPDRAW:
@@ -901,6 +1006,10 @@ EDIM:   push af
 SPTYP   db T_COBRA,T_COBRA,T_SIDEW,T_VIPER     ; trader, then pirates
 CTYP    db 128,24,114, 0,0,0, 64,32,64, 96,30,64 ; energy, attack speed,
                                         ; collision range max(2r, 64)
+BOUNTY  db 0,175,50,100            ; P2a, 0.1 Cr by spawn kind: trader, Cobra
+                                        ; pirate (Elite 17.5), Sidewinder (5.0),
+                                        ; Viper (10.0: Elite's are police, 0)
+        ASSERT (BOUNTY & $FF) <= 252
 LLAS    db 0,VIEWH-1,CENX-1,CENY, 255,VIEWH-1,CENX,CENY
 LCROSS  db CENX-10,CENY,CENX-4,CENY, CENX+4,CENY,CENX+10,CENY
         db CENX,CENY-8,CENX,CENY-3, CENX,CENY+3,CENX,CENY+8

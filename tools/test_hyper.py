@@ -81,6 +81,7 @@ for ws in ('SHIPWS', 'FLYWS', 'DUSTWS', 'PLWS', 'DASHWS', 'CBWS', 'CLIST', 'TOKI
 allow(S['GALWS'], S['GALWS'] + S['GALWSZ'])
 allow(S['MKTWS'], S['MKTWS'] + S['MKTWSZ'])
 allow(HW, HW + S['HYPWSZ'])
+allow(S['CMDRX'], S['CMDRX'] + S['CMDRXSZ'])            # P2a: MINIT clears the commander block
 allow(S['FCACHE0'], S['FCACHE0'] + 5 * S['CACHESZ'])
 allow(S['CACHE0'], S['CACHE0'] + 5 * S['CACHESZ'])
 allow(S['SV_FRAMES'], S['SV_FRAMES'] + 1)
@@ -372,6 +373,9 @@ dn = dist(G[cur], G[tgt])
 m.set_memory_block(S['CASH'], bytes([0x12, 0x34, 0x05, 0]))
 cargo = bytes(range(3, 20))
 m.set_memory_block(S['CARGO'], cargo)
+m.memory[S['DENRG']], m.memory[S['DSHLD']] = 77, 33      # P2a: kept on arrival
+wr16(S['KILLS'], 1234)
+m.memory[S['RATING']] = 5
 shown = SCR[bufidx()]
 ref, _, _ = chart_ref(shown)
 t_jump, n = open_at(near, ['SPACE'], dn)
@@ -392,8 +396,13 @@ for b in SCR:
 m.memory[S['DRAWBUF']] = SCR[1] >> 8
 call('FLINIT', guard=False)
 call('DINIT', guard=False)
+check('DINIT fills energy and shields', (m.memory[S['DENRG']], m.memory[S['DSHLD']]) == (255, 255))
 t_arr = call('HINIT', guard=False)
 check('arrival: HJUMP cleared', m.memory[S['HJUMP']] == 0)
+check('arrival: energy and shields as at the jump (P2a)',
+      (m.memory[S['DENRG']], m.memory[S['DSHLD']]) == (77, 33),
+      (m.memory[S['DENRG']], m.memory[S['DSHLD']]))
+check('arrival: kills and rating kept', (rd16(S['KILLS']), m.memory[S['RATING']]) == (1234, 5))
 check('arrival: commander kept', mem(S['CASH'], S['CASH'] + 4) == bytes([0x12, 0x34, 0x05, 0]) and
       mem(S['CARGO'], S['CARGO'] + 17) == cargo and rd16(FUEL) == 0)
 check('arrival: still the target', m.memory[S['CURSYS']] == tgt)
@@ -411,6 +420,8 @@ check('arrival: planet drawn', sum(map(sum, px)) > 200)
 call('FLINIT', guard=False)            # DEAD -> FLY: a new game again
 call('HINIT', guard=False)
 check('after arrival, FLY again = new game', (rd16(FUEL), m.memory[S['CURSYS']], rd16(S['CASH'])) == (70, 7, 1000))
+check('new game: commander extras clear (kills, rating)', mem(S['CMDRX'], S['CMDRX'] + S['CMDRXSZ']) ==
+      bytes(S['CMDRXSZ']))
 
 # ---- 6. every chart entry of several systems ------------------------------------------
 rnd = random.Random(5)

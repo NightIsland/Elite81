@@ -10,7 +10,8 @@
 ; Jump: fuel -= distance, the target becomes current (SETCUR), a tunnel of
 ; EOR-filled rectangles r = 2..54 over the chart (concentric rings), then
 ; FLY starts the system afresh with HJUMP set.  Arrival (HINIT): new market
-; (MFLUCT from R, MKMKT), bodies placed by PLINIT, then planet and station
+; (MFLUCT from R, MKMKT), energy and shields as they were at the jump (P2a:
+; Elite, no refill), bodies placed by PLINIT, then planet and station
 ; moved 32,768 further out (station z 34,768: outside the safe zone; planet
 ; r ~37 px; the sun stays where PLINIT puts it).
 ; Fuel: 0.1 LY as Elite (FUELMX 7.0 LY at a new game); refuelling is F12's.
@@ -62,6 +63,8 @@ HINIT:  ld hl,HJUMP
         ld (MFLUCT),a
         call MKMKT
         call CBINIT
+        ld hl,(HKEEP)           ; P2a: no free refill (DINIT's 255 undone)
+        ld (DENRG),hl
         ld hl,PPOS+S_Z+1        ; planet and station 32,768 further out
         set 7,(hl)              ; (ASSERT above)
         ld hl,STBLK+S_Z+1
@@ -117,6 +120,8 @@ HUPD:   call FLIPW
         sub l
         jr c,.k
         ld (FUEL),a
+        ld hl,(DENRG)           ; P2a: energy and shields kept for arrival
+        ld (HKEEP),hl
         call GFIRST             ; the target's number: walk the galaxy to
 .w:     push bc                 ; its x, y (GFIRST's LDIR leaves B = 0)
         call GNEXT
@@ -260,5 +265,6 @@ HMARK:  ld a,GM_EOR
         jp TNUMD
 
 HJUMP   db 0                    ; 1 = FLY is starting after a jump
+HKEEP   dw 0                    ; DENRG, DSHLD at the jump (P2a)
 
 HYPER_END:

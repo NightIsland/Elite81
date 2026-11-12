@@ -20,7 +20,8 @@
 ; / down, P buy, O sell, SPACE done.  The cursor is an EOR ">" in column 0.
 ;
 ; Entry points                                              Clobbers
-;   MINIT    new commander: 100.0 Cr, empty hold, MFLUCT 0, then MKMKT  all
+;   MINIT    new commander: 100.0 Cr, empty hold, MFLUCT 0, HYPWS and
+;            CMDRX clear (P2a), then MKMKT                              all
 ;   MKMKT    market of the system in SYS (SECO) at MFLUCT -> MKT        all
 ;   MARKET   market screen and trading until SPACE; needs SYS = the
 ;            current system (after CHART call SETCUR again)  all but IX,IY
@@ -59,9 +60,9 @@ MCX     equ 4                   ; column -> pixels (SCPX)
 
 MARKET_START:
 
-MINIT:  ld hl,MKTWS
-        ld de,MKTWS+1
-        ld bc,MKTWSZ-1
+MINIT:  ld hl,MKTWS             ; the whole commander block, HYPWS and
+        ld de,MKTWS+1           ; CMDRX too (P2a: kills, rating)
+        ld bc,CMDRX+CMDRXSZ-MKTWS-1
         ld (hl),b
         ldir
         ld hl,1000

@@ -13,6 +13,11 @@ recharge, death -> DEAD; tactics: hostile ships turn to face us (and away
 when fleeing), fire only when aligned, in range and outside the safe zone,
 traders fly straight; AY detection and silence without one; writes outside
 the allowed areas; T-states of STEPF + CBUPD with 0-3 attackers.
+P2a: an enemy's shot draws its beam (box centre -> bottom centre) in the next
+update's buffer only, erased two updates later in both buffers (a held planet
+under it repaired: compared with a run whose shot drew no beam); kills pay the
+bounty by spawn kind (also after the trader/pirate is shot: bit 7 of S_ROLE)
+and by collision, count KILLS; RATING at every Elite threshold.
 Usage: test_combat.py [--p build/test.p] [--sym build/test.sym] [--png out.png]"""
 import argparse, math, random, re
 import _vendorpath  # noqa: F401  (prebuilt z80 if not installed)
@@ -82,6 +87,9 @@ for ws in ('SHIPWS', 'FLYWS', 'DUSTWS', 'PLWS', 'DASHWS', 'CBWS'):
     allow(S[ws], S[ws] + 256)
 allow(S['FCACHE0'], S['FCACHE0'] + 5 * CSZ)
 allow(C0, C0 + NSLOT * CSZ)
+allow(S['CASH'], S['CASH'] + 4)                         # P2a: bounties
+allow(S['CMDRX'], S['CMDRX'] + S['CMDRXSZ'])            # P2a: KILLS, RATING
+allow(S['HWN'], S['HWN'] + 512)                         # F7b sun half-widths, states (planet on)
 LOW = (0x4009, 0xC000)
 
 def call(label, guard=True, **regs):
@@ -521,6 +529,157 @@ for u in range(6):
     b = 1 - bufidx()
     okx.append(ink(b, S['CENX'] - 7, S['CENY']) and ink(b, S['CENX'], S['CENY'] - 5))
 check('crosshair drawn (ink) in every update', all(okx), okx)
+
+# ---- P2a: enemy beam ----------------------------------------------------------------------------
+def unit(v):
+    l = math.sqrt(sum(c * c for c in v))
+    return [c / l for c in v]
+def facing(p):
+    n = unit([-c for c in p])
+    r = [0, 1, 0]
+    d = sum(a_ * b_ for a_, b_ in zip(r, n))
+    return axes_from(n, unit([a_ - d * b_ for a_, b_ in zip(r, n)]))
+def bufs(): return (mem(SCR[0], SCR[0] + SSIZE), mem(SCR[1], SCR[1] + SSIZE))
+def on_seg(x, y, x0, y0, x1, y1):
+    dx, dy = x1 - x0, y1 - y0
+    t = max(0, min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy or 1)))
+    return math.hypot(x0 + t * dx - x, y0 + t * dy - y) <= 0.75
+EBOT = (S['CENX'], VH - 1)
+nbeam = 0
+def wr24(ad, v):
+    for j in range(3):
+        m.memory[ad + j] = (v >> (8 * j)) & 255
+# the last case: a held planet (r ~60 px, centre at the top of the view) whose outline the beam
+# crosses, the ship inside its inner box (its box clears don't repaint it): only LASOFF's PLDMG
+# can repair the outline after the beam's erase
+for case, (p, planet) in enumerate((([300, 150, 1500], False), ([-420, -90, 1200], True),
+                                    ([60, 200, 900], True), ([-700, 300, 2600], False),
+                                    ([0, 122, 1200], [0, 4915, 34952]))):
+    reset(bool(planet))
+    m.memory[S['STBLK'] + O['S_Z'] + 1] |= 0x80     # station far: outside the safe zone
+    if isinstance(planet, list):
+        for k in range(3):
+            wr24(S['PPOS'] + 3 * k, planet[k])
+    m.memory[S['DSHLD']] = m.memory[S['DENRG']] = 255
+    put_ship(0, p, ax=facing(p), typ=T_SW, role=1)
+    put_ship(1, [2500, -600, 5000], typ=T_COBRA, role=0)   # something else on screen
+    fired = None
+    for u in range(12):
+        sh = m.memory[S['DSHLD']]
+        update()
+        if m.memory[S['EFIRE']]:
+            fired = u
+            break
+    check('beam: the enemy fires', fired is not None and m.memory[S['EFIRE']] == 1, case)
+    check('beam: it hit us', m.memory[S['DSHLD']] < 255, case)
+    sn = snapshot()
+    m.memory[S['EFIRE']] = 0                    # control: the same shot, no beam
+    ctrl = []
+    for _ in range(4):
+        update()
+        ctrl.append(bufs())
+    restore(sn)
+    bi = bufidx()
+    update()                                    # the beam, in buffer bi
+    rec = [m.memory[S['CBWS'] + (SCR[bi] >> 8) + k] for k in range(5)]
+    box = [m.memory[S['BOXES'] + bi * NSLOT * 4 + k] for k in range(4)]
+    x0, y0 = (box[0] + box[1]) // 2, (box[2] + box[3]) // 2
+    check('beam: record', rec == [2, x0, y0, EBOT[0], EBOT[1]] and m.memory[S['EFIRE']] == 0,
+          (case, rec, box))
+    cur = bufs()
+    diff = [(i % 32 * 8 + bit, i // 32) for i in range(VH * 32) if cur[bi][i] != ctrl[0][bi][i]
+            for bit in range(8) if (cur[bi][i] ^ ctrl[0][bi][i]) & (0x80 >> bit)]
+    check('beam: drawn from the box centre to the bottom centre (ink)',
+          ink(bi, x0, y0) and ink(bi, *EBOT) and diff and
+          all(on_seg(x, y, x0, y0, *EBOT) for x, y in diff), (case, len(diff)))
+    check('beam: only in the buffer drawn', cur[1 - bi] == ctrl[0][1 - bi], case)
+    nbeam += len(diff)
+    for k in range(1, 4):
+        update()
+        if k >= 2:                              # the beam's buffer redrawn
+            check('beam: erased, both buffers as with no beam', bufs() == ctrl[k], (case, k))
+    check('beam: record cleared', m.memory[S['CBWS'] + (SCR[bi] >> 8)] & 2 == 0, case)
+# our laser and a beam in the same buffer, M held (LASOFF keeps our laser, erases the beam)
+reset(True)
+m.memory[S['STBLK'] + O['S_Z'] + 1] |= 0x80
+m.memory[S['DSHLD']] = m.memory[S['DENRG']] = 255
+p = [250, 120, 1400]
+put_ship(0, p, ax=facing(p), typ=T_VIP, role=1, energy=250)
+for u in range(12):
+    update(fire=True)
+    if m.memory[S['EFIRE']]:
+        break
+sn = snapshot()
+m.memory[S['EFIRE']] = 0
+ctrl = []
+for _ in range(4):
+    update(fire=True)
+    ctrl.append(bufs())
+restore(sn)
+got = []
+for _ in range(4):
+    update(fire=True)
+    got.append(bufs())
+check('beam + our laser held: same as no beam after its erase', got[2:] == ctrl[2:] and got[0] != ctrl[0])
+print(f"enemy beam: {nbeam} pixels over 4 shots, drawn one update, erased in both buffers")
+
+# ---- P2a: kills, bounties, rating ------------------------------------------------------------------
+def cash(): return int.from_bytes(mem(S['CASH'], S['CASH'] + 4), 'little')
+BNT = [m.memory[S['BOUNTY'] + k] for k in range(4)]
+check('bounties (0.1 Cr): trader 0, Cobra pirate 17.5, Sidewinder 5.0, Viper 10.0', BNT == [0, 175, 50, 100], BNT)
+KILLS, RATING = S['KILLS'], S['RATING']
+for kind, typ in enumerate((T_COBRA, T_COBRA, T_SW, T_VIP)):
+    for how in ('laser', 'collision'):
+        reset()
+        m.set_memory_block(S['CASH'], (12345).to_bytes(4, 'little'))
+        wr16(KILLS, 41)
+        if how == 'laser':
+            put_ship(0, [0, 0, 700], typ=typ, role=kind, energy=LD)
+            update(); update()
+            m.memory[S['UFR']] = 4
+            press('M')
+            call('KEYFR')
+            call('STEPF')
+            cb()
+            check('laser kill: role turned hostile, kind kept', get(0, 'S_ROLE') == 0x80 | kind, get(0, 'S_ROLE'))
+        else:
+            put_ship(0, [0, 0, 40], typ=typ, role=kind, energy=90)
+            m.memory[S['UFR']] = 4
+            cb(); cb()
+        check(f'kill ({how}) explodes', get(0, 'S_EXPL') == 1, (kind, how))
+        check(f'kill ({how}): bounty', cash() == 12345 + BNT[kind], (kind, how, cash()))
+        check(f'kill ({how}): KILLS + 1', rd16(KILLS) == 42, (kind, how, rd16(KILLS)))
+        n0, c0 = rd16(KILLS), cash()
+        cb()                                    # exploding: no second kill
+        check('exploding ship: no second kill', (rd16(KILLS), cash()) == (n0, c0))
+# a trader shot (role $80) pays nothing; a station never counts
+reset()
+put_ship(0, [0, 0, 700], typ=T_COBRA, role=0x80, energy=0)
+put_ship(1, [0, 300, 3000], typ=T_COR, role=0, energy=0)
+wr16(KILLS, 0)
+c0 = cash()
+cb()
+check('shot trader: no bounty, a kill', cash() == c0 and rd16(KILLS) == 1)
+EDGES = [(1, 0), (7, 0), (8, 1), (15, 1), (16, 2), (31, 2), (32, 3), (63, 3), (64, 4), (127, 4),
+         (128, 5), (255, 5), (256, 5), (511, 5), (512, 6), (2559, 6), (2560, 7), (6399, 7), (6400, 8),
+         (9999, 8), (65535, 8)]
+def rating(k): return sum(k >= t for t in (8, 16, 32, 64, 128, 512, 2560, 6400))
+for k, want in EDGES:
+    reset()
+    wr16(KILLS, k - 1)
+    m.memory[RATING] = 0x55
+    put_ship(0, [0, 0, 900], typ=T_SW, role=2, energy=0)
+    cb()
+    check('rating', rd16(KILLS) == k and m.memory[RATING] == want == rating(k), (k, m.memory[RATING], want))
+for k in range(1, 700):                         # every kill count up to 700, a sample beyond
+    reset()
+    wr16(KILLS, k - 1)
+    put_ship(0, [0, 0, 900], typ=T_SW, role=2, energy=0)
+    cb()
+    if m.memory[RATING] != rating(k):
+        check('rating (all counts)', False, (k, m.memory[RATING]))
+        break
+print("kills: bounty by spawn kind (laser and collision), KILLS, RATING at every threshold")
 
 # ---- T-states: STEPF + CBUPD with 0-3 attackers -------------------------------------------------
 print("T-states per update (4 frames, ships at z 400-1500 attacking, planet off; M held):")

@@ -80,6 +80,14 @@ MKTWS    equ $B840                      ; fluctuation, cash, cargo, market,
 HYPWS    equ $B880                      ; fuel, chart cursor, target (8 bytes;
                                         ; provisional, from the pool)
 
+; ---- commander extras (phase 2; F13 saves $B840-$B89F) ----------------------
+CMDRX    equ $B888                      ; $B888-$B89F, cleared at a new game
+CMDRXSZ  equ 24                         ; (MINIT)
+KILLS    equ CMDRX                      ; P2a: kills (word)
+RATING   equ CMDRX+2                    ; P2a: 0 Harmless .. 8 Elite
+                                        ; +3 legal, +4 equipment (F15),
+                                        ; +5 missiles: reserved
+
 ; ---- dashboard (F6) ----------------------------------------------------------
 DASHWS   equ $AC00                      ; inputs, per-buffer last-drawn state
 
