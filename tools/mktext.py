@@ -60,7 +60,9 @@ TOKENS = [
     # " CR" (numbers printed by dock.asm), a blank row, the key help
     ('DOCK', 'FUEL: '),
     ('DOCK2', ' LIGHT YEARS{NL}CASH:'),
-    ('DOCK3', ' CR{NL}{NL}1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH'),
+    ('DOCK3', ' CR{NL}{NL}'),
+    ('DKHLP', '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH'),   # key help: menu
+    ('DKCHH', 'O/P:SELECT  Q/A/SPACE:DONE'),                    # chart from the menu
 ]
 NAMES = {n: i for i, (n, _) in enumerate(TOKENS) if n}
 END = 96

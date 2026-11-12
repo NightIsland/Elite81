@@ -192,13 +192,14 @@ def text(px, col, row, s):              # 4x5 (SCHR, F9c), EOR: 64 columns, 6-li
         assert col <= 64, s
 def tenths(v): return f"{v // 10}.{v % 10}"
 HELP = '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH'
-def bottom_model(fuel, cr):             # rows DROW..: fuel, cash, blank, key help
+CHH = 'O/P:SELECT  Q/A/SPACE:DONE'
+def bottom_model(fuel, cr, help=HELP):  # rows DROW..: fuel, cash, blank, key help
     px = [[0] * 256 for _ in range(NL)]
     text(px, 0, DROW, f'FUEL: {tenths(fuel)} LIGHT YEARS')
     text(px, 0, DROW + 1, 'CASH:')
     c = tenths(cr)
     text(px, S['DCASH'] - len(c), DROW + 1, c + ' CR')
-    text(px, 0, DROW + 3, HELP)
+    text(px, 0, DROW + 3, help)
     return tobytes(px)[VSIZE:]
 GL = mktext.glyphs()
 SGLY = {tuple(g): c for c, g in fontdata.SMALL.items() if c in GL}
@@ -403,7 +404,13 @@ cur = 0
 for steps, leave in (([1], 8), ([1, 1, 2], 4), ([2], 16), ([], 16), ([1] * (len(vis) + 1), 8)):
     seq = iter(steps + [leave])
     fuel0, cur0 = rd16(FUEL), m.memory[S['CURSYS']]
-    stop, t_cht = key(2, mkey=lambda: next(seq), stops=(WAIT, S['FLY']))
+    seen = []
+    def mk():
+        if not seen:                    # chart up: its own key help below it
+            seen.append(mem(DB + VSIZE, DB + SSIZE) == bottom_model(fuel0, cash(), CHH))
+        return next(seq)
+    stop, t_cht = key(2, mkey=mk, stops=(WAIT, S['FLY']))
+    check(f'chart {steps}: chart key help while it is up', seen == [True], [ocr(DB, r) for r in range(DROW, DROW + 4)])
     k = sum(1 if s == 1 else -1 for s in steps) % len(vis)
     tgt = vis[k]
     check(f'chart {steps}+{leave}: no jump', stop == WAIT and rd16(FUEL) == fuel0 and m.memory[S['CURSYS']] == cur0)
@@ -478,6 +485,22 @@ for roll, x, sp, want in ((0.0, 0, 12, 'dock'), (math.pi, 6, 12, 'dock'), (math.
     if stop == S['DOCK']:
         stop, t_dock = run(S['DOCK'], (WAIT,), call=False, guard=False)
         check('DOCK -> docked menu', stop == WAIT and m.memory[S['HUPD.q'] + 1] == 8)
+
+# ---- 7b. FLY clears both buffers whichever one DRAWBUF is (GAME OVER, docking, a jump) ----
+for start in (0, 1):
+    for b in SCR:
+        m.set_memory_block(b, bytes(rnd.randrange(256) for _ in range(SSIZE)))
+    m.memory[S['DRAWBUF']] = SCR[start] >> 8
+    m.memory[S['HJUMP']] = 0
+    m.memory[S['DKLAU']] = 0
+    stop, _ = run(S['FLY'], (WAIT,), call=False, guard=False)
+    other = SCR[0] if m.memory[S['DRAWBUF']] == SCR[1] >> 8 else SCR[1]
+    check(f'FLY from buffer {"AB"[start]}: docked, other view clear', stop == WAIT and
+          mem(other, other + VSIZE) == bytes([BG]) * VSIZE)
+    m.memory[S['STEPF']] = m.memory[S['STEPF']]
+    stop, _ = key(5, stops=(S['STEPF'],))
+    check(f'launch from buffer {"AB"[start]}: both views clear at the first update', stop == S['STEPF'] and
+          all(mem(b, b + VSIZE) == bytes([BG]) * VSIZE for b in SCR))
 
 # ---- 8. arrival: F11's -----------------------------------------------------------------
 m.memory[S['HJUMP']] = 1

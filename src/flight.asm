@@ -123,7 +123,9 @@ FLY:    di
         ld sp,STACKTOP
         call MKSQ
         call MKRECIP
-        ld c,0                  ; clear both buffers, then draw into B
+        ld a,SCREEN>>8          ; clear both buffers, then draw into B (A
+        ld (DRAWBUF),a          ; first: after docking, a jump or GAME OVER
+        ld c,0                  ; DRAWBUF may already be B, F12)
         ld a,NLINES
         call CLRLINES
         ld a,SCREEN_B>>8

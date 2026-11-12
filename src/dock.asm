@@ -18,7 +18,8 @@
 ; Docked (DOCKED): one buffer, drawn while shown; all text 4x5 (F9c) through
 ; TXAT/TPRINT/TNL.  View: data on the target system (F11's HTX; set to the
 ; current system on docking).  Text rows 19..22 (the dashboard's lines):
-; fuel, cash, a blank row, the key help.  Keys 1..5 (one port row, like
+; fuel, cash, a blank row, the key help of the screen on show (the chart's
+; while it is up; the market draws its own).  Keys 1..5 (one port row, like
 ; Elite's function keys):
 ;   1 MARKET  F10's screen (SETCUR first; it covers all lines: redrawn after)
 ;   2 CHART   F11's chart session (HUPD.chart): O / P choose a target, which
@@ -99,7 +100,8 @@ DOCKED: call DISPON             ; (a new game: the display is not on yet)
         ld (SHOWBUF+1),a
         ld hl,(CURX)            ; target: here
         ld (HTX),hl
-.all:   call .bot
+.all:   ld a,TK_DKHLP           ; the menu's key help
+        call .bot
 .dat:   call GFIRST             ; data on the target: walk the galaxy to it
 .w:     call GNEXT
         ld hl,(SYSX)
@@ -127,8 +129,10 @@ DOCKED: call DISPON             ; (a new game: the display is not on yet)
         jr .all
 .k2:    rra
         jr nc,.k3
-        call HUPD.chart         ; 2: chart, then data on the target
-        jr .dat
+        ld a,TK_DKCHH           ; 2: chart (its own key help), then data on
+        call .bot               ; the target
+        call HUPD.chart
+        jr .all
 .k3:    rra
         jr c,.dat               ; 3: data
         rra
@@ -144,7 +148,8 @@ DOCKED: call DISPON             ; (a new game: the display is not on yet)
         jr .fd
 .f1:    inc (hl)
         jr .f
-.fd:    call .bot
+.fd:    ld a,TK_DKHLP
+        call .bot
         jr .key
 .lau:   ld a,4                  ; 5: launch.  F11's chart back to flight
         ld (HUPD.q+1),a
@@ -155,8 +160,9 @@ DOCKED: call DISPON             ; (a new game: the display is not on yet)
         call DTUN
         jp FLY
 
-; .bot: lines VIEWH.. cleared; fuel, cash, key help (rows DROW..DROW+3)
-.bot:   ld c,VIEWH
+; .bot: lines VIEWH.. cleared; fuel, cash, key help token A (rows DROW..)
+.bot:   ld (.hl+1),a            ; SMC
+        ld c,VIEWH
         ld a,NLINES-VIEWH
         call CLRLINES
         ld bc,DROW
@@ -170,7 +176,9 @@ DOCKED: call DISPON             ; (a new game: the display is not on yet)
         ld e,1
         ld a,DCASH
         call MNUMC
-        ld a,TK_DOCK3           ; " CR", a blank row, the key help
+        ld a,TK_DOCK3           ; " CR", a blank row
+        call TPRINT
+.hl:    ld a,0                  ; SMC: the key help
         jp TPRINT
 
 DTUN:   ld a,GM_EOR             ; F11's tunnel in EOR

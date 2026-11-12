@@ -5,7 +5,7 @@
 ;=============================================================================
 
 TEND     equ 96
-NTOK     equ 90
+NTOK     equ 92
 CC_END    equ 96
 CC_NL     equ 97
 CC_NAME   equ 98
@@ -42,6 +42,8 @@ TK_ITEM   equ 181
 TK_DOCK   equ 215
 TK_DOCK2  equ 216
 TK_DOCK3  equ 217
+TK_DKHLP  equ 218
+TK_DKCHH  equ 219
 
 TEXT_START:
 PAIRS:
@@ -238,10 +240,15 @@ TOKTAB:
 ; 216:  LIGHT YEARS{NL}CASH:
         db 0,49,46,44,45,57,0,62,42,74,56,97,40,38,56,45
         db 14,96
-; 217:  CR{NL}{NL}1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH
-        db 0,40,55,97,97,29,14,75,55,48,42,57,0,0,30,14
-        db 40,45,74,57,0,0,31,14,41,81,38,0,0,32,14,43
-        db 58,42,49,0,0,33,14,85,58,51,40,45,96
+; 217:  CR{NL}{NL}
+        db 0,40,55,97,97,96
+; 218: 1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH
+        db 29,14,75,55,48,42,57,0,0,30,14,40,45,74,57,0
+        db 0,31,14,41,81,38,0,0,32,14,43,58,42,49,0,0
+        db 33,14,85,58,51,40,45,96
+; 219: O/P:SELECT  Q/A/SPACE:DONE
+        db 52,24,53,14,56,42,65,40,57,0,0,54,24,38,24,56
+        db 53,38,69,14,41,95,42,96
 TEXT_END:
 
 ; F9c font (4x5 only): 42 glyphs (:()>-/.0123456789ABCDEFGHIKLMNOPQRSTUVWXYZ), space skipped
