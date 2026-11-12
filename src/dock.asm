@@ -3,10 +3,14 @@
 ;
 ; Docking (DKUPD, FLY's loop in place of CBUPD): while the station is in a
 ; slot (PLSAFE) and nearer than DKR (= 2r: DRAWSHIP stops drawing it there)
-; in every axis, Elite's checks (ISDK) decide:
+; in every axis, we dock if all of these hold (Elite's ISDK, made stricter
+; after the user's play test, 12 Nov; constants in DOCKING below):
+;   it is ahead (z > 0) and we are slower than DKFAST
+;   the slot is horizontal: |roof x| >= DKHOR/64 (~20 deg)
 ;   its nose (slot) points at us within ~27 deg: nose z <= -58/64
-;   it is ahead within the cone |x|, |y| < z/2 (26.6 deg, as disc Elite)
-;   the slot is horizontal within ~34 deg: |roof x| >= 53/64
+;   we are on the slot's axis: |P.side| < DKSIDE, |P.roof| < DKROOF units
+;   (P = the station's position; in the station's frame, so where we are
+;   relative to the slot, not where it is on screen)
 ; All pass: dock (DOCK: tunnel, then the docked menu).  Else, as Elite: at
 ; speed >= DKSLOW we crash (energy 0: CBUPD shows GAME OVER); slower, we
 ; take DKDMG and bounce (speed 0, station 256 further ahead).
@@ -39,6 +43,13 @@
 DKR     equ 176                 ; 2r of the Coriolis (88): not drawn nearer
 DKSLOW  equ 5                   ; failed docking at this speed or more: crash
 DKDMG   equ 16                  ; slower: this damage and a bounce
+; ---- DOCKING: tune here (user, 12 Nov: Elite's checks were too forgiving)
+DKFAST  equ 16                  ; dock only below this speed (40%; top 40)
+DKHOR   equ 60                  ; |roof x| >= DKHOR/64: slot within ~20 deg
+                                ; of horizontal (Elite: 80/96, ~34 deg)
+DKSIDE  equ 10                  ; on the slot's axis: |P.side| < DKSIDE and
+DKROOF  equ 20                  ; |P.roof| < DKROOF units (the slot is
+                                ; +-4 x +-12: Coriolis 10 x 30 x 0.3875)
 DKBEH   equ 400                 ; launch: the station this far behind us
 DKFP    equ 2                   ; fuel: 0.2 Cr per 0.1 LY (Elite)
 DCASH   equ 17                  ; cash ends before this column (row 17)
@@ -172,22 +183,15 @@ DKUPD:  ld a,(PLSAFE)
         ld hl,(STPTR)           ; in a slot: 16-bit words exact
         call DCO
         jp c,CBUPD
-        ld b,a                  ; |x|
         call DCO
         jp c,CBUPD
-        ld c,a                  ; |y|
         call DCO
         jp c,CBUPD              ; near: dock or crash.  HL = block + S_SIDE
         bit 7,d
         jr nz,.bad              ; behind us
-        srl a
-        ld e,a                  ; z/2
-        ld a,b
-        cp e
-        jr nc,.bad              ; |x| >= z/2
-        ld a,c
-        cp e
-        jr nc,.bad
+        ld a,(USPEED)
+        cp DKFAST
+        jr nc,.bad              ; too fast to dock
         ld a,l
         add a,S_ROOF+1-S_SIDE
         ld l,a
@@ -195,14 +199,38 @@ DKUPD:  ld a,(PLSAFE)
         or a
         jp p,$+5
         neg
-        cp 53
+        cp DKHOR
         jr c,.bad               ; slot not horizontal
         ld a,l
         add a,S_NOSE+5-S_ROOF-1
         ld l,a
         ld a,(hl)               ; nose z (high byte)
         add a,57
-        jp m,DOCK               ; <= -58: the slot faces us
+        jp p,.bad               ; > -58: the slot doesn't face us
+        ld hl,(STPTR)           ; on the slot's axis: P/2 into DQ, then
+        ld de,DQ                ; |P.side|, |P.roof| (station frame)
+        ld b,3
+.q:     ld c,(hl)
+        inc hl
+        ld a,(hl)
+        inc hl
+        inc hl
+        sra a
+        rr c
+        ld a,c
+        ld (de),a
+        inc de
+        djnz .q
+        ld de,DKSIDE*32         ; (HL = block + S_SIDE)
+        call DDOT
+        jr nc,.bad
+        ld hl,(STPTR)
+        ld a,l
+        add a,S_ROOF
+        ld l,a
+        ld de,DKROOF*32
+        call DDOT
+        jp c,DOCK
 .bad:   ld a,(USPEED)
         cp DKSLOW
         jr c,.bump
@@ -220,8 +248,8 @@ DKUPD:  ld a,(PLSAFE)
         call OUCH
         jp CBUPD
 
-; DCO: A = |16-bit word at HL| if < DKR (NC), else Carry; D bit 7 = its
-; sign; HL += 3.  Clobbers E
+; DCO: NC if |16-bit word at HL| < DKR, else Carry; D bit 7 = its sign;
+; HL += 3.  Clobbers A, E
 DCO:    ld e,(hl)
         inc hl
         ld a,(hl)
@@ -243,6 +271,47 @@ DCO:    ld e,(hl)
         ccf
         ret
 
+; DDOT: HL -> an axis (3 words, 2.14) of the station block, DE = limit x 32.
+; Carry if |sum of DQ[i] * axis high byte[i]| (= 32 |P.axis|) < DE.
+; Clobbers all and HL'.
+DDOT:   push de
+        ld de,DQ
+        exx
+        ld hl,0                 ; HL' = sum
+        exx
+        ld a,3
+.l:     push af
+        inc hl
+        ld b,(hl)               ; axis high byte
+        inc hl
+        ld a,(de)
+        inc de
+        push hl
+        push de
+        ld c,a
+        call MULS               ; |B| <= 65, |C| <= 88
+        push hl
+        exx
+        pop de
+        add hl,de
+        exx
+        pop de
+        pop hl
+        pop af
+        dec a
+        jr nz,.l
+        exx
+        push hl
+        exx
+        pop hl
+        bit 7,h
+        call nz,NEGHL
+        pop de
+        or a
+        sbc hl,de
+        ret
+
 DKLAU   db 0                    ; 1 = FLY is starting after a launch
+DQ      ds 3                    ; P/2 (DKUPD)
 
 DOCK_END:

@@ -42,6 +42,7 @@ SCR = (S['SCREEN'], S['SCREEN_B'])
 CENX, CENY = S['CENX'], S['CENY']
 FUEL, HTX, CASH = S['FUEL'], S['HTX'], S['CASH']
 DKR, DKSLOW, DKDMG, DKBEH, DKFP = (S[k] for k in ('DKR', 'DKSLOW', 'DKDMG', 'DKBEH', 'DKFP'))
+DKFAST, DKHOR, DKSIDE, DKROOF = (S[k] for k in ('DKFAST', 'DKHOR', 'DKSIDE', 'DKROOF'))
 SZ, SNOSE, SSIDE = S['S_Z'], S['S_NOSE'], S['S_SIDE']
 DROW, WAIT = S['DROW'], S['DOCKED.wait']
 
@@ -220,12 +221,13 @@ def tunnel(px):
             for xx in range(CENX - 2 * r, CENX + 2 * r):
                 px[yy][xx] ^= 1
 
-def dk_model(pos, roofx, nosez, speed):
+def dk_model(pos, axes, speed):
     if not all(abs(v) < DKR for v in pos):
         return 'far'
-    x, y, z = pos
-    rh, nh = roofx >> 8, nosez >> 8
-    ok = z > 0 and abs(x) < z >> 1 and abs(y) < z >> 1 and abs(rh) >= 53 and nh + 57 < 0
+    rh, nh = axes[1][0] >> 8, axes[2][2] >> 8
+    def dot(ax): return abs(sum((p >> 1) * (c >> 8) for p, c in zip(pos, ax)))
+    ok = (pos[2] >= 0 and speed < DKFAST and abs(rh) >= DKHOR and nh + 57 < 0
+          and dot(axes[0]) < 32 * DKSIDE and dot(axes[1]) < 32 * DKROOF)
     return 'dock' if ok else 'crash' if speed >= DKSLOW else 'bump'
 
 def rotation():                         # random 2.14 axes [side, roof, nose]
@@ -265,7 +267,7 @@ def dk_case(pos, axes, speed, safe=1, shield=None, energy=None):
     m.memory[S['DSHLD']], m.memory[S['DENRG']] = sh, en
     sn = snapshot()
     stop, t = run(S['DKUPD'], (S['CBUPD'], S['DOCK']))
-    want = 'far' if not safe else dk_model(pos, axes[1][0], axes[2][2], speed)
+    want = 'far' if not safe else dk_model(pos, axes, speed)
     counts[want] += 1
     (tfar if want == 'far' else tnear).append(t)
     after = snapshot()
@@ -286,7 +288,8 @@ def dk_case(pos, axes, speed, safe=1, shield=None, energy=None):
         exp = snapshot()
         restore(sn)
     diff = [hex(0x4000 + i) for i in range(len(exp)) if exp[i] != after[i]
-            and not 0x7F80 <= 0x4000 + i < 0x8000]          # (stack)
+            and not 0x7F80 <= 0x4000 + i < 0x8000           # (stack, DQ)
+            and not S['DQ'] <= 0x4000 + i < S['DQ'] + 3]
     check(f'{want} {pos} roof {axes[1][0]} nose {axes[2][2]} speed {speed} sh {sh} en {en}',
           stop == (S['DOCK'] if want == 'dock' else S['CBUPD']) and not diff, (hex(stop), diff[:6]))
     return want
@@ -296,37 +299,39 @@ for i in range(a.n):
     if k == 0:                          # anywhere near, any pose
         pos = [rnd.randint(-300, 300) for _ in range(3)]
         axes = rotation()
-    elif k == 1:                        # in the cone, pose by its high bytes
+    elif k == 1:                        # near the axis, pose by its high bytes
         z = rnd.randint(1, DKR + 10)
-        pos = [rnd.randint(-(z >> 1) - 3, (z >> 1) + 3), rnd.randint(-(z >> 1) - 3, (z >> 1) + 3), z]
-        axes = rotation()
-        axes[1][0] = rnd.randint(-16640, 16640)
-        axes[2][2] = rnd.randint(-16640, 16640)
+        pos = [rnd.randint(-25, 25), rnd.randint(-25, 25), z]
+        axes = faced(rnd.uniform(-0.6, 0.6) + rnd.choice((0, math.pi)))
+        axes[1][0] = rnd.choice((rnd.randint(-16640, 16640), rnd.randint(14000, 16640) * rnd.choice((1, -1))))
+        axes[2][2] = rnd.choice((rnd.randint(-16640, 16640), -rnd.randint(14000, 16640)))
     elif k == 2:                        # facing us, slot near horizontal
         z = rnd.randint(-20, DKR + 5)
-        pos = [rnd.randint(-(abs(z) >> 1) - 2, (abs(z) >> 1) + 2) for _ in range(2)] + [z]
-        axes = faced(rnd.uniform(-0.8, 0.8) + rnd.choice((0, math.pi)))
+        pos = [rnd.randint(-24, 24), rnd.randint(-12, 12), z]
+        axes = faced(rnd.uniform(-0.5, 0.5) + rnd.choice((0, math.pi)))
         axes[2][2] = -rnd.randint(14000, 16640)
     else:                               # edges: |v| at DKR, far words
         pos = [rnd.choice((-DKR, -DKR + 1, DKR - 1, DKR, rnd.randint(-40, 40), rnd.choice((-30000, 300, -256, 256))))
                for _ in range(3)]
         axes = faced(rnd.uniform(-math.pi, math.pi))
-    dk_case(pos, axes, rnd.choice((0, 1, 4, 5, 6, 20, 40)), safe=1 if rnd.random() > 0.05 else 0)
-for z in (2, 3, 100, 175):              # cone edges: |x| = z/2 - 1 docks, z/2 does not
-    for d in (-1, 0):
-        w = dk_case([(z >> 1) + d, 0, z], faced(0), 0)
-        check(f'cone edge z {z} x {(z >> 1) + d}', w == ('dock' if d < 0 else 'bump'))
-        w = dk_case([0, -((z >> 1) + d), z], faced(math.pi), 0)
-        check(f'cone edge z {z} y {-((z >> 1) + d)}', w == ('dock' if d < 0 else 'bump'))
+    dk_case(pos, axes, rnd.choice((0, 1, 4, 5, 6, 12, 15, 16, 20, 40)), safe=1 if rnd.random() > 0.05 else 0)
+for x in range(-24, 25):                # on the axis: x (roof) and y (side) edges
+    for y in (0, x):
+        want = dk_model([x, y, 100], faced(0), 0)
+        check(f'axis edge {x},{y}', dk_case([x, y, 100], faced(0), 0) == want)
+check('axis: centre docks, x 20 / y 10 off do not', (dk_model([0, 0, 100], faced(0), 0), dk_model([20, 0, 100], faced(0), 0),
+      dk_model([0, 10, 100], faced(0), 0)) == ('dock', 'bump', 'bump'))
 for nz, want in ((-58 * 256, 'dock'), (-57 * 256, 'bump'), (-57 * 256 - 1, 'dock')):
     ax = faced(0)
     ax[2][2] = nz
     check(f'nose z {nz}', dk_case([0, 0, 100], ax, 0) == want)
-for rx, want in ((53 * 256, 'dock'), (53 * 256 - 1, 'bump'), (-53 * 256, 'dock'), (-52 * 256 - 1, 'dock'), (-52 * 256, 'bump')):
+for rx, want in ((DKHOR * 256, 'dock'), (DKHOR * 256 - 1, 'bump'), (-DKHOR * 256, 'dock'), (-(DKHOR - 1) * 256 - 1, 'dock'),
+                 (-(DKHOR - 1) * 256, 'bump')):
     ax = faced(0)
     ax[1][0] = rx
     check(f'roof x {rx}', dk_case([0, 0, 100], ax, 0) == want)
-check('speed edge: 4 bumps, 5 crashes', (dk_case([0, 0, 0], faced(0), 4), dk_case([0, 0, 0], faced(0), 5)) == ('bump', 'crash'))
+check('docking speed edge', (dk_case([0, 0, 100], faced(0), DKFAST - 1), dk_case([0, 0, 100], faced(0), DKFAST)) == ('dock', 'crash'))
+check('speed edge: 4 bumps, 5 crashes', (dk_case([30, 0, 0], faced(0), 4), dk_case([30, 0, 0], faced(0), 5)) == ('bump', 'crash'))
 check('bump: energy to 0', dk_case([0, 0, -50], faced(0), 0, shield=3, energy=10) == 'bump')
 print(f"DKUPD: {a.n} random cases + edges: {counts}")
 
@@ -452,21 +457,23 @@ check('after launch: no docking or crash', all(o == S['CBUPD'] for o in outs) an
 check('after launch: station in a slot (safe zone)', m.memory[S['PLSAFE']] == 1)
 
 # ---- 7. flying in: slot facing us and horizontal docks; vertical crashes -------------------
-for roll, want in ((0.0, 'dock'), (math.pi / 2, 'crash'), (math.pi, 'dock')):
+for roll, x, sp, want in ((0.0, 0, 12, 'dock'), (math.pi, 6, 12, 'dock'), (math.pi / 2, 0, 12, 'crash'),
+                          (0.0, 0, 40, 'crash'), (0.0, 40, 12, 'crash')):
     call('FLINIT')
     call('CBINIT')
     blk = S['STBLK']
-    wr24(blk + SZ, 900)
+    wr24(blk + SZ, 250)
+    wr24(blk, x)
     for k, ax in enumerate(faced(roll)):
         for c in range(3):
             wr16(blk + SSIDE + 6 * k + 2 * c, ax[c])
     m.memory[S['DENRG']] = 255
     n, stop = 0, S['CBUPD']
     while n < 40 and stop == S['CBUPD'] and m.memory[S['DENRG']]:
-        stop = update(40)
+        stop = update(sp)
         n += 1
     got = 'dock' if stop == S['DOCK'] else 'crash' if m.memory[S['DENRG']] == 0 else 'none'
-    check(f'flying in, slot at {roll:.2f} rad: {want}', got == want, (got, n))
+    check(f'flying in at {sp}, slot at {roll:.2f} rad, x {x}: {want}', got == want, (got, n))
     if stop == S['DOCK']:
         stop, t_dock = run(S['DOCK'], (WAIT,), call=False, guard=False)
         check('DOCK -> docked menu', stop == WAIT and m.memory[S['HUPD.q'] + 1] == 8)
