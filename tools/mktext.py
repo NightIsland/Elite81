@@ -61,7 +61,7 @@ TOKENS = [
     ('DOCK', 'FUEL: '),
     ('DOCK2', ' LIGHT YEARS{NL}CASH:'),
     ('DOCK3', ' CR{NL}{NL}'),
-    ('DKHLP', '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH'),   # key help: menu
+    ('DKHLP', '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH  6:SAVE  7:LOAD'),   # key help: menu (F13: 6, 7)
     ('DKCHH', 'O/P:SELECT  Q/A/SPACE:DONE'),                    # chart from the menu
 ]
 NAMES = {n: i for i, (n, _) in enumerate(TOKENS) if n}

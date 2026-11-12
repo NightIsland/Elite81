@@ -191,7 +191,7 @@ def text(px, col, row, s):              # 4x5 (SCHR, F9c), EOR: 64 columns, 6-li
         col += 1
         assert col <= 64, s
 def tenths(v): return f"{v // 10}.{v % 10}"
-HELP = '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH'
+HELP = '1:MARKET  2:CHART  3:DATA  4:FUEL  5:LAUNCH  6:SAVE  7:LOAD'
 CHH = 'O/P:SELECT  Q/A/SPACE:DONE'
 def bottom_model(fuel, cr, help=HELP):  # rows DROW..: fuel, cash, blank, key help
     px = [[0] * 256 for _ in range(NL)]

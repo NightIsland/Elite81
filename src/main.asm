@@ -119,6 +119,7 @@ MAIN_END:
         INCLUDE "market.asm"
         INCLUDE "hyper.asm"
         INCLUDE "dock.asm"
+        INCLUDE "save.asm"
         IFDEF WITH_TEST
         INCLUDE "test.asm"      ; test card and viewers (not in the game build)
         ENDIF
@@ -140,6 +141,8 @@ L2END:
 DFILE   db $76                  ; collapsed display file
         ds 24,$76
 VARSA   db $80
+CMDR    ds CMSZ,0               ; F13: commander slot (save.asm), saved and
+                                ; loaded with the program; E_LINE follows it
 ELINE:
 
 ;---- memory map checks ------------------------------------------------------
