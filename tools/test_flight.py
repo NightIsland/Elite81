@@ -280,6 +280,11 @@ pat = bytes([0x3A, S['UNACT'] & 255, S['UNACT'] >> 8, 0xFE, S['MAXSH']])
 img = mem(S['FLIGHT_START'], S['FLIGHT_END'])
 SPAWNCP = S['FLIGHT_START'] + img.index(pat) + 4
 def spawning(on): m.memory[SPAWNCP] = S['MAXSH'] if on else 0
+# F8c: the spawn chance, frames/(B_SPAWN+1) per update: "call RAND; and n; ld hl,UFR"
+pat = bytes([0xCD, S['RAND'] & 255, S['RAND'] >> 8, 0xE6])
+SPAWNCH = S['FLIGHT_START'] + next(i for i in range(len(img)) if img[i:i + 4] == pat
+                                    and img[i + 5:i + 8] == bytes([0x21, S['UFR'] & 255, S['UFR'] >> 8])) + 4
+SPAWNMASK = m.memory[SPAWNCH]
 DS = S['DRAWSHIP']
 DS0 = m.memory[DS]
 def drawing(on): m.memory[DS] = DS0 if on else 0xC9
@@ -476,6 +481,8 @@ check('long run, no clamp', big < 0x4100, hex(big))
 # ---- spawn ranges ------------------------------------------------------------------
 reset(); spawning(True); drawing(False)
 press()
+check('spawn chance mask', SPAWNMASK in (31, 255), SPAWNMASK)
+m.memory[SPAWNCH] = 31                   # F8c: ranges at the old rate (more spawns to see)
 seen = 0
 for _ in range(400):
     before = [get_ship(i)[2] for i in range(NSLOT)]
@@ -491,7 +498,8 @@ for _ in range(400):
     for i in range(NSLOT):               # remove ships now and then to see more spawns
         if rnd.random() < 0.05:
             m.memory[slot(i) + S['S_TYPE']] = 0xFF
-check('spawns seen', seen > 40, seen)
+check('spawns seen', seen > 13 * S['MAXSH'], seen)
+m.memory[SPAWNCH] = SPAWNMASK
 
 # ---- stardust ------------------------------------------------------------------------
 def dust():

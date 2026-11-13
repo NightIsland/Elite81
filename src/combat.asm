@@ -43,7 +43,8 @@
 ; scaled so its largest component is 32..63; a, b, c = d . side, roof,
 ; nose (high bytes).  thr = c/8 (c > 0), else -1 (turn whichever way).
 ; a > thr: nose toward +side, a < -thr: toward -side (likewise b, roof),
-; 2*UFR/128 rad each (ROT2 on the axis pairs; slot marked for TIDY).
+; B_ETURN/256 rad per frame each (ROT2 on the axis pairs; slot marked for
+; TIDY; F8c: was fixed at 4/256, 4x our pitch).
 ; Fires when attacking, |a|, |b| <= thr, c > 0, within FIRER*256 in every
 ; axis, its cooldown is 0, and we are not in the safe zone.
 ;
@@ -89,10 +90,28 @@ S_SEED  equ S_TYPE+5
 FIREM   equ $04                 ; M: KEYS+7 ($7F row) bit 2
 LASRATE equ 8                   ; frames between our shots
 LDMG    equ 24                  ; our laser's damage (F15: x2 beam laser)
+; ---- BALANCE (F8c): tune here (B_MAXSH, B_SPAWN in flight.asm);
+; tools/f8c_measure.py measures the result.  Each can be overridden for a
+; trial build: tools/build.sh -DB_ETURN=2 ...
+        IFNDEF B_ETURN
+        DEFINE B_ETURN 4        ; enemy turn on each axis, 1/256 rad per frame
+        ENDIF                   ; (1, 2 or 4: our pitch is 1, PLIM 8)
+        IFNDEF B_SPC
+        DEFINE B_SPC 24         ; attack speeds: Cobra B_SPC, Sidewinder
+        ENDIF                   ; B_SPS, Viper B_SPV (ours: SPMAX 40)
+        IFNDEF B_SPS
+        DEFINE B_SPS 32
+        ENDIF
+        IFNDEF B_SPV
+        DEFINE B_SPV 30
+        ENDIF
 EDMG    equ 12                  ; their laser's damage to us
 ECD     equ 32                  ; frames between their shots
 CDMG    equ 64                  ; collision damage to us
-HM      equ 2                   ; hit margin (px) around the centre
+        IFNDEF B_HM
+        DEFINE B_HM 2
+        ENDIF
+HM      equ B_HM                ; hit margin (px) around the centre
 EXPLEN  equ 48                  ; explosion frames
 NEDOT   equ 16                  ; dots in a cloud
 FIRER   equ $0C                 ; they fire within 3,072 units
@@ -685,11 +704,18 @@ SOUND:  ld a,(AYON)
         inc hl
         jr .l
 
-;---- STEER: HL = a, C = nose - axis: turn the nose toward +-axis by 2*UFR
-; if a > CTHR / a < -CTHR
+;---- STEER: HL = a, C = nose - axis: turn the nose toward +-axis by
+; B_ETURN*UFR/256 rad (TURN's A = 2*UFR, UFR or UFR/2 rounded) if a > CTHR
+; / a < -CTHR
 STEER:  ld de,(CTHR)
         ld a,(UFR)
+        IF B_ETURN == 4
         add a,a
+        ENDIF
+        IF B_ETURN == 1
+        srl a
+        adc a,0                 ; UFR/2, rounded
+        ENDIF
         ld b,a
         or a
         sbc hl,de
@@ -1032,7 +1058,7 @@ EDIM:   push af
 
 ;---- data -------------------------------------------------------------------
 SPTYP   db T_COBRA,T_COBRA,T_SIDEW,T_VIPER     ; trader, then pirates
-CTYP    db 128,24,114, 0,0,0, 64,32,64, 96,30,64 ; energy, attack speed,
+CTYP    db 128,B_SPC,114, 0,0,0, 64,B_SPS,64, 96,B_SPV,64 ; energy, attack speed,
                                         ; collision range max(2r, 64)
 BOUNTY  db 0,175,50,100            ; P2a, 0.1 Cr by spawn kind: trader, Cobra
                                         ; pirate (Elite 17.5), Sidewinder (5.0),

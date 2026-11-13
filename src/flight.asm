@@ -52,7 +52,14 @@
 
 NSLOT   equ 5
 NDUST   equ 8                   ; 12 -> 8 (architect, 9 Nov: P1 option, -12K T per update)
-MAXSH   equ 3                   ; ships the spawner keeps alive (M2)
+        IFNDEF B_MAXSH
+        DEFINE B_MAXSH 3        ; F8c: balance (see combat.asm)
+        ENDIF
+        IFNDEF B_SPAWN
+        DEFINE B_SPAWN 31       ; spawn chance frames/(B_SPAWN+1) per update
+                                ; (31 or 255)
+        ENDIF
+MAXSH   equ B_MAXSH             ; ships the spawner keeps alive (M2)
 NEARZ   equ 512                 ; re-project every update below this z,
 MIDZ    equ 1536                ; every 2nd below this, else every 4th
                                 ; (every 2nd while turning)
@@ -251,11 +258,11 @@ STEPF:  ld a,(UFR)
         adc a,0
         ld (UDZ),a
 
-        ld a,(UNACT)            ; spawn: chance frames/32 while < MAXSH alive
+        ld a,(UNACT)            ; spawn: chance frames/(B_SPAWN+1) while < MAXSH alive
         cp MAXSH
         jr nc,.ns
         call RAND
-        and 31
+        and B_SPAWN
         ld hl,UFR
         cp (hl)
         jr nc,.ns

@@ -74,7 +74,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | S1 | Squeeze pass: code space below $8000 for F15 | P2e | frees ≥ 300 (92 free after P2e) | done (12 Nov) on `main`; all 14 suites pass, both INVERT builds; prof unchanged (start −0.1%); **emulator check passed** (user, 12 Nov) | **−397: game 92 → 489 bytes free** (code/static −349, commander slot −48) | sine from a quarter wave (−165), font packed (−143), number printers folded (−27), commander slot (−25), clears and fills (−29), CT/LT, peepholes; budgets = measured (`sizes.py`); results below |
 | F15 | Equipment shop (cargo bay, energy unit, laser; fuel scoops deferred) | S1 | 245 (F15b +3: its row) — 242 (SHOP; spec: +250 code and text, ≤ +300; keep ≥ 150 free) | done (12 Nov); **emulator check passed** (user, 12 Nov, `build/f15_test.p`: all items 0 Cr and offered at Lave): **merged** to `main` (fast-forward `af61d11`, worktree removed); **fuel scoops deferred** (user for the architect, 12 Nov: the sun can't be reached yet); **+321, 168 bytes free**; all 13 suites pass, both INVERT builds; prof +44 T per update; ready to merge; docking computer: cost analysis only | +321: SHOP 242, COMBAT +18, MARKET +29, HYPER −20, TEXT +52 | shop on docked 3 (fuel its first row), Elite's tech levels and prices, OWNED, a buy redraws its row and the header; bay, beam, energy unit; status EQUIPMENT: rows; results below |
 | F15b | Docking computer (fast-dock) | F15 | ≈ +35 (≤ +45) | done (12 Nov) on `main`; all 13 suites pass, both INVERT builds; prof unchanged; **emulator check passed** (user, 12 Nov: with `build/f15_test.p`, every item at 0 Cr and offered at Lave: all F15/F15b items work; C docks in every case tried at Lave) | **+35: game 168 → 133 bytes free** (DOCK +16, SHOP +3, TEXT +16) | DOCKING COMPUTERS row (1,500 Cr, tech 7 0-based, shown 8), bit `EQ_DC` 8; C in the safe zone → `DOCK`; results below |
-| F8c | Combat balance: pirates you can follow and fight; reaching the station alive | F15b | ≤ +40 | not started, **spec ready** | | user, 12 Nov: playability before F14 |
+| F8c | Combat balance: pirates you can follow and fight; reaching the station alive | F15b | ≤ +40 | **measured (13 Nov); three variant builds waiting for the user's pick** (`build/f8c_a.p`, `f8c_b.p`, `f8c_c.p`, `_bw` too); balance constants in one block (`B_*`), defaults = the old values, so `main` is byte-identical until the pick | A −1, B −1, C +3 (COMBAT; C needs the F8 budget +3); game 133 free → 134 / 134 / 130 | before: pirates turn 0.82–0.84 rad/s = **4.3× our pitch**, the spawner refills a slot in ≈ 0.6 s and keeps 3 ships; arrival → safe zone 37 s at full speed, **10 of 64 robot runs die on the way** (none with any variant); `tools/f8c_measure.py`; results below |
 | F14 | Performance & polish | M4 | headroom | not started | | |
 | | **Total code** | | built 10,315 | | | measured 9 Nov: 3,448 free below $8000 + test card 821, against F8b item 2 (≤ 210) + F9–F13 (1,900) + text (≈ 1,200): ≈ 960 left for phase 2 |
 
@@ -798,6 +798,74 @@ On `main`. **+35 bytes: game 168 → 133 free** below $8000.
 - **Flight:** `DKUPD` (F12, runs every update in place of `CBUPD`), after its safe-zone test: with `EQ_DC` owned, C (row $FE, bit 3) down → `jp DOCK`, the same jump a manual dock takes (tunnel over the picture on show, then `DOCKED`: status, docked keys, one buffer). Outside the safe zone `DKUPD` goes straight to `CBUPD` as before, so C does nothing; without the computer the test falls through to F12's checks. C is read directly from its port (16 bytes in all): cheaper than a fourth `CKTAB` row (its `STAB` entries and the docked/flight masks). Cost per update: ≈ 30 T in the safe zone without the computer, ≈ 60 T with it; nothing outside the safe zone; `prof --table` unchanged.
 - **Tests** (all 13 suites pass, both INVERT builds): `test_dock` — `DKUPD` with C held over 4,000 random cases (any position within ±16,000, any attitude, speed 0–40, random equipment, 20% outside the safe zone): with the computer in the safe zone it goes to `DOCK` and changes nothing; otherwise the outcome is exactly F12's without C (dock, bump, crash, far, each checked against its model), edges included (a slot side-on at speed 40: a crash without the computer); flying: C in the safe zone 1,500 out, rolled, at speed 30 docks, then `DOCK` ends on the status screen with the docked keys and one buffer, as a manual dock; without the computer the same press does nothing. `test_screens` — the shop model with the fifth row (tech 7+), its buys at every tech level, and the status rows with random equipment of four bits; `test_save` — random equipment of four bits through save/load.
 - **Team check:** at a tech-8+ system buy DOCKING COMPUTERS (3; status 8 lists it), launch, press C at once (still in the safe zone): the tunnel, then docked. Fly out of the safe zone (the dashboard's "S" goes): C does nothing.
+
+### F8c (13 Nov)
+Measured, three variants built; **waiting for the user's pick**. All the balance numbers now sit in one block, `B_*` defines at the top of `combat.asm` (`B_ETURN`, `B_SPC`/`B_SPS`/`B_SPV`, `B_HM`) and `flight.asm` (`B_MAXSH`, `B_SPAWN`). Their defaults are today's values, so `main` builds byte-identical (`elite81.p` md5 unchanged). Any of them can be overridden for a trial build: `tools/build.sh -DB_ETURN=2 …`. After the pick, its values become the defaults.
+
+**Tool: `tools/f8c_measure.py [--p --sym --runs N --secs S --lag L]`.** It runs the game's own `STEPF` / `CBUPD` / `CBIDLE` with a scripted pilot on the keys. Frames per update come from each update's T-states (22,909 per frame, 1–7, as `FLIPW`). The pilot flies as Elite is flown: it rolls the target onto the vertical, then pitches toward it, reacts 0.2 s late, and holds M. A pilot check: a still target sits in the crosshairs 62% of the time once found, after ≈ 3.8 s. Scenarios:
+- **rates:** our roll and pitch, measured; each type's turn rate (nose angle per second while turning toward us) and attack speed.
+- **tracking:** we fly straight and never turn. For the time the pirate is within 3,000 units, the share in which its direction from us moves slower than our pitch rate. In that share we *could* hold it on the crosshair.
+- **chase:** one pirate, placed as the spawner places ships, at our speeds 0 / 20 / 40, 60 s. Reports % of time on target (its drawn box on the centre ± `HM`), kills and time to kill, and the most shields + energy lost.
+- **station run:** arrival (planet and station 32,768 further out, as F11). Full speed straight at the station, spawner on, never fighting back; up to 120 s. A second run fights every pirate within 3,000 at half speed.
+
+**Before (today's `main`; 32 runs each; the station runs 64):**
+
+| | ours | Cobra pirate | Sidewinder | Viper |
+|---|---|---|---|---|
+| turn (rad/s) | roll 0.586, **pitch 0.195** | 0.818 (4.2×) | 0.844 (4.3×) | 0.844 (4.3×) |
+| speed (units/s) | 500 (`SPMAX` 40) | 300 (24) | 400 (32) | 375 (30) |
+| energy / hits to kill (pulse 24, beam 48) | shields 255 + energy 255, +1 each per update | 128 / 6 (3) | 64 / 3 (2) | 96 / 4 (2) |
+| tracking: slower than our pitch, stopped / speed 20 | | 58% / 79% | 37% / 51% | 40% / 64% |
+| chase on target, speed 0 / 20 / 40 | | 12.8 / 13.9 / 13.5% | 7.5 / 7.1 / 5.3% | 7.4 / 5.8 / 4.5% |
+| killed within 60 s, speed 0 / 20 / 40 | | 32 / 31 / 30 of 32 | 32 / 27 / **16** | 30 / 21 / **14** |
+
+- Fire: we shoot every 8 frames (`LASRATE`), 24 per hit. They shoot every 32 frames (`ECD`) for 12 (`EDMG`) when within 3,072 and aligned to c/8 (≈ 7°), and break away within 512 (`CLOSE`).
+- **Spawner:** with fewer than `MAXSH` 3 alive, the chance per update is frames/32. A free slot refills in ≈ 0.64 s on average, and ¾ of the spawns are pirates. Ships leave only by dying or beyond ±16,384, and pirates chase us. So in practice **3 ships are always there (≈ 2¼ pirates)**, and a kill is replaced within a second.
+- **Arrival → safe zone:** 18,385 units (station at z 34,768; safe within 16,383), **36.9 s at full speed**. Without fighting back, **10 of 64 runs die**; the median lowest shields + energy on the way is 211 of 510. Fighting back: 3 die, 28 of 64 still fighting at 120 s.
+- **What a lost pirate does (traced):** once it has passed us it loops round at ≈ 500 units radius (400 u/s ÷ 0.84 rad/s). Its direction from us then moves at ≈ 60°/s against our 11°/s pitch, so no pilot can follow it. The robot kills mostly on the first head-on approach. This is the user's report: you can't follow it, even stopped.
+
+**Elite (BBC, bbcelite.com) and ELEET06 (`docs/ref/eleet06/all.lst`, harness):**
+
+| | Elite | ELEET06 | ours today |
+|---|---|---|---|
+| our turn | pitch ≤ 8/256 rad per main-loop iteration (BET1 0–8), roll ≤ 31/256 (ALP1 0–31) | rates ramp 1 per update toward ±3, × frames (≤ 8), ±24 cap: ≈ 0.6 rad/s both axes (7 Nov) | pitch 0.195, roll 0.586 rad/s |
+| enemy turn | MVS5: 1/16 rad per iteration while its pitch/roll counter runs. TACTICS runs every 8th iteration per ship, and the cassette version sets pitch counter 3 and roll counter 5 (damped). Average pitch ≈ 3/8 × 1/16 = 0.023 rad/iteration **≈ 0.75× our top pitch**; roll ≈ 0.3× ours. The nose moves on one axis (pitch); roll only spins it | **none: the ship never turns, never moves along its nose, never fires**. It moves only by our roll, pitch and speed (z −= speed × frames / 2) | 4/256 rad per frame **on both axes at once** (≈ 4.3× our pitch) |
+| enemy speed | Sidewinder 37, Viper 32, Cobra Mk III 28 (ours 40) | 0 | 32 / 30 / 24 of our 40 |
+| our hit test | ship within its "targetable area" around our axis | 0 < z < 6,000, \|x\| < 36, \|y\| < 24 world units (≈ the ship's size, like ours); 4 hits kill | drawn box touches centre ± 2 px |
+| our fire | pulse laser, heat | heat +5 per shot, no shot at ≥ 28, cools (frames + 3)/4 per update; at most one shot per update | every 8 frames, no heat |
+| enemy fire | when its nose is close enough to us (TACTICS part 6) | none | every 32 frames, 12 damage, aligned to ≈ 7°, within 3,072 |
+| spawning | pirates are considered once per 256 iterations (MCNT = 0), then 35% a pack of 1–4 or a lone hunter, with EV delaying the next: minutes apart | one target at a time; after a kill, 48 frames of explosion + 75 frames, then a new one **1,800–2,800 ahead**, x ±770, y ±390; out of range (±15,872) → respawn | a slot refilled in ≈ 0.6 s, 3 ships |
+| safe zone, shields | yes | none (no station, no damage to us) | yes |
+
+**What to copy from ELEET06:** its pirates are catchable because they are only targets, which we don't want. What we can copy is **the breather after a kill** (≈ 2.5 s there) and **fewer enemies at once** (one there). Its hit test is the same as ours in effect. From Elite: an enemy turn rate around our pitch, speeds below ours, and spawns far apart.
+
+**Tuning (0 bytes unless noted), measured one by one (32 runs):**
+- **Enemy turn** (`B_ETURN` 4 → 2 → 1, the 1/256 rad per frame on each axis): station deaths 10 → 0 → 0, lowest shields + energy 211 → 404 → 485. Tracking 55% → 70% → 81%. The chase barely changes, because kills mostly come on the approach. Bytes: 2 is −1 (`add a,a` gone), 1 is +3 (`srl a / adc a,0`).
+- **Attack speeds ×¾ or ×½:** tracking 70% → 78% → 81% (at turn 2), kills 84% → 86% → 96%, so they are easier to follow.
+- **`B_MAXSH` 3 → 2 with `B_SPAWN` 31 → 255** (a slot refills in ≈ 5 s, not 0.6 s): the fighting station run goes from 16 deaths of 48 (turn 2, ¾ speed) to 0 of 64. The spawn chance alone changes nothing while nothing dies, because the slots stay full.
+- **Hit margin `B_HM` 2 → 4 px:** on target 8.9% → 13.8%, time to kill 8.2 → 6.1 s (turn 2, ¾ speed).
+- **Tried and dropped:** half speed while the nose points away from us (Elite slows to turn; +15 bytes, kills 86% → 91%, not worth the bytes); break-off at 1,024 rather than 512 (worse).
+
+**The variants (all: `B_MAXSH` 2, `B_SPAWN` 255):**
+
+| | A: turn halved | **B: turn halved, ¾ speed** (architect's suggestion) | C: Elite-like |
+|---|---|---|---|
+| defines | `-DB_ETURN=2 -DB_MAXSH=2 -DB_SPAWN=255` | `-DB_ETURN=2 -DB_SPC=18 -DB_SPS=24 -DB_SPV=22 -DB_MAXSH=2 -DB_SPAWN=255 -DB_HM=3` | `-DB_ETURN=1 -DB_SPC=12 -DB_SPS=16 -DB_SPV=15 -DB_MAXSH=2 -DB_SPAWN=255 -DB_HM=4` |
+| enemy turn (rad/s, × our pitch) | 0.41–0.42 (2.2×) | 0.41–0.42 (2.2×) | 0.22–0.25 (1.1–1.3×) |
+| speeds Cobra / Sidewinder / Viper | 24 / 32 / 30 | 18 / 24 / 22 | 12 / 16 / 15 |
+| hit margin | 2 px | 3 px | 4 px |
+| tracking (all types, speed 0 and 20) | 70% | 77% | 82% |
+| chase: on target / killed in 60 s / median time to kill | 8.2% / 82% / 8.2 s | 11.8% / 93% / 7.1 s | 12.8% / 94% / 6.2 s |
+| chase: shields + energy lost (mean of the most per run) | 35 | 19 | 5 |
+| station run, no fighting: died / lowest left | 0 of 64 / 449 | 0 of 64 / 440 | 0 of 64 / 484 |
+| station run, fighting: died / reached in 120 s | 0 / 48 of 64 | 0 / 47 of 64 | 0 / 40 of 64 |
+| bytes | −1 | −1 | +3 (over the F8 budget by 3) |
+
+- C is probably too easy: pirates hardly land a shot. A keeps today's pirates but takes away their impossible turns. B sits between the two.
+- **Suites** with each variant's build: `test_combat` passes for A and B. C fails two tactics cases, because they allow 80 or 70 updates of 4 frames to turn round (they would get more updates). `test_flight`'s spawn-range check now sets the spawn chance to 31 while it looks at ranges, and expects 13 × `MAXSH` spawns (was 40). With that, all 13 suites pass for B; for A, `test_combat`, `test_flight` and `test_dock` were run and pass; default `main` is byte-identical and passes as before.
+- **Profile** (`prof --table`): the code costs the same per drawn ship. With slower or slower-turning pirates, more of them stay on screen in the scripted scenes. A: dog 155,472 → 155,262, dogturn 191,736 → 191,115, att3turn 248,917 → 246,038. B: dog → 167,821, dogturn → 197,584, att3turn → 251,910, with 1.78 → 2.00 ships drawn per update in dog (≈ 87K → 84K per drawn ship). start, startfly and far are unchanged.
+
+**Team check:** in each of `build/f8c_a.p`, `f8c_b.p`, `f8c_c.p` (`_bw` for black on white), fly from arrival to the station and dock, and fight a pirate to the end. Pick one, or name a mix: for example B's speeds with A's hit margin. Each knob is a define, so any mix is a rebuild, not new code.
 
 ## Feature specs
 
