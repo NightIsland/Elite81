@@ -255,6 +255,7 @@ def passed(typ, speed, secs, seed):
             first = frames
     return first, kill
 
+CLOSEF = [0, 0]
 def track(typ, speed, secs, seed):
     """We fly straight at SPEED and never turn or shoot (shields kept full);
     the pirate attacks.  Of the time it is within 3,000 units: the share in
@@ -269,12 +270,16 @@ def track(typ, speed, secs, seed):
              [math.sin(h), 0, math.cos(h)], typ, role=1, speed=rnd.randrange(16))
     frames = near = slow = ahead = 0
     p0 = pos(slot(0))
+    CLOSEF[1] += 0
     while frames < secs * 50 and get(0, 'S_TYPE') != 0xFF:
         m.memory[S['DSHLD']] = m.memory[S['DENRG']] = 255
         fr, bi, dead = update([], speed=speed)
         frames += fr
         p1 = pos(slot(0))
         d = math.sqrt(sum(c * c for c in p1))
+        CLOSEF[1] += fr
+        if d < 1200:
+            CLOSEF[0] += fr
         if d < 3000:
             near += fr
             if ang(p0, p1) / fr * 50 <= PITCH:
@@ -450,6 +455,7 @@ print(f"reached {len(ok)}/{len(rs)}, died {dd}; time median {tt[len(tt) // 2] if
 ks = sorted(r['kill'] / 50 for r in ALL if r['kill'] is not None)
 pf = sorted(r[0] / 50 for r in PS if r[0] is not None)
 print(f"SUMMARY pass: back {100 * len(pf) / len(PS):.0f}% median {pf[len(pf) // 2] if pf else 0:.1f}s killed {100 * sum(r[1] is not None for r in PS) / len(PS):.0f}%")
+print(f"SUMMARY close: within 1,200 units {100 * CLOSEF[0] / max(CLOSEF[1], 1):.0f}% of the time (we fly straight)")
 print(f"SUMMARY track {100 * TR[1] / TR[0]:.0f}%/{100 * TR[2] / TR[0]:.0f}% on {100 * sum(r['on'] for r in ALL) / len(ALL):.1f}% kills {100 * len(ks) / len(ALL):.0f}%"
       f" ttk {ks[len(ks) // 2]:.1f}s lost {sum(r['lost'] for r in ALL) / len(ALL):.0f}"
       f" | station {len(ok)}/{len(rs)} died {dd} minE {me[len(me) // 2] if me else '-'} spawns {sp:.1f}/min")

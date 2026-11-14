@@ -7,6 +7,7 @@
 ;           (0 from spawns and the station, $FF from FLINIT's empty slots)
 ;   S_ENRG  energy (0 = dies this update)
 ;   S_ROLE  bits 0-1 the spawn kind (0 Cobra trader, 1 Cobra pirate,
+;           (bit 6: breaking away, F8c's B_BREAK)
 ;           2 Sidewinder, 3 Viper: BOUNTY's index), bit 7 set by our laser;
 ;           0 = trader, else hostile
 ;   S_LCD   its laser's cooldown (frames);  S_SEED explosion cloud seed
@@ -108,6 +109,9 @@ LDMG    equ 24                  ; our laser's damage (F15: x2 beam laser)
 EDMG    equ 12                  ; their laser's damage to us
 ECD     equ 32                  ; frames between their shots
 CDMG    equ 64                  ; collision damage to us
+        IFNDEF B_BREAK
+        DEFINE B_BREAK 0        ; 0, or break off within CLOSE until this far
+        ENDIF                   ; (x 256 units, max |x|,|y|,|z|)
         IFNDEF B_HM
         DEFINE B_HM 2
         ENDIF
@@ -115,7 +119,10 @@ HM      equ B_HM                ; hit margin (px) around the centre
 EXPLEN  equ 48                  ; explosion frames
 NEDOT   equ 16                  ; dots in a cloud
 FIRER   equ $0C                 ; they fire within 3,072 units
-CLOSE   equ $02                 ; and break away within 512
+        IFNDEF B_CLOSE
+        DEFINE B_CLOSE 2
+        ENDIF
+CLOSE   equ B_CLOSE             ; and break away within 512 (x 256)
 SIX     equ 192                 ; safe-zone "S": its byte (x 192-199),
                                 ; lines SIY..SIY+4
 SIY     equ VIEWH+22
@@ -536,10 +543,25 @@ TACT:   ld hl,0                 ; CMAX = max |x|, |y|, |z| (low words)
         cp b
         sbc a,a
         ld b,a
+        IF B_BREAK
+        inc l                   ; S_ROLE bit 6: breaking away (F8c, as Elite):
+        ld a,(CMAX+1)           ; set within CLOSE, kept until B_BREAK away,
+        cp CLOSE                ; then it turns to attack again
+        jr nc,$+4
+        set 6,(hl)
+        cp B_BREAK
+        jr c,$+4
+        res 6,(hl)
+        bit 6,(hl)
+        jr z,$+4
+        ld b,$FF
+        ld a,b
+        ELSE
         ld a,(CMAX+1)
         cp CLOSE
         sbc a,a
         or b
+        ENDIF
         ld (CFLEE),a
         ld hl,(CMAX)            ; scale: largest component to 32..63
         ld b,0

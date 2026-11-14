@@ -74,7 +74,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | S1 | Squeeze pass: code space below $8000 for F15 | P2e | frees ≥ 300 (92 free after P2e) | done (12 Nov) on `main`; all 14 suites pass, both INVERT builds; prof unchanged (start −0.1%); **emulator check passed** (user, 12 Nov) | **−397: game 92 → 489 bytes free** (code/static −349, commander slot −48) | sine from a quarter wave (−165), font packed (−143), number printers folded (−27), commander slot (−25), clears and fills (−29), CT/LT, peepholes; budgets = measured (`sizes.py`); results below |
 | F15 | Equipment shop (cargo bay, energy unit, laser; fuel scoops deferred) | S1 | 245 (F15b +3: its row) — 242 (SHOP; spec: +250 code and text, ≤ +300; keep ≥ 150 free) | done (12 Nov); **emulator check passed** (user, 12 Nov, `build/f15_test.p`: all items 0 Cr and offered at Lave): **merged** to `main` (fast-forward `af61d11`, worktree removed); **fuel scoops deferred** (user for the architect, 12 Nov: the sun can't be reached yet); **+321, 168 bytes free**; all 13 suites pass, both INVERT builds; prof +44 T per update; ready to merge; docking computer: cost analysis only | +321: SHOP 242, COMBAT +18, MARKET +29, HYPER −20, TEXT +52 | shop on docked 3 (fuel its first row), Elite's tech levels and prices, OWNED, a buy redraws its row and the header; bay, beam, energy unit; status EQUIPMENT: rows; results below |
 | F15b | Docking computer (fast-dock) | F15 | ≈ +35 (≤ +45) | done (12 Nov) on `main`; all 13 suites pass, both INVERT builds; prof unchanged; **emulator check passed** (user, 12 Nov: with `build/f15_test.p`, every item at 0 Cr and offered at Lave: all F15/F15b items work; C docks in every case tried at Lave) | **+35: game 168 → 133 bytes free** (DOCK +16, SHOP +3, TEXT +16) | DOCKING COMPUTERS row (1,500 Cr, tech 7 0-based, shown 8), bit `EQ_DC` 8; C in the safe zone → `DOCK`; results below |
-| F8c | Combat balance: pirates you can follow and fight; reaching the station alive | F15b | ≤ +40 | **measured (13 Nov); variants A–C played (14 Nov): our pitch is the problem; D–F built with a faster pitch and wider hit margin, waiting for the user's pick** (`build/f8c_a.p` … `f8c_f.p`, `_bw` too); balance constants in one block (`B_*`), defaults = the old values, so `main` is byte-identical until the pick | A −1, B −1, C +3 (COMBAT; C needs the F8 budget +3); game 133 free → 134 / 134 / 130 | before: pirates turn 0.82–0.84 rad/s = **4.3× our pitch**, the spawner refills a slot in ≈ 0.6 s and keeps 3 ships; arrival → safe zone 37 s at full speed, **10 of 64 robot runs die on the way** (none with any variant); `tools/f8c_measure.py`; results below |
+| F8c | Combat balance: pirates you can follow and fight; reaching the station alive | F15b | ≤ +40 | **measured (13 Nov); variants A–F played (14 Nov): E best, pirates circle too close; G–H add Elite's break-off, waiting for the user's pick** (`build/f8c_a.p` … `f8c_h.p`, `_bw` too); balance constants in one block (`B_*`), defaults = the old values, so `main` is byte-identical until the pick | A −1, B −1, C +3 (COMBAT; C needs the F8 budget +3); game 133 free → 134 / 134 / 130 | before: pirates turn 0.82–0.84 rad/s = **4.3× our pitch**, the spawner refills a slot in ≈ 0.6 s and keeps 3 ships; arrival → safe zone 37 s at full speed, **10 of 64 robot runs die on the way** (none with any variant); `tools/f8c_measure.py`; results below |
 | F14 | Performance & polish | M4 | headroom | not started | | |
 | | **Total code** | | built 10,315 | | | measured 9 Nov: 3,448 free below $8000 + test card 821, against F8b item 2 (≤ 210) + F9–F13 (1,900) + text (≈ 1,200): ≈ 960 left for phase 2 |
 
@@ -883,6 +883,22 @@ Measured, three variants built; **waiting for the user's pick**. All the balance
 
 - `test_combat` passes for D. `test_flight`'s held-picture check (F8b item 2) fails at pitch 24: its ship leaves the view during the 6-update ramp, so no updates are held to measure. If the pick has a faster pitch, that test's ramp will be scaled to `PLIM`; it is a test-geometry assumption, not a fault. prof for D is the same as B.
 - **Team check:** `build/f8c_d.p`, `f8c_e.p`, `f8c_f.p` (`_bw` too): let a pirate pass, then turn and catch it; line one up while moving.
+
+**User's play test of D–F (14 Nov):** only **E** made headway. Pirates stayed so close that we couldn't loop round them, always in the same place on the scanner. **Cause:** a pirate flees only while within `CLOSE` (512) and turns back the moment it is past that. So it circles at ≈ 512, inside our turning circle (speed 20 at pitch 16: radius ≈ 640). Elite's pirates break off, fly clear, then come back head-on.
+- **Built: `B_BREAK`** (+16 bytes, COMBAT). Bit 6 of `S_ROLE` is set within `CLOSE` and cleared once max |x|, |y|, |z| ≥ `B_BREAK` × 256. While it is set the ship flees (no shots) as at low energy. 0 = the old code. **`B_CLOSE`** is now an override too (default 2).
+- **New measure, close:** with us flying straight, the share of time a pirate is within 1,200 units.
+
+| (32 runs; station 64) | E | **G: E + break-off to 4,096** (architect's suggestion) | H: G, breaking off from 1,024 |
+|---|---|---|---|
+| defines added to E | | `-DB_BREAK=16` | `-DB_BREAK=16 -DB_CLOSE=4` |
+| after a pass: back in the crosshairs / killed in 30 s | 49% / 48% | **100% (median 11.9 s) / 100%** | 100% (9.5 s) / 100% |
+| within 1,200 units | 25% | 18% | 13% |
+| chase: on target / killed / time to kill / lost | 15.4% / 98% / 6.2 s / 9 | 15.7% / 100% / 6.1 s / 9 | 15.6% / 100% / 6.0 s / 6 |
+| station, fighting: reached in 120 s / kills | 49 of 64 / 1.5 | 64 of 64 / 1.9 | 64 of 64 / 2.2 |
+| bytes (game free) | −1 (134) | +15 (118; COMBAT 1,591 of 1,576: the F8 budget needs +15) | +15 (118) |
+
+- `test_combat` (flee, attack and fire cases included) and `test_flight` pass for G.
+- **Team check:** `build/f8c_g.p`, `f8c_h.p` (`_bw` too): let a pirate pass, watch it fly off and come back, and meet it head-on.
 
 ## Feature specs
 
