@@ -226,6 +226,35 @@ def chase(typ, speed, secs, seed):
         lost = max(lost, 510 - m.memory[S['DENRG']] - m.memory[S['DSHLD']])
     return dict(on=on / max(frames, 1), kill=killed, dead=dead, frames=frames, lost=lost)
 
+def passed(typ, speed, secs, seed):
+    """The pirate has just flown past us: 300-700 behind, flying away.  Time
+    until it is first in the crosshairs again, and whether it dies."""
+    rnd = random.Random(seed)
+    reset()
+    m.memory[S['DSHLD']] = m.memory[S['DENRG']] = 255
+    h = rnd.uniform(-0.6, 0.6)
+    put_ship(0, [rnd.randrange(-200, 200), rnd.randrange(-200, 200), -rnd.randrange(300, 700)],
+             [math.sin(h), 0, -math.cos(h)], typ, role=1, speed=m.memory[S['CTYP'] + 3 * typ + 1])
+    m.memory[S['USPEED']] = speed
+    frames = 0
+    first = kill = None
+    seen = []
+    SIDE[0] = 1
+    while frames < secs * 50:
+        if get(0, 'S_TYPE') == 0xFF or get(0, 'S_EXPL') not in (0, 0xFF):
+            kill = frames
+            break
+        seen.append((frames, pos(slot(0))))
+        while len(seen) > 1 and seen[1][0] <= frames - a.lag * 50:
+            seen.pop(0)
+        fr, bi, dead = update(pilot(seen[0][1]) + ['M'], speed=speed)
+        frames += fr
+        if dead:
+            break
+        if first is None and on_target(bi, 0):
+            first = frames
+    return first, kill
+
 def track(typ, speed, secs, seed):
     """We fly straight at SPEED and never turn or shoot (shields kept full);
     the pirate attacks.  Of the time it is within 3,000 units: the share in
@@ -372,6 +401,17 @@ def still(seed):
 rs = [still(s) for s in range(a.runs)]
 print(f"pilot check (a still trader, 20 s): on target {100 * sum(r[0] for r in rs) / len(rs):.0f}%,"
       f" first on target after median {sorted(r[1] or 9999 for r in rs)[len(rs) // 2] / 50:.1f} s")
+print(f"our nose turns 180 degrees by pitch alone in {math.pi / PITCH:.1f} s")
+print("== after a pass (it is 300-700 behind us, flying away; 30 s) ==")
+PS = []
+for speed in (0, S['SPMAX'] // 2):
+    for typ in (T_COBRA, T_SW, T_VIP):
+        rs = [passed(typ, speed, 30, 31 * typ + s) for s in range(a.runs)]
+        PS.extend(rs)
+        f = sorted(r[0] / 50 for r in rs if r[0] is not None)
+        k = sum(r[1] is not None for r in rs)
+        print(f"speed {speed:2d} {TNAME[typ]:10s}: back in the crosshairs {len(f)}/{len(rs)} (median "
+              f"{f[len(f) // 2] if f else 0:.1f} s), killed {k}/{len(rs)}")
 print("== tracking (we fly straight, never turn; it attacks; within 3,000 units) ==")
 TR = [0, 0, 0]
 for speed in (0, S['SPMAX'] // 2):
@@ -408,6 +448,8 @@ print(f"reached {len(ok)}/{len(rs)}, died {dd}; time median {tt[len(tt) // 2] if
       f"{me[len(me) // 2] if me else '-'}")
 
 ks = sorted(r['kill'] / 50 for r in ALL if r['kill'] is not None)
+pf = sorted(r[0] / 50 for r in PS if r[0] is not None)
+print(f"SUMMARY pass: back {100 * len(pf) / len(PS):.0f}% median {pf[len(pf) // 2] if pf else 0:.1f}s killed {100 * sum(r[1] is not None for r in PS) / len(PS):.0f}%")
 print(f"SUMMARY track {100 * TR[1] / TR[0]:.0f}%/{100 * TR[2] / TR[0]:.0f}% on {100 * sum(r['on'] for r in ALL) / len(ALL):.1f}% kills {100 * len(ks) / len(ALL):.0f}%"
       f" ttk {ks[len(ks) // 2]:.1f}s lost {sum(r['lost'] for r in ALL) / len(ALL):.0f}"
       f" | station {len(ok)}/{len(rs)} died {dd} minE {me[len(me) // 2] if me else '-'} spawns {sp:.1f}/min")

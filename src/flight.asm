@@ -66,10 +66,16 @@ MIDZ    equ 1536                ; every 2nd below this, else every 4th
 SPMAX   equ 40                  ; our top speed (10 units per frame)
 ; ---- HANDLING (F8b): tune here.  Rates in 1/2048 rad per frame (8 = 1 px
 ; of a distant target per frame); limits, UP and DN all <= 48
-RLIM    equ 24                  ; roll: top rate (24 = 0.59 rad/s); was 48
+        IFNDEF B_RLIM
+        DEFINE B_RLIM 24        ; F8c: trial override
+        ENDIF
+        IFNDEF B_PLIM
+        DEFINE B_PLIM 8
+        ENDIF
+RLIM    equ B_RLIM                  ; roll: top rate (24 = 0.59 rad/s); was 48
 RUP     equ 1                   ;  ramp while the rate grows (per frame)
 RDN     equ 8                   ;  ramp while it shrinks or reverses
-PLIM    equ 8                   ; pitch: 1/3 of roll (11 Nov: pitch moves the whole view, roll only spins it; Elite: pitch max 8 vs roll 31)
+PLIM    equ B_PLIM                   ; pitch: 1/3 of roll (11 Nov: pitch moves the whole view, roll only spins it; Elite: pitch max 8 vs roll 31)
 PUP     equ 1
 PDN     equ 8
 DMAX    equ 256                 ; summed rates per update kept below this
