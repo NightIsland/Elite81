@@ -74,7 +74,7 @@ Two feature threads may work at the same time only on disjoint modules. Shared f
 | S1 | Squeeze pass: code space below $8000 for F15 | P2e | frees ≥ 300 (92 free after P2e) | done (12 Nov) on `main`; all 14 suites pass, both INVERT builds; prof unchanged (start −0.1%); **emulator check passed** (user, 12 Nov) | **−397: game 92 → 489 bytes free** (code/static −349, commander slot −48) | sine from a quarter wave (−165), font packed (−143), number printers folded (−27), commander slot (−25), clears and fills (−29), CT/LT, peepholes; budgets = measured (`sizes.py`); results below |
 | F15 | Equipment shop (cargo bay, energy unit, laser; fuel scoops deferred) | S1 | 245 (F15b +3: its row) — 242 (SHOP; spec: +250 code and text, ≤ +300; keep ≥ 150 free) | done (12 Nov); **emulator check passed** (user, 12 Nov, `build/f15_test.p`: all items 0 Cr and offered at Lave): **merged** to `main` (fast-forward `af61d11`, worktree removed); **fuel scoops deferred** (user for the architect, 12 Nov: the sun can't be reached yet); **+321, 168 bytes free**; all 13 suites pass, both INVERT builds; prof +44 T per update; ready to merge; docking computer: cost analysis only | +321: SHOP 242, COMBAT +18, MARKET +29, HYPER −20, TEXT +52 | shop on docked 3 (fuel its first row), Elite's tech levels and prices, OWNED, a buy redraws its row and the header; bay, beam, energy unit; status EQUIPMENT: rows; results below |
 | F15b | Docking computer (fast-dock) | F15 | ≈ +35 (≤ +45) | done (12 Nov) on `main`; all 13 suites pass, both INVERT builds; prof unchanged; **emulator check passed** (user, 12 Nov: with `build/f15_test.p`, every item at 0 Cr and offered at Lave: all F15/F15b items work; C docks in every case tried at Lave) | **+35: game 168 → 133 bytes free** (DOCK +16, SHOP +3, TEXT +16) | DOCKING COMPUTERS row (1,500 Cr, tech 7 0-based, shown 8), bit `EQ_DC` 8; C in the safe zone → `DOCK`; results below |
-| F8c | Combat balance: pirates you can follow and fight; reaching the station alive | F15b | ≤ +40 | **measured (13 Nov); variants A–F played (14 Nov): E best, pirates circle too close; G–H add Elite's break-off, waiting for the user's pick** (`build/f8c_a.p` … `f8c_h.p`, `_bw` too); balance constants in one block (`B_*`), defaults = the old values, so `main` is byte-identical until the pick | A −1, B −1, C +3 (COMBAT; C needs the F8 budget +3); game 133 free → 134 / 134 / 130 | before: pirates turn 0.82–0.84 rad/s = **4.3× our pitch**, the spawner refills a slot in ≈ 0.6 s and keeps 3 ships; arrival → safe zone 37 s at full speed, **10 of 64 robot runs die on the way** (none with any variant); `tools/f8c_measure.py`; results below |
+| F8c | Combat balance: pirates you can follow and fight; reaching the station alive | F15b | ≤ +40 | **measured (13 Nov); variants A–G played (14 Nov): behaviour is the fix, G too easy; I–J add a pitch knee (8→24) with tougher pirates, waiting for the user's (and a colleague's) pick** (`build/f8c_a.p` … `f8c_j.p`, `_bw` too); balance constants in one block (`B_*`), defaults = the old values, so `main` is byte-identical until the pick | A −1, B −1, C +3 (COMBAT; C needs the F8 budget +3); game 133 free → 134 / 134 / 130 | before: pirates turn 0.82–0.84 rad/s = **4.3× our pitch**, the spawner refills a slot in ≈ 0.6 s and keeps 3 ships; arrival → safe zone 37 s at full speed, **10 of 64 robot runs die on the way** (none with any variant); `tools/f8c_measure.py`; results below |
 | F14 | Performance & polish | M4 | headroom | not started | | |
 | | **Total code** | | built 10,315 | | | measured 9 Nov: 3,448 free below $8000 + test card 821, against F8b item 2 (≤ 210) + F9–F13 (1,900) + text (≈ 1,200): ≈ 960 left for phase 2 |
 
@@ -899,6 +899,23 @@ Measured, three variants built; **waiting for the user's pick**. All the balance
 
 - `test_combat` (flee, attack and fire cases included) and `test_flight` pass for G.
 - **Team check:** `build/f8c_g.p`, `f8c_h.p` (`_bw` too): let a pirate pass, watch it fly off and come back, and meet it head-on.
+
+**User's play test of G (14 Nov):** behaviour is the real fix; G is too easy. Still can't fight at speed, because we can't loop round quickly enough. User's idea: a pitch that grows from 8 to 16 or 24 while the key is held. A colleague has been asked to try G too.
+- **Built: `B_PKNEE`, `B_PSLOW`** (+18 bytes, FLIGHT's `KAX`; 0 = the old code). Above the knee, the pitch rate grows by `PUP` only on frames where `FRAMES & B_PSLOW` = 0. With knee 8, slow 3 and `PLIM` 24, a tap or a hold of up to 8 frames turns exactly as `PLIM` 8 does. Held longer, the rate reaches 24 after 72 frames (≈ 1.4 s), and a half-turn takes ≈ 6 s. Roll is unchanged. `f8c_measure.py` now counts `FRAMES` down per `KEYFR` (the knee reads it); its "pitch" line is the rate after 12 updates, so it reads low for knee builds.
+- With G's pirates the knee helps aiming as well as turning: after a pass, back in 8.3 s (G 11.9 s); on target 18.2% (G 15.7%).
+
+| (32 runs; station 64) | **I: knee 8→24, today's pirate speeds** | J: I with ¾ speeds | G (too easy) |
+|---|---|---|---|
+| defines | `-DB_ETURN=2 -DB_MAXSH=2 -DB_SPAWN=255 -DB_PLIM=24 -DB_PKNEE=8 -DB_PSLOW=3 -DB_HM=4 -DB_BREAK=8` | I + `-DB_SPC=18 -DB_SPS=24 -DB_SPV=22` | see above |
+| pirates: turn / speeds / break off to | 0.42 rad/s / 24, 32, 30 / 2,048 | 0.42 / 18, 24, 22 / 2,048 | 0.42 / 18, 24, 22 / 4,096 |
+| hit margin | 4 px | 4 px | 8 px |
+| after a pass: back in the crosshairs / killed in 30 s | 97% (12.0 s) / 93% | 97% (11.1 s) / 99% | 100% (11.9 s) / 100% |
+| chase: on target / time to kill / lost (difficulty) | 9.3% / 8.8 s / **23** | 9.7% / 8.3 s / 20 | 15.7% / 6.1 s / 9 |
+| station, fighting: reached in 120 s / died | 61 of 64 / 0 | 63 of 64 / 0 | 64 of 64 / 0 |
+| bytes (game free) | +33 (100): COMBAT +15, FLIGHT +18 | +33 (100) | +15 (118) |
+
+- `test_combat` passes for I. `test_flight`'s `KEYFR` model fails with the knee on: the model has no knee, and the harness doesn't count `FRAMES` down. If the pick has the knee, the model gets it.
+- **Team check:** `build/f8c_i.p`, `f8c_j.p` (`_bw` too): hold Q or A to loop round at speed; tap to aim.
 
 ## Feature specs
 

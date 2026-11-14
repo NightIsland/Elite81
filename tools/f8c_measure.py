@@ -100,6 +100,7 @@ def update(names, speed=None):
     for _ in range(fr):
         if speed is not None:
             m.memory[S['USPEED']] = speed
+        m.memory[S['SV_FRAMES']] = (m.memory[S['SV_FRAMES']] - 1) & 255   # the ROM counts down
         call('KEYFR')
     m.memory[S['UFR']] = fr
     bi = bufidx()

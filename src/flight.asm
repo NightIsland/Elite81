@@ -72,6 +72,12 @@ SPMAX   equ 40                  ; our top speed (10 units per frame)
         IFNDEF B_PLIM
         DEFINE B_PLIM 8
         ENDIF
+        IFNDEF B_PKNEE
+        DEFINE B_PKNEE 0        ; 0, or pitch rate above which it grows
+        ENDIF                   ; only every (B_PSLOW+1)th frame
+        IFNDEF B_PSLOW
+        DEFINE B_PSLOW 3
+        ENDIF
 RLIM    equ B_RLIM                  ; roll: top rate (24 = 0.59 rad/s); was 48
 RUP     equ 1                   ;  ramp while the rate grows (per frame)
 RDN     equ 8                   ;  ramp while it shrinks or reverses
@@ -986,6 +992,20 @@ KAX:    ld b,a
         jr .st
 .pl:    or a                    ; rate >= 0: + UP, up to LIM; < 0: + DN
         jp m,.pd
+        IF B_PKNEE              ; F8c: pitch above the knee grows only on
+        cp B_PKNEE              ; frames where FRAMES & B_PSLOW = 0 (taps
+        jr c,.u                 ; as before, a held key reaches PLIM later)
+        ld b,a
+        ld a,l                  ; (roll: as before)
+        cp KP&255
+        ld a,b
+        jr nz,.u
+        ld a,(SV_FRAMES)
+        and B_PSLOW
+        ld a,b
+        ret nz
+.u:
+        ENDIF
         add a,e
         cp c
         ret c
