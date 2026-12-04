@@ -9,7 +9,10 @@ identical in both buffers; bars at zero / mid / full and markers at
 element (bar spans; EOR markers, compass dot, scanner blips with sticks) over
 random sequences on alternating buffers, including no-change updates, 24-bit
 and out-of-range positions, empty slots and the compass target switching;
-placement table for ships at known positions; STEPF + DASH integration
+placement table for ships at known positions; F8d: Yellow / Red Alert in
+the left panel (none / Yellow / Red, every transition in both buffers, Red
+held RHOLD frames then back, random states mixed into the sequences);
+STEPF + DASH integration
 (flight never writes into the dashboard); no writes outside the dashboard of
 DRAWBUF, the F6 workspace, SMC and stack; T-states; a PNG.
 Usage: test_dash.py [--p build/test.p] [--sym build/test.sym]
@@ -41,7 +44,8 @@ MRKH, MRKL, NBARS = S['MRKH'], S['MRKL'], S['NBARS']
 KOF = lambda full: (BARW * 256 + full - 1) // full      # bar K: full value -> BARW
 KSH, KFU, KSP, KEN = KOF(255), KOF(S['FUELMX']), KOF(S['SPMAX']), KOF(63)
 RLK, PLK = S['RLK'], S['PLK']
-TARGET = 0xBF00                         # a free upper-RAM block for compass targets (emulator only)
+TARGET = 0xBC00                         # a free upper-RAM block (pool) for compass targets (emulator only; F8d: not
+                                        # $BF00, GINIT's token table, which the alert's TPRINT reads)
 
 m = z80.Z80Machine()
 z81.load(m, a.p, S)
@@ -77,6 +81,7 @@ allow(S['M32'], S['M32'] + 3)
 allow(S['KEYS'], S['KEYS'] + 8)
 allow(WS, WS + 256)
 allow(S['SCL'], S['SCPX'] + 1)          # P2b: the 4x5 text cursor (DINIT's labels)
+allow(S['CRED'], S['CRED'] + 1)         # F8d: the Red Alert countdown (DASH)
 LOW = (0x4009, 0xC000)
 
 def call(label, scr_ok=None, **regs):
@@ -225,9 +230,17 @@ def markers():
         o = abs(v) * k >> 7
         out.append((-o if v < 0 else o, r))
     return out
+ALY, LX, CRED, CPEND, RHOLD = S['ALY'], S['LX'], S['CRED'], S['CPEND'], S['RHOLD']
+def alert():
+    """F8d: the alert DASH shows (after its call: CRED already counted down)"""
+    return 'RED' if m.memory[CRED] else 'YELLOW' if m.memory[CPEND] & 0x80 else None
 def expected():
-    """Dashboard bytes the current inputs should give (frame + bars + objects)."""
+    """Dashboard bytes the current inputs should give (frame + bars + objects + alert)."""
     d = bytearray(FRAME)
+    al = alert()
+    if al:
+        text(d, LX, ALY, al)
+        text(d, LX, ALY + 6, 'ALERT')
     rd = lambda lab, o=0: m.memory[S[lab] + o]
     for x0, r, L, h in bars():
         for y in range(r, r + h):
@@ -250,7 +263,7 @@ def expected():
     return bytes(d)
 
 # ---- set-up and frame ------------------------------------------------------------
-for lab in ('MKSQ', 'MKRECIP'):
+for lab in ('MKSQ', 'MKRECIP', 'GINIT'):      # F8d: GINIT (the alert prints tokens)
     call(lab, scr_ok=(0, 0x10000))
 for b in (0, 1):
     for i in range(NL * 32): m.memory[SCR[b] + i] = S['BG']
@@ -283,7 +296,12 @@ def set_inputs(speed=0, roll=0, pitch=0, en=255, sh=255, fuel=None):
 def dash_check(name):
     b = buf()
     v0 = view(b)
+    c0 = m.memory[CRED]
     t = call('DASH')
+    check(name + ' Red countdown', m.memory[CRED] == max(0, c0 - m.memory[S['UFR']]), (c0, m.memory[CRED]))
+    al = alert()
+    check(name + ' alert state', m.memory[S['DSTA'] + b * S['DSTSZ'] + S['DSTSZ'] - 1]
+          == {None: 0, 'YELLOW': S['TK_YEL'], 'RED': S['TK_RED']}[al])
     exp = expected()
     got = dash(b)
     if got != exp:
@@ -364,9 +382,49 @@ for it in range(a.n):
         for k in range(3):
             v = rnd.choice([rnd.randint(-(1 << 23), (1 << 23) - 1), rnd.randint(-100, 100), 0, rnd.randint(-70000, 70000)])
             wr24(tgt + 3 * k, v)
+    if rnd.random() < 0.3:                   # F8d: alert inputs
+        m.memory[CPEND] = rnd.choice((0, 0x80, 0x81, 0x1F, 0x9F, 0x04))
+        m.memory[CRED] = rnd.choice((0, 0, 0, 1, 3, rnd.randint(1, RHOLD), RHOLD))
+        m.memory[S['UFR']] = rnd.randint(1, 7)
     t = dash_check('random')
     times['all'].append(t)
     setbuf(buf() ^ 1)
+
+# ---- F8d: Yellow / Red Alert -------------------------------------------------------------
+clear_ships(); set_inputs()
+m.memory[S['UFR']] = 4
+seen = set()
+def upd(name):
+    prev = m.memory[S['DSTA'] + buf() * S['DSTSZ'] + S['DSTSZ'] - 1]
+    dash_check(name)
+    seen.add((buf(), prev, m.memory[S['DSTA'] + buf() * S['DSTSZ'] + S['DSTSZ'] - 1]))
+    setbuf(buf() ^ 1)
+TRANS = [(0, 0), (0x81, 0), (0x81, RHOLD), (0, 0), (0, RHOLD), (0x80, 0), (0, 0), (0x1F, 0),
+         (0x9F, RHOLD), (0x9F, 0), (0, 0)]      # (CPEND, CRED set before the pair of updates)
+for cp, cr in TRANS:
+    m.memory[CPEND], m.memory[CRED] = cp, cr
+    upd('alert'); upd('alert')                  # both buffers
+want = {(b, p, n) for b in (0, 1) for p in (0, S['TK_YEL'], S['TK_RED']) for n in (0, S['TK_YEL'], S['TK_RED']) if p != n}
+check('alert: every transition in both buffers', want <= seen, sorted(want - seen))
+# Red held RHOLD frames from the hit, then back to Yellow (a hostile) or none
+for cp in (0x82, 0):
+    m.memory[CPEND] = cp
+    for _ in range(2): upd('alert hold')        # settle
+    m.memory[CRED] = RHOLD
+    fr = red = 0
+    while True:
+        m.memory[S['UFR']] = 4
+        upd('alert hold')
+        fr += 4
+        if alert() != 'RED': break
+        red += 4
+        if fr > 400: break
+    upd('alert hold')                           # the other buffer catches up
+    back = m.memory[S['DSTA'] + buf() * S['DSTSZ'] + S['DSTSZ'] - 1]
+    check('alert: Red held then back', red == 4 * ((RHOLD - 1) // 4) and back == (S['TK_YEL'] if cp else 0), (red, back))
+    print(f"Red Alert held {red} frames ({red / 50:.2f} s) after a hit, then {'Yellow' if cp else 'none'}")
+m.memory[CPEND] = m.memory[CRED] = 0
+for _ in range(2): upd('alert off')
 
 # ---- timing: three ships moving, nothing else changing -----------------------------------
 for key, cptr in (('three', TARGET), ('three_c', SL)):     # compass: still target / slot 0
@@ -449,6 +507,7 @@ if a.png:
         if k == 2:
             for k2, v in enumerate((30000, -20000, -90000)): wr24(TARGET + 3 * k2, v)
         set_inputs(sp, ro, pi, en, sh, fu)
+        m.memory[CPEND], m.memory[CRED] = (0, 0x81, 0x81)[k], (0, 0, RHOLD)[k]     # F8d: none / Yellow / Red
         for b in (0, 1):
             setbuf(b); dash_check('png')
             panels.append(shot(b))
@@ -456,7 +515,7 @@ if a.png:
     for i, p in enumerate(panels):
         out.paste(p, ((i & 1) * 264, (i >> 1) * (NL + 8)))
     out.resize((out.width * 2, out.height * 2), Image.NEAREST).save(a.png)
-    print(f"wrote {a.png} (rows: bars min / mid / max; columns: buffer A, B)")
+    print(f"wrote {a.png} (rows: bars min / mid / max, alert none / Yellow / Red; columns: buffer A, B)")
 
 print("PASS" if not fails else f"{fails} FAILURES")
 raise SystemExit(1 if fails else 0)

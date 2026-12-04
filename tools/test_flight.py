@@ -288,9 +288,12 @@ SPAWNMASK = m.memory[SPAWNCH]
 DS = S['DRAWSHIP']
 DS0 = m.memory[DS]
 def drawing(on): m.memory[DS] = DS0 if on else 0xC9
+def tick():                             # F8d: the ROM counts FRAMES down each frame (the knee reads it)
+    m.memory[S['SV_FRAMES']] = (m.memory[S['SV_FRAMES']] - 1) & 255
 RSUM = [0, 0]                           # F8b: rates summed over KEYFR's frames
 def step(fr, guard=True):
     for _ in range(fr):                 # VSHOOK: KEYFR every TV frame
+        tick()
         call('KEYFR', guard)
         RSUM[0] += s8(m.memory[S['KR'] + S['KRATE']])
         RSUM[1] += s8(m.memory[S['KP'] + S['KRATE']])
@@ -310,9 +313,11 @@ def reset():
 def ident(): return {'s': [16384, 0, 0], 'r': [0, 16384, 0], 'n': [0, 0, 16384]}
 
 # ---- F8b: per-frame input (KEYFR) ----------------------------------------------------
-def kax(r, k, lim, up, dn):
-    """one axis, one frame: k = 1 plus, 2 minus, else none"""
-    pl = lambda r: r + dn if r < 0 else min(r + up, lim)
+def kax(r, k, lim, up, dn, knee=0):
+    """one axis, one frame: k = 1 plus, 2 minus, else none.  F8c/F8d knee (pitch): at or
+    above it the rate grows only on frames where FRAMES & PSLOW = 0"""
+    hold = knee and m.memory[S['SV_FRAMES']] & S['PSLOW']
+    pl = lambda r: r + dn if r < 0 else r if hold and r >= knee else min(r + up, lim)
     if k == 1: return pl(r)
     if k == 2: return -pl(-r)
     return max(r - dn, 0) if r > 0 else min(r + dn, 0)
@@ -339,11 +344,12 @@ for f in range(3000):
     on = held | jheld
     if f % 97 == 0:
         m.memory[S['FIREL']] = 0; fire = 0
+    tick()
     t = call('KEYFR')
     kr = ('P' in on) + 2 * ('O' in on)
     kp = ('A' in on) + 2 * ('Q' in on)
-    for i, (k, lim, up, dn) in enumerate(((kr, S['RLIM'], S['RUP'], S['RDN']), (kp, S['PLIM'], S['PUP'], S['PDN']))):
-        r_[i] = kax(r_[i], k, lim, up, dn); sm[i] = (sm[i] + r_[i]) & 0xFFFF
+    for i, (k, lim, up, dn, kn) in enumerate(((kr, S['RLIM'], S['RUP'], S['RDN'], 0), (kp, S['PLIM'], S['PUP'], S['PDN'], S['PKNEE']))):
+        r_[i] = kax(r_[i], k, lim, up, dn, kn); sm[i] = (sm[i] + r_[i]) & 0xFFFF
     if 'SP' in held: sp = min(sp + 1, S['SPMAX']) if sp < S['SPMAX'] else sp
     if 'Z' in held: sp = max(sp - 1, 0)
     fire |= ('M' in on)
@@ -621,12 +627,12 @@ def held_error(z, keyset, xform, ups=24):
     """max distance (px) of a held picture's points from a re-projection of the same pose, over
     the held updates of a turn; and the number of held updates measured"""
     reset(); spawning(False); drawing(True)
-    r2 = random.Random(z)
-    put_ship(0, [z // 5, z // 12, z], rand_axes(r2))
     m.memory[S['USPEED']] = 0
     xcall(xform)
     press(*keyset)
-    for _ in range(6): step(5)                         # up to full rate
+    for _ in range(RAMP): step(5)                      # up to full rate first (F8d: the knee
+    r2 = random.Random(z)                              # takes PLIM 24 72 frames), then the ship
+    put_ship(0, [z // 5, z // 12, z], rand_axes(r2))
     worst, n = 0.0, 0
     for _ in range(ups):
         step(5)
@@ -640,6 +646,7 @@ def held_error(z, keyset, xform, ups=24):
         worst = max(worst, max(min(math.hypot(x - u, y - v) for u, v in ref) for x, y in own))
     xcall(True)
     return worst, n
+RAMP = -(-max(S['RLIM'], S['PKNEE'] + (S['PLIM'] - S['PKNEE']) * (S['PSLOW'] + 1) if S['PKNEE'] else S['PLIM']) // 5)
 print("held pictures while turning: worst point vs re-projection (px), with / without F8b's turn (held updates)")
 rows = []
 for z in (700, 1200, 2500, 4000):

@@ -163,7 +163,7 @@ SL, SZ, NSLOT, C0, CSZ = S['SLOTS'], S['SHIPSZ'], S['NSLOT'], S['CACHE0'], S['CA
 SCR = (S['SCREEN'], S['SCREEN_B'])
 O = {k: S[k] for k in ('S_SIDE', 'S_ROOF', 'S_NOSE', 'S_SPEED', 'S_TYPE', 'S_EXPL', 'S_ENRG',
                        'S_ROLE', 'S_LCD', 'S_SEED')}
-call('MKSQ'); call('MKRECIP')
+call('MKSQ'); call('MKRECIP'); call('GINIT')     # F8d: GINIT (DASH's alert prints tokens)
 for k in ('MKSQ9', 'MKROW'):                    # P1 tables, when built
     if k in S:
         call(k)

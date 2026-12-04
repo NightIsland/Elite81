@@ -271,6 +271,7 @@ def dk_case(pos, axes, speed, safe=1, shield=None, energy=None):
             m.memory[S['DENRG']] = 0
         else:
             m.memory[S['USPEED']] = 0
+            m.memory[S['CRED']] = S['RHOLD']        # F8d: OUCH's Red Alert
             m.memory[blk + SZ + 1] = (m.memory[blk + SZ + 1] + 1) & 255
             if sh >= DKDMG:
                 m.memory[S['DSHLD']] = sh - DKDMG
@@ -413,7 +414,10 @@ for ad in (S['KR'], S['KP']):
     wr16(ad + S['KACC'], rnd.randrange(65536))
     wr16(ad + S['KACC'] + 2, rnd.randrange(65536))
 m.memory[S['FIREL']] = 1
+m.memory[S['CRED']], m.memory[S['CPEND']] = S['RHOLD'], 0x81     # F8d: a Red Alert from before docking
 stop, t_lin = run(S['DKINIT'], ())
+AL = [S['DSTA'] + b * S['DSTSZ'] + S['DSTSZ'] - 1 for b in (0, 1)]
+check('launch: no alert carried over (F8d)', (m.memory[S['CRED']], m.memory[S['CPEND']], m.memory[AL[0]], m.memory[AL[1]]) == (0, 0, 0, 0))
 check('launch: DKINIT returns, flag cleared', stop == TRAP and m.memory[S['DKLAU']] == 0)
 check('launch: the flight keys (H; 1..3 off)', mem(S['CKTAB'] + 3, S['CKTAB'] + 6) == bytes([0x18, 0xBF, 0x10]))
 check('launch: commander kept', (mem(S['MKTWS'], S['MKTWS'] + 22), rd16(FUEL), mem(S['GALWS'] + 30, S['GALWS'] + 33)) == cmdr)

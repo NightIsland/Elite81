@@ -46,15 +46,22 @@ constants in src/dock.asm.  F15b: with the docking computer (shop, tech level
 8+), C anywhere in the safe zone docks at once.  GAME OVER restarts docked at Lave with a new
 commander (or the saved one).  In flight: O/P roll, Q/A dive/climb, SPACE/Z
 faster/slower, M fire (keys read every frame; ZXpand+ joystick too;
-roll/pitch rates and ramps: the HANDLING constants in `src/flight.asm`); up
-to three ships (Cobra traders and pirates, Sidewinders, Vipers) attack or
-trade, stardust streams past.  P2a: an enemy that fires at you shows its
+roll/pitch rates and ramps: the HANDLING constants in `src/flight.asm`;
+F8c/F8d: a tap of Q/A pitches gently, holding it past ~8 frames speeds the
+pitch up to 3x for looping round); up to two ships (Cobra traders and pirates,
+Sidewinders, Vipers) attack or trade, a new one about every 5 s after a kill;
+pirates turn about as fast as you pitch and break off after a close pass, then
+come back; F8d: a Sidewinder takes 5 pulse hits, a Viper 7, a Cobra 10
+(beam laser about half; the balance constants `B_*` in `src/combat.asm` and
+`src/flight.asm`); stardust streams past.  P2a: an enemy that fires at you shows its
 beam for one update; a kill pays its bounty (pirates; traders nothing) and
 counts towards the rating (Harmless .. Elite); a jump keeps your energy and
 shields.  After a jump the new system starts with its planet ahead and the
 station 34,768 units out (outside the safe zone).  The bottom 32 lines are
 the F6 dashboard, laid out as Elite (P2b): left FS (shield) and FU (fuel)
-bars (P2e: one shield, AS gone; S1: CT/LT labels gone); centre the scanner
+bars (P2e: one shield, AS gone; S1: CT/LT labels gone), and below them
+F8d's YELLOW ALERT (a hostile ship about) or RED ALERT (hit in the last 3 s);
+centre the scanner
 with a blip per ship and the compass (pointing at the planet); right SP bar,
 RL/DC markers and the four energy banks (EN).
 `build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between

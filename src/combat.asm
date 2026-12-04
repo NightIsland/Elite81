@@ -33,6 +33,9 @@
 ;     Elite's thresholds (8 16 32 64 128 512 2560 6400 kills: Harmless,
 ;     Mostly Harmless, Poor, Average, Above Average, Competent, Dangerous,
 ;     Deadly, Elite = 0..8)
+;   F8d: a live non-exploding ship with S_ROLE not 0 (pirate, or turned
+;     hostile) also sets CPEND bit 7, and OUCH (every hit on us) sets CRED
+;     to RHOLD frames: DASH's Yellow / Red Alert
 ;   crosshair redrawn (ink); "S" below the compass while in the safe zone
 ;     (as Elite; user's play test, 12 Nov: without it you can't tell where
 ;     the safe zone ends)
@@ -90,12 +93,25 @@ S_SEED  equ S_TYPE+5
 
 FIREM   equ $04                 ; M: KEYS+7 ($7F row) bit 2
 LASRATE equ 8                   ; frames between our shots
-LDMG    equ 24                  ; our laser's damage (F15: x2 beam laser)
+        IFNDEF B_LDMG
+        DEFINE B_LDMG 16        ; F8d: our laser's damage (F15: x2 beam laser);
+        ENDIF                   ; was 24
+        IFNDEF B_EC
+        DEFINE B_EC 160         ; F8d: energies (hits to kill = energy/LDMG
+        ENDIF                   ; rounded up): Cobra B_EC, Sidewinder B_ES,
+        IFNDEF B_ES             ; Viper B_EV; were 128, 64, 96.  Elite: 150,
+        DEFINE B_ES 80          ; 70, 120 against its laser's 15
+        ENDIF
+        IFNDEF B_EV
+        DEFINE B_EV 112
+        ENDIF
+LDMG    equ B_LDMG
+        ASSERT 2*LDMG < 256 && B_EC < 256 && B_ES < 256 && B_EV < 256
 ; ---- BALANCE (F8c): tune here (B_MAXSH, B_SPAWN in flight.asm);
 ; tools/f8c_measure.py measures the result.  Each can be overridden for a
 ; trial build: tools/build.sh -DB_ETURN=2 ...
         IFNDEF B_ETURN
-        DEFINE B_ETURN 4        ; enemy turn on each axis, 1/256 rad per frame
+        DEFINE B_ETURN 2        ; enemy turn on each axis, 1/256 rad per frame
         ENDIF                   ; (1, 2 or 4: our pitch is 1, PLIM 8)
         IFNDEF B_SPC
         DEFINE B_SPC 24         ; attack speeds: Cobra B_SPC, Sidewinder
@@ -110,10 +126,10 @@ EDMG    equ 12                  ; their laser's damage to us
 ECD     equ 32                  ; frames between their shots
 CDMG    equ 64                  ; collision damage to us
         IFNDEF B_BREAK
-        DEFINE B_BREAK 0        ; 0, or break off within CLOSE until this far
+        DEFINE B_BREAK 8        ; 0, or break off within CLOSE until this far
         ENDIF                   ; (x 256 units, max |x|,|y|,|z|)
         IFNDEF B_HM
-        DEFINE B_HM 2
+        DEFINE B_HM 4
         ENDIF
 HM      equ B_HM                ; hit margin (px) around the centre
 EXPLEN  equ 48                  ; explosion frames
@@ -127,6 +143,7 @@ SIX     equ 192                 ; safe-zone "S": its byte (x 192-199),
                                 ; lines SIY..SIY+4
 SIY     equ VIEWH+22
         ASSERT (SIX & 7) == 0 && SIY+4 < NLINES
+        ASSERT (SIX+2-TXMX) % 4 == 0 && (SIY-TXMY) % 6 == 0
 
 CLCD    equ CBWS                ; our laser's cooldown
 AYON    equ CBWS+1              ; AY found
@@ -148,9 +165,11 @@ EBOX    equ CBWS+37
 ESEED   equ CBWS+39
 CPEND   equ CBWS+40             ; slots whose TACT CBIDLE runs (P1)
 EFIRE   equ CBWS+41             ; slot bit of an enemy that fired (P2a)
+CRED    equ CBWS+42             ; F8d: Red Alert frames left (OUCH sets RHOLD,
+RHOLD   equ 150                 ; DASH counts them down): 3 s
 CLAS    equ CBWS                ; + DRAWBUF: bit 0 our laser drawn there,
                                 ; bit 1 an enemy beam (x0,y0,x1,y1 at +1)
-        ASSERT SCREEN>>8 > EFIRE-CBWS && (SCREEN_B-SCREEN)>>8 >= 5 && (SCREEN_B>>8)+4 < 256
+        ASSERT SCREEN>>8 > CRED-CBWS && (SCREEN_B-SCREEN)>>8 >= 5 && (SCREEN_B>>8)+4 < 256
         ASSERT CENX == $80
         ASSERT (CBWS & $FF) == 0 && SCREEN>>8 > 39 && (SCREEN_B>>8) < 256
         ASSERT (SLOTS & $FF) == 0 && SLOTS+NSLOT*SHIPSZ <= SLOTS+256
@@ -375,8 +394,13 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         ld hl,BOOMS
         call SOUND
         jr .nx
-.ok:    ld hl,CPEND             ; tactics: in FLIP's wait (CBIDLE, P1)
+.ok:    inc l                   ; F8d: a hostile (S_ROLE not 0) also sets
+        ld a,(hl)               ; CPEND bit 7: DASH's Yellow Alert
+        or a
         ld a,(CBIT)
+        jr z,$+4
+        or $80
+        ld hl,CPEND             ; tactics: in FLIP's wait (CBIDLE, P1)
         or (hl)
         ld (hl),a
 .nx:    ld hl,(CSHIP)
@@ -415,13 +439,8 @@ CBUPD:  ld a,GM_INK              ; STEPF leaves EOR (dust): laser and
         ld a,(PLSAFE)           ; else draws there)
         or a
         jp z,DASH
-        ld a,(DRAWBUF)
-        add a,(SIY*32)>>8
-        ld h,a
-        ld l,(SIY*32)&255
-        ld (SCL),hl
-        ld a,SIX+1
-        ld (SCPX),a
+        ld bc,(SIX+2-TXMX)/4<<8|(SIY-TXMY)/6    ; (F8d: TXAT, x SIX+2)
+        call TXAT
         ld a,$38                ; S
         call SCHR
         jp DASH
@@ -694,7 +713,9 @@ TACT:   ld hl,0                 ; CMAX = max |x|, |y|, |z| (low words)
         ld a,EDMG
                                 ; fall through
 ;---- OUCH: we take A damage: shields first, then energy ---------------------
-OUCH:   ld hl,DSHLD
+OUCH:   ld hl,CRED              ; F8d: Red Alert for RHOLD frames
+        ld (hl),RHOLD
+        ld hl,DSHLD
         ld b,a
         ld a,(hl)
         sub b
@@ -1080,7 +1101,7 @@ EDIM:   push af
 
 ;---- data -------------------------------------------------------------------
 SPTYP   db T_COBRA,T_COBRA,T_SIDEW,T_VIPER     ; trader, then pirates
-CTYP    db 128,B_SPC,114, 0,0,0, 64,B_SPS,64, 96,B_SPV,64 ; energy, attack speed,
+CTYP    db B_EC,B_SPC,114, 0,0,0, B_ES,B_SPS,64, B_EV,B_SPV,64 ; energy, attack speed,
                                         ; collision range max(2r, 64)
 BOUNTY  db 0,175,50,100            ; P2a, 0.1 Cr by spawn kind: trader, Cobra
                                         ; pirate (Elite 17.5), Sidewinder (5.0),
