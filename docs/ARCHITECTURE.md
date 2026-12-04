@@ -8,6 +8,8 @@ Last revised: 2026-10-31 (v2 — after reviewing `Resources/TestRenderer`).
 - **6 Nov — target 32K, not 16K** (user). ZX81 + 32K WRX-capable RAM at $4000–$BFFF (e.g. ZXpand+, M=H); emulator set to 32K + WRX. 
 - **6 Nov — WRX screen above $8000 works** (emulator test `wrx_screen_8000.p`, identical picture). Adopted: double-buffered screens at $8000/$9200, code below $8000. §3–§5 rewritten. Re-test on the real RAM pack when it arrives; fallback is the single EOR screen at $6E00 (one `config.asm` change plus the erase method).
 
+- **4 Dec — Spectrum Next KS3 ZX81 core** (user): WRX and up to 48K RAM; the game runs well on it. A second real-hardware target beside ZXpand+; the 48K is for v2.0 (PLAN option Z). v1.0 ends with F8d.
+
 ## 1. Target
 
 - **Machine:** Sinclair ZX81 (PAL, 50 Hz), Z80 @ 3.25 MHz, 8K ROM. **Memory map must fit 16K RAM at $4000–$7FFF.**
