@@ -10,7 +10,8 @@ Reference prototype (do not edit): `Resources/TestRenderer`.
     tools/build.sh          # -> build/elite81.p (the game), prints module sizes, fails on
                             #    budget overrun; build/test.p + test_ext.bin (what the
                             #    tests load: the same game, plus the test card and demo
-                            #    at $C000); build/demo.p (M1 demo).  F12: card.p and
+                            #    at $C000); build/intro.p (X5 title program, -DBUILD_INTRO);
+                            #    build/demo.p (M1 demo).  F12: card.p and
                             #    galaxy.p no longer fit beside the game (not built)
     tools/mkblue.py         # regenerate src/blueprints.asm (ship blueprints)
     tools/mktext.py         # regenerate src/text.asm (text tokens, name pairs, 4x5 font glyphs)
@@ -57,6 +58,15 @@ the F6 dashboard, laid out as Elite (P2b): left FS (shield) and FU (fuel)
 bars (P2e: one shield, AS gone; S1: CT/LT labels gone); centre the scanner
 with a blip per ship and the compass (pointing at the planet); right SP bar,
 RL/DC markers and the four energy banks (EN).
+`build/intro.p` is the X5 title program, loaded **before** the game: a ringed
+planet, a Cobra spinning beside it, ELITE81 and PRESS ANY KEY; any key (once
+all keys are up) loads the game by the name **ELITE81**.  Tape: `intro.p`
+then `elite81.p` on the tape in that order, the game saved under the name
+ELITE81; `LOAD ""` (or `LOAD "INTRO"`) starts the intro, which then loads
+the game from the tape (the screen is blank while a tape loads: ZX81 LOAD
+runs in FAST mode).  ZXpand / Next: both files on the card as INTRO.P and
+ELITE81.P; `LOAD "INTRO"`.  BREAK while the tape is searched goes back to
+the title.  (A saved commander is JAMESON.P: load that one directly.)
 `build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between
 z = 146 and 654, double buffered (screens at $8000/$9200).
 `build/galaxy.p` is the F9 viewer: short-range chart or data screen of the
@@ -84,6 +94,8 @@ there, so it takes no room from the game (harness only; T1).
     python3 tools/test_hyper.py --png build/hyper.png    # F11 chart target, range, fuel, jump, arrival, flight picture after the chart
     python3 tools/test_dock.py --png build/dock.png      # F12 docking checks, docked menu (market, chart, data, fuel), launch
     python3 tools/test_screens.py --png build/screens.png  # P2c/P2e: the key map and every screen, docked and in flight; flight picture after them
+    python3 tools/test_intro.py     # X5 title program (build/intro.p): picture, rings hidden behind the planet,
+                                    # ship over the background, key -> LOAD (writes build/intro.png, intro_spin.png)
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
     python3 tools/f4e_compare.py --png build/f4e_tiers.png  # F4e: tiers vs full pipeline (pixels, crops)
