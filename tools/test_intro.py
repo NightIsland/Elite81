@@ -27,7 +27,12 @@ Checked:
   back to the title, redrawn.
 Writes build/intro.png (the title screen with the ship) and
 build/intro_spin.png (a sequence of updates).
-Usage: test_intro.py [--p build/intro.p] [--sym build/intro.sym] [-n 48]"""
+Layout B (build/intro_b.p, the friend's drawing; found by its TITBMP):
+the title bitmap, PRESS ANY KEY with its lines and the credits pixel-exact,
+every other ink pixel on the planet's arc and the arc all drawn; the ship
+inside the sky above PRESS ANY KEY.
+Usage: test_intro.py [--p build/intro.p] [--sym build/intro.sym] [-n 200]
+       test_intro.py --p build/intro_b.p --sym build/intro_b.sym --png build/intro_b.png"""
 import argparse, math, os, sys
 import _vendorpath  # noqa: F401
 import z80
@@ -52,7 +57,6 @@ FREE = 22909                            # T per frame (F1)
 CDFLAG, FLAGS, ERRSP, CHADD, LASTK, FRAMES = 0x403B, 0x4001, 0x4002, 0x4016, 0x4025, 0x4034
 LOAD, SLOWF, API = S['ROM_LOAD'], S['ROM_SLOWF'], S['API_FILEOP']
 START, INTRO = S['START'], S['INTRO']
-IPX, IPY, IPR = S['IPX'], S['IPY'], S['IPR']
 
 fails = 0
 def check(name, ok, info=''):
@@ -156,37 +160,11 @@ def text_model(s, x0, y0, grid, blk):
                         for dx in range(blk):
                             px.add((x0 + 4 * grid * i + grid * c + dx, y0 + grid * r + dy))
     return px
-TITLE = text_model('ELITE81', 128 - 27 * 4 // 2, 4, 4, 3)
-KEYL = text_model('PRESS ANY KEY', 128 - 51 // 2, NL - 9, 1, 1)
-for name, rows, want in (('title', range(0, 28), TITLE), ('key line', range(129, NL), KEYL)):
-    got = {(x, y) for y in rows for x in range(256) if ink(G, x, y)}
-    check(name, got == want, f"{len(got ^ want)} pixels differ")
-
-# stars
-st = S['STARS']
-STARS = [(m.memory[st + 2 * i], m.memory[st + 2 * i + 1]) for i in range(S['NSTARS'])]
-check('stars', all(ink(G, x, y) for x, y in STARS))
-
-# ellipses: float model of the records
-el = S['ELLS']
-def sb(v): return v - 256 if v > 127 else v
-ELLS = [[sb(m.memory[el + 5 * i + k]) for k in range(5)] for i in range(S['NELLS'])]
-check('records', len(ELLS) == 6 and ELLS[0] == [IPR, 0, 0, IPR, 0])
-vis, hid = [], []
-for P, Q, R, Sv, hide in ELLS:
-    for k in range(4096):
-        t = 2 * math.pi * k / 4096
-        x = IPX + (P * math.cos(t) + Q * math.sin(t)) * 127 / 128
-        y = IPY + (R * math.cos(t) + Sv * math.sin(t)) * 127 / 128
-        far = math.sin(t) < 0
-        inside = (x - IPX) ** 2 + (y - IPY) ** 2 < IPR ** 2
-        (hid if hide and far and inside else vis).append((x, y))
 def grid_of(pts):
     g = {}
     for x, y in pts:
         g.setdefault((int(x) >> 2, int(y) >> 2), []).append((x, y))
     return g
-GV = grid_of(vis + [(x, y) for x, y in STARS])
 def near(g, x, y, d):
     for gx in range((int(x) >> 2) - 1, (int(x) >> 2) + 2):
         for gy in range((int(y) >> 2) - 1, (int(y) >> 2) + 2):
@@ -194,17 +172,75 @@ def near(g, x, y, d):
                 if (px - x) ** 2 + (py - y) ** 2 <= d * d:
                     return True
     return False
-INK = {(x, y) for y in range(28, 129) for x in range(256) if ink(G, x, y)}
-GI = grid_of([(x, y) for x, y in INK])
-stray = [(x, y) for x, y in INK if not near(GV, x, y, 1.5)]
-check('every ink pixel on a visible curve or a star', not stray, f"{len(stray)}: {stray[:6]}")
-edge = lambda x, y: abs(math.hypot(x - IPX, y - IPY) - IPR) < 2.5
-missing = [(x, y) for x, y in vis[::4] if not edge(x, y) and not near(GI, x, y, 1.5)]
-check('visible curves drawn', not missing, f"{len(missing)}: {missing[:6]}")
-GVc = grid_of(vis)
-deep = [(x, y) for x, y in hid if not near(GVc, x, y, 2.0)]
-shown = [(x, y) for x, y in deep if near(GI, x, y, 1.0)]
-check('far halves hidden behind the planet', len(deep) > 1000 and not shown, f"{len(deep)} hidden samples, {len(shown)} drawn")
+LAYOUT_B = 'TITBMP' in S
+if not LAYOUT_B:
+    TITLE = text_model('ELITE81', 128 - 27 * 4 // 2, 4, 4, 3)
+    KEYL = text_model('PRESS ANY KEY', 128 - 51 // 2, NL - 9, 1, 1)
+    for name, rows, want in (('title', range(0, 28), TITLE), ('key line', range(129, NL), KEYL)):
+        got = {(x, y) for y in rows for x in range(256) if ink(G, x, y)}
+        check(name, got == want, f"{len(got ^ want)} pixels differ")
+
+    # stars
+    st = S['STARS']
+    STARS = [(m.memory[st + 2 * i], m.memory[st + 2 * i + 1]) for i in range(S['NSTARS'])]
+    check('stars', all(ink(G, x, y) for x, y in STARS))
+
+    # ellipses: float model of the records
+    el = S['ELLS']
+    def sb(v): return v - 256 if v > 127 else v
+    ELLS = [[sb(m.memory[el + 5 * i + k]) for k in range(5)] for i in range(S['NELLS'])]
+    IPX, IPY, IPR = S['IPX'], S['IPY'], S['IPR']
+    check('records', len(ELLS) == 6 and ELLS[0] == [IPR, 0, 0, IPR, 0])
+    vis, hid = [], []
+    for P, Q, R, Sv, hide in ELLS:
+        for k in range(4096):
+            t = 2 * math.pi * k / 4096
+            x = IPX + (P * math.cos(t) + Q * math.sin(t)) * 127 / 128
+            y = IPY + (R * math.cos(t) + Sv * math.sin(t)) * 127 / 128
+            far = math.sin(t) < 0
+            inside = (x - IPX) ** 2 + (y - IPY) ** 2 < IPR ** 2
+            (hid if hide and far and inside else vis).append((x, y))
+    GV = grid_of(vis + [(x, y) for x, y in STARS])
+    INK = {(x, y) for y in range(28, 129) for x in range(256) if ink(G, x, y)}
+    GI = grid_of([(x, y) for x, y in INK])
+    stray = [(x, y) for x, y in INK if not near(GV, x, y, 1.5)]
+    check('every ink pixel on a visible curve or a star', not stray, f"{len(stray)}: {stray[:6]}")
+    edge = lambda x, y: abs(math.hypot(x - IPX, y - IPY) - IPR) < 2.5
+    missing = [(x, y) for x, y in vis[::4] if not edge(x, y) and not near(GI, x, y, 1.5)]
+    check('visible curves drawn', not missing, f"{len(missing)}: {missing[:6]}")
+    GVc = grid_of(vis)
+    deep = [(x, y) for x, y in hid if not near(GVc, x, y, 2.0)]
+    shown = [(x, y) for x, y in deep if near(GI, x, y, 1.0)]
+    check('far halves hidden behind the planet', len(deep) > 1000 and not shown, f"{len(deep)} hidden samples, {len(shown)} drawn")
+
+else:
+    # layout B: title bitmap, arc, PRESS ANY KEY and its lines, credits
+    TW, TH = S['TITW'], S['TITH']
+    bm = S['TITBMP']
+    want = set()
+    for r in range(TH):
+        for x in range(TW * 8):
+            if (m.memory[bm + r * TW + (x >> 3)] >> (7 - (x & 7))) & 1:
+                want.add((S['TITX'] + x, S['TITY'] + r))
+    nt = len(want)
+    py, cy = S['PAKY'], S['CRY']
+    want |= text_model('PRESS ANY KEY', 128 - 51 // 2, py, 1, 1)
+    want |= {(x, py + 2) for x in list(range(74, 97)) + list(range(160, 183))}
+    want |= text_model('32K LITE VERSION 1.01', 14, cy, 1, 1)
+    want |= text_model('PROGRAMMED BY IAN WELLOCK', 243 - 100, cy, 1, 1)
+    IAX, IAY, IAR = S['IAX'], S['IAY'], S['IAR']
+    arc = [(x, IAY - math.sqrt(IAR * IAR - (x - IAX) ** 2)) for x in [k / 8 for k in range(256 * 8)]]
+    arc = [(x, y) for x, y in arc if y < NL - 2]      # (the last column before the edge has its end off screen)
+    GA = grid_of(arc)
+    INK = {(x, y) for y in range(NL) for x in range(256) if ink(G, x, y)}
+    stray = [p for p in INK - want if not near(GA, p[0], p[1], 1.2)]
+    check('every ink pixel: title, text, lines or the arc', not stray, f"{len(stray)}: {stray[:6]}")
+    lost = want - INK
+    check('title, text and lines all drawn', not lost, f"{len(lost)}: {sorted(lost)[:6]}")
+    GI = grid_of(list(INK))
+    gap = [(x, y) for x, y in arc[::4] if not near(GI, x, y, 1.2)]
+    check('arc drawn', not gap, f"{len(gap)}: {gap[:6]}")
+    check('title bitmap', nt > 800, str(nt))
 
 # ---- the ship spinning ---------------------------------------------------------------------
 from PIL import Image
@@ -233,7 +269,7 @@ for i in range(a.n):
             if inbox and ((D[o] ^ BG) & (G[o] ^ BG)) != (G[o] ^ BG):
                 bad += 1
     check(f'update {i}: background untouched', bad == 0, f"{bad} bytes")
-    check(f'update {i}: clear of the planet', x0 > IPX + 82)
+    check(f'update {i}: clear of the planet', LAYOUT_B or x0 > S['IPX'] + 82)
     if i % 6 == 0 and len(spin) < 8:
         spin.append(img(D))
     # FLIP, as the loop does
@@ -243,7 +279,8 @@ print(f"ship: {avg:.0f} T per update (max {max(ts)}), {avg / FREE:.2f} frames, "
       f"{50 * FREE / avg:.1f} updates/s; box up to {max(w for w, _ in sizes)} x {max(h for _, h in sizes)}, "
       f"x {min(e[0] for e in ext)}..{max(e[1] for e in ext)}, y {min(e[2] for e in ext)}..{max(e[3] for e in ext)}")
 check('ship never at the screen edge (not clipped)', min(e[0] for e in ext) > 0 and max(e[1] for e in ext) < 255
-      and min(e[2] for e in ext) >= 28 and max(e[3] for e in ext) < S['VIEWH'] - 1)
+      and min(e[2] for e in ext) >= (1 if LAYOUT_B else 28)
+      and max(e[3] for e in ext) < (S['PAKY'] - 2 if LAYOUT_B else S['VIEWH'] - 1))
 img(D).resize((768, NL * 3), Image.NEAREST).save(a.png)
 strip = Image.new('1', (256 * 2 + 4, (NL + 4) * 4), 1)
 for k, im in enumerate(spin):

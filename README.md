@@ -67,6 +67,10 @@ the game from the tape (the screen is blank while a tape loads: ZX81 LOAD
 runs in FAST mode).  ZXpand / Next: both files on the card as INTRO.P and
 ELITE81.P; `LOAD "INTRO"`.  BREAK while the tape is searched goes back to
 the title.  (A saved commander is JAMESON.P: load that one directly.)
+`build/intro_b.p` is layout B of the same program (`-DINTRO_B`), after a
+drawing by the user's friend (`docs/ref/intro_b.jpg`): the ship spinning at
+the top, PRESS ANY KEY, the title ELITE '81 (a bitmap from the drawing,
+`tools/mkintro.py` -> `src/introb.asm`) on a wide planet, credits below.
 `build/demo.p` is the M1 demo: a Cobra Mk III spins and drifts between
 z = 146 and 654, double buffered (screens at $8000/$9200).
 `build/galaxy.p` is the F9 viewer: short-range chart or data screen of the
@@ -95,7 +99,8 @@ there, so it takes no room from the game (harness only; T1).
     python3 tools/test_dock.py --png build/dock.png      # F12 docking checks, docked menu (market, chart, data, fuel), launch
     python3 tools/test_screens.py --png build/screens.png  # P2c/P2e: the key map and every screen, docked and in flight; flight picture after them
     python3 tools/test_intro.py     # X5 title program (build/intro.p): picture, rings hidden behind the planet,
-                                    # ship over the background, key -> LOAD (writes build/intro.png, intro_spin.png)
+                                    # ship over the background, key -> LOAD (writes build/intro.png, intro_spin.png);
+                                    # layout B: --p build/intro_b.p --sym build/intro_b.sym --png build/intro_b.png
     python3 tools/prof.py --table   # P1 whole-update profile: T, frames, updates/s per scenario
     python3 tools/f4e_bands.py      # F4e: DRAWSHIP T by projected radius band and type
     python3 tools/f4e_compare.py --png build/f4e_tiers.png  # F4e: tiers vs full pipeline (pixels, crops)

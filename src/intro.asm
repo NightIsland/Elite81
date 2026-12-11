@@ -15,6 +15,13 @@
 ; The picture is then copied to buffer B and to BGBUF ($6E00, below $8000 at
 ; run time; the .P ends well before it).
 ;
+; Layout B (-DINTRO_B -> build/intro_b.p; the user's friend's drawing,
+; docs/ref/intro_b.jpg): the ship spinning at the top, smaller than drawn so
+; it has room; PRESS ANY KEY between two lines; the title ELITE '81 as a
+; bitmap from the drawing (tools/mkintro.py -> introb.asm); the planet's upper
+; edge as a wide arc (ARC: y = IAY - sqrt(IAR^2 - dx^2) column by column);
+; the credits line in the 4x5 font (capitals only).
+;
 ; Ship (as demo.asm's STEP, its ORIENT and ADVANCE reused): yaw and pitch
 ; from the TV frames, fixed distance, double buffered; each buffer's old box
 ; is restored from BGBUF (RESTBOX), not cleared, so the planet is untouched.
@@ -37,13 +44,26 @@
 ;            Clobbers A, BC, DE, HL
 ;=============================================================================
 
-IPX       equ 92                ; planet centre and radius (screen)
+        IFNDEF INTRO_B
+IPX       equ 92                ; layout A: planet centre and radius (screen)
 IPY       equ 84
 IPR       equ 34
-BGBUF     equ $8000-NLINES*32   ; background copy, $6E00 (run time only)
 ZSHIP     equ 420               ; ship: fixed distance, position
 XSHIP     equ 135               ; (centre near x 211, y 69; F4: 256 x / z;
 YSHIP     equ -22               ; spinning, it stays in x 175..250, y 34..105)
+        ELSE
+IAX       equ 128               ; layout B (the friend's drawing): planet's
+IAY       equ 195               ; centre and radius, top at y 60
+IAR       equ 135
+TITX      equ 32                ; title bitmap (introb.asm) at byte x 32,
+TITY      equ 94                ; lines 94..118
+PAKY      equ 76                ; PRESS ANY KEY
+CRY       equ 136               ; credits line
+ZSHIP     equ 560               ; ship above the planet, centre near (128, 32):
+XSHIP     equ 0                 ; it stays in y 7..57 (smaller and higher than
+YSHIP     equ 52                ; in the drawing: room to spin)
+        ENDIF
+BGBUF     equ $8000-NLINES*32   ; background copy, $6E00 (run time only)
 SV_FLAGS  equ $4001
 SV_ERRSP  equ $4002
 SV_CHADD  equ $4016
@@ -70,13 +90,14 @@ INTRO:  di
         ld de,SCREEN_B
         ld bc,NLINES*32
         ldir
-        ld hl,XSHIP             ; ship beside the planet (z set by ISTEP)
+        ld hl,XSHIP&$FFFF       ; ship's place (z set by ISTEP)
         ld (SHIP+S_X),hl
+        ld a,(XSHIP>>16)&$FF    ; (sign bytes)
+        ld (SHIP+S_X+2),a
         ld hl,YSHIP&$FFFF
         ld (SHIP+S_Y),hl
-        ld a,$FF                ; (YSHIP < 0: its sign byte)
+        ld a,(YSHIP>>16)&$FF
         ld (SHIP+S_Y+2),a
-        ASSERT YSHIP < 0 && XSHIP > 0
         ld hl,$FFFF             ; nothing drawn in either buffer yet
         ld (BOXA+2),hl
         ld (BOXB+2),hl
@@ -190,6 +211,7 @@ RESTBOX:
         ASSERT (BGBUF & $FF) == 0
 
 ;---- the picture ---------------------------------------------------------------
+        IFNDEF INTRO_B
 PICTURE:
         ld hl,STARS
         ld b,NSTARS
@@ -219,6 +241,104 @@ PICTURE:
         ld (TS),bc
         ld bc,(128-51/2)*256+NLINES-9
         ; (falls into TEXT)
+
+        ELSE
+; Layout B (the user's friend's drawing): the title bitmap, the planet's
+; upper edge (ARC), PRESS ANY KEY between two lines, the credits line
+PICTURE:
+        ld hl,TITBMP            ; title: copied over the paper
+        ld c,TITY
+.t:     push hl
+        ld b,TITX
+        call ADDR
+        pop de
+        ld b,TITW
+.tb:    ld a,(de)
+        xor BG
+        ld (hl),a
+        inc de
+        inc l
+        djnz .tb
+        ex de,hl
+        inc c
+        ld a,c
+        cp TITY+TITH
+        jr nz,.t
+        call ARC
+        ld bc,74*256+PAKY+2     ; lines either side of PRESS ANY KEY
+        ld d,96
+        call HSPAN
+        ld bc,160*256+PAKY+2
+        ld d,182
+        call HSPAN
+        ld bc,1*256+1           ; 1x1 from here
+        ld (TS),bc
+        ld hl,CRL
+        ld bc,14*256+CRY
+        call TEXT
+        ld hl,CRR
+        ld bc,(243-25*4)*256+CRY
+        call TEXT
+        ld hl,PAK
+        ld bc,(128-51/2)*256+PAKY
+        jp TEXT
+
+; ARC: the planet's upper edge, y = IAY - sqrt(IAR^2 - dx^2) for x = 0..255
+; (IAR wider than the screen), joined column to column where both ends are
+; on screen
+ARC:    xor a
+        ld (AXC),a
+        ld a,255
+        ld (AYP),a
+.l:     ld a,(AXC)
+        sub IAX
+        ld b,a
+        ld c,a
+        call MULS               ; dx^2
+        ex de,hl
+        ld hl,IAR*IAR
+        or a
+        sbc hl,de               ; n
+        push hl
+        call SQRT               ; s = floor(sqrt n)
+        pop hl
+        ld e,a
+        ld d,0
+        add hl,de
+        call SQRT               ; floor(sqrt(n + s)) = sqrt n rounded
+        ld b,a
+        ld a,IAY
+        sub b
+        ld e,a                  ; y
+        ld hl,AYP
+        ld c,(hl)               ; previous y
+        ld (hl),a
+        cp NLINES
+        jr nc,.n
+        ld a,c
+        cp NLINES
+        jr nc,.n
+        ld a,(AXC)
+        ld d,a
+        dec a
+        ld b,a
+        call LINE
+.n:     ld hl,AXC
+        inc (hl)
+        jr nz,.l                ; to x = 255
+        ret
+        ASSERT IAX == 128 && IAR >= 128 && IAR < 182 && IAY-IAR >= 0 && IAY < 256
+
+AXC     db 0
+AYP     db 0
+; "32K LITE VERSION 1.01", "PROGRAMMED BY IAN WELLOCK" (4x5 font: capitals)
+CRL     db '3'-20,'2'-20,'K'-27,0,'L'-27,'I'-27,'T'-27,'E'-27,0
+        db 'V'-27,'E'-27,'R'-27,'S'-27,'I'-27,'O'-27,'N'-27,0,'1'-20,27,'0'-20,'1'-20,$FF
+CRR     db 'P'-27,'R'-27,'O'-27,'G'-27,'R'-27,'A'-27,'M'-27,'M'-27,'E'-27,'D'-27,0
+        db 'B'-27,'Y'-27,0,'I'-27,'A'-27,'N'-27,0
+        db 'W'-27,'E'-27,'L'-27,'L'-27,'O'-27,'C'-27,'K'-27,$FF
+        INCLUDE "introb.asm"
+        ENDIF
 
 ; TEXT: string at HL (ZX81 codes, $FF ends) in the 4x5 font from pixel B,
 ; line C, each font pixel a TB x TB block on a TS grid (TS, TB variables)
@@ -293,6 +413,7 @@ BLOCK:  ld a,(GY)               ; TB lines of TB pixels at GX, GY
         jr nz,.l
         ret
 
+        IFNDEF INTRO_B
 ; ELL: draw the ellipse record at HL (P, Q, R, S, hide); HL -> next record
 ELL:    ld de,EP
         ld bc,5
@@ -416,6 +537,7 @@ STARS:  db 232,86, 196,122, 8,40, 0,81, 147,91, 119,114, 125,114, 221,89
 NSTARS  equ ($-STARS)/2
 
 TTL     db 'E'-27,'L'-27,'I'-27,'T'-27,'E'-27,'8'-20,'1'-20,$FF
+        ENDIF
 PAK     db 'P'-27,'R'-27,'E'-27,'S'-27,'S'-27,0,'A'-27,'N'-27,'Y'-27,0
         db 'K'-27,'E'-27,'Y'-27,$FF
 

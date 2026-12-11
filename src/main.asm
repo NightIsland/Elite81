@@ -14,7 +14,11 @@
 
         INCLUDE "config.asm"
         IFDEF BUILD_INTRO
+        IFDEF INTRO_B
+        OUTPUT  "build/intro_b.p"       ; tools/build.sh: X5 title, layout B (the drawing)
+        ELSE
         OUTPUT  "build/intro.p"         ; tools/build.sh: X5 title program
+        ENDIF
         ELSE
         IFDEF BUILD_CARD
         OUTPUT  "build/card.p"          ; tools/build.sh: F2 test card build
