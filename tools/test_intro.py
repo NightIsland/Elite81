@@ -45,7 +45,7 @@ ap.add_argument('--p', default='build/intro.p')
 ap.add_argument('--sym', default='build/intro.sym')
 ap.add_argument('--game', default='build/elite81.p')
 ap.add_argument('--gsym', default='build/elite81.sym')
-ap.add_argument('-n', type=int, default=200, help='ship updates (200: a full turn of yaw and pitch)')
+ap.add_argument('-n', type=int, default=1100, help='ship updates (1,100: every ship, then the Cobra again)')
 ap.add_argument('--png', default='build/intro.png')
 a = ap.parse_args()
 
@@ -248,7 +248,7 @@ def img(b):
     im = Image.new('1', (256, NL))
     im.putdata([255 if ink(b, x, y) ^ (BG == 0) else 0 for y in range(NL) for x in range(256)])
     return im
-spin, ts, sizes, ext = [], [], [], []
+spin, ts, sizes, ext, types = [], [], [], [], []
 for i in range(a.n):
     d = m.memory[S['DRAWBUF']]
     t = call('ADVANCE') + call('ISTEP')
@@ -270,7 +270,11 @@ for i in range(a.n):
                 bad += 1
     check(f'update {i}: background untouched', bad == 0, f"{bad} bytes")
     check(f'update {i}: clear of the planet', LAYOUT_B or x0 > S['IPX'] + 82)
-    if i % 6 == 0 and len(spin) < 8:
+    ty = m.memory[S['SHIP'] + S['S_TYPE']]
+    if not types or types[-1][0] != ty:
+        types.append([ty, 0])
+    types[-1][1] += 1
+    if types[-1][1] in (12, 40) and len(spin) < 8:
         spin.append(img(D))
     # FLIP, as the loop does
     m.memory[S['DRAWBUF']] = d ^ ((SCR[0] ^ SCR[1]) >> 8)
@@ -278,11 +282,16 @@ avg = sum(ts) / len(ts)
 print(f"ship: {avg:.0f} T per update (max {max(ts)}), {avg / FREE:.2f} frames, "
       f"{50 * FREE / avg:.1f} updates/s; box up to {max(w for w, _ in sizes)} x {max(h for _, h in sizes)}, "
       f"x {min(e[0] for e in ext)}..{max(e[1] for e in ext)}, y {min(e[2] for e in ext)}..{max(e[3] for e in ext)}")
+ORDER = [S['T_COBRA'], S['T_VIPER'], S['T_SIDEW'], S['T_CORIOLIS']]
+seq = [t for t, _ in types]
+check('ships in turn: Cobra, Viper, Sidewinder, Coriolis, Cobra',
+      seq == (ORDER + ORDER)[:len(seq)] and len(seq) >= 5, str(types))
+print('ships (type, updates):', types)
 check('ship never at the screen edge (not clipped)', min(e[0] for e in ext) > 0 and max(e[1] for e in ext) < 255
       and min(e[2] for e in ext) >= (1 if LAYOUT_B else 28)
       and max(e[3] for e in ext) < (S['PAKY'] - 2 if LAYOUT_B else S['VIEWH'] - 1))
 img(D).resize((768, NL * 3), Image.NEAREST).save(a.png)
-strip = Image.new('1', (256 * 2 + 4, (NL + 4) * 4), 1)
+strip = Image.new('1', (256 * 2 + 4, (NL + 4) * 4), 1)    # two frames per ship
 for k, im in enumerate(spin):
     strip.paste(im, ((k & 1) * 260, (k >> 1) * (NL + 4)))
 strip.resize((strip.width * 2, strip.height * 2), Image.NEAREST).save(os.path.splitext(a.png)[0] + '_spin.png')

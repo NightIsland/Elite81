@@ -23,7 +23,9 @@
 ; the credits line in the 4x5 font (capitals only).
 ;
 ; Ship (as demo.asm's STEP, its ORIENT and ADVANCE reused): yaw and pitch
-; from the TV frames, fixed distance, double buffered; each buffer's old box
+; from the TV frames, fixed distance, double buffered; every NTURNS turns of
+; yaw the next ship (SEQ: Cobra, Viper, Sidewinder, Coriolis, again), its
+; place scaled by its radius so all look the same size; each buffer's old box
 ; is restored from BGBUF (RESTBOX), not cleared, so the planet is untouched.
 ;
 ; Loading: FAST (as F13's save), ERR_SP -> INTRO (an error, e.g. BREAK while
@@ -90,14 +92,12 @@ INTRO:  di
         ld de,SCREEN_B
         ld bc,NLINES*32
         ldir
-        ld hl,XSHIP&$FFFF       ; ship's place (z set by ISTEP)
-        ld (SHIP+S_X),hl
-        ld a,(XSHIP>>16)&$FF    ; (sign bytes)
-        ld (SHIP+S_X+2),a
-        ld hl,YSHIP&$FFFF
-        ld (SHIP+S_Y),hl
-        ld a,(YSHIP>>16)&$FF
-        ld (SHIP+S_Y+2),a
+        ld hl,SEQ               ; the first ship, NTURNS turns each
+        ld (SQP),hl
+        ld a,NTURNS
+        ld (TURNS),a
+        ld a,(YAW+1)
+        ld (YLAST),a
         ld hl,$FFFF             ; nothing drawn in either buffer yet
         ld (BOXA+2),hl
         ld (BOXB+2),hl
@@ -148,9 +148,34 @@ GOLOAD: ld sp,STACKTOP
 ; last letter +128 (NAME marks it so anyway; the API wants it)
 LDNAME  db 11,'E'-27,'L'-27,'I'-27,'T'-27,'E'-27,'8'-20,'1'-20+128,11,$76
 
-ISTEP:  call ORIENT             ; demo.asm: axes from YAW, PITCH
-        ld hl,ZSHIP             ; fixed distance (not demo's drift)
-        ld (SHIP+S_Z),hl
+ISTEP:  ld a,(YAW+1)            ; a full turn of yaw (YAW only grows)?
+        ld hl,YLAST
+        cp (hl)
+        ld (hl),a
+        jr nc,.s
+        ld hl,TURNS
+        dec (hl)
+        jr nz,.s
+        ld (hl),NTURNS          ; NTURNS turns: the next ship
+        ld hl,(SQP)
+        ld de,7
+        add hl,de
+        ld a,(hl)
+        inc a
+        jr nz,.n
+        ld hl,SEQ
+.n:     ld (SQP),hl
+.s:     call ORIENT             ; demo.asm: axes from YAW, PITCH
+        ld hl,(SQP)             ; type, then x, y, z (24-bit from words):
+        ld a,(hl)               ; fixed (not demo's drift), scaled by the
+        ld (SHIP+S_TYPE),a      ; ship's radius so each looks the same size
+        inc hl
+        ld de,SHIP+S_X
+        call .w
+        ld de,SHIP+S_Y
+        call .w
+        ld de,SHIP+S_Z
+        call .w
         ld a,(DRAWBUF)          ; this buffer's box from two updates ago
         cp SCREEN>>8
         ld hl,BOXA
@@ -170,6 +195,35 @@ ISTEP:  call ORIENT             ; demo.asm: axes from YAW, PITCH
         pop de
         ld hl,SHIP
         jp DRAWSHIP
+.w:     ld a,(hl)               ; (DE) = 24-bit from the word at HL
+        ld (de),a
+        inc hl
+        inc de
+        ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        rla
+        sbc a,a
+        ld (de),a
+        ret
+
+; the ships in turn: type, x, y, z words (the Cobra's place scaled by r / 57)
+        MACRO SHIPQ t, r
+        db t
+        dw (XSHIP*r/57)&$FFFF, (YSHIP*r/57)&$FFFF, ZSHIP*r/57
+        ENDM
+SEQ:    SHIPQ T_COBRA, 57
+        SHIPQ T_VIPER, 30
+        SHIPQ T_SIDEW, SIDR
+        SHIPQ T_CORIOLIS, 88
+        db $FF
+NTURNS  equ 3                   ; turns of yaw each (about 6 s a turn)
+        IFDEF INTRO_B
+SIDR    equ 24                  ; the Sidewinder looks small at its radius:
+        ELSE                    ; nearer in B (A's corner has no room)
+SIDR    equ 30
+        ENDIF
 
 RESTBOX:
         call ADDR               ; HL = top-left byte in DRAWBUF
@@ -545,6 +599,9 @@ KEYFR:  ret                     ; display.asm's VSHOOK hook: keys come from
                                 ; the ROM's LAST_K here
 
 KST     db 0                    ; 1 = all keys have been up
+SQP     dw SEQ                  ; ship now (SEQ entry)
+TURNS   db 0                    ; turns left for it
+YLAST   db 0                    ; YAW's high byte last update
 TS      db 0                    ; TEXT: block size TB, then grid TS
         db 0
 TX      db 0                    ; line, then pixel
