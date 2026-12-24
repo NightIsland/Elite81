@@ -53,10 +53,10 @@
 NSLOT   equ 5
 NDUST   equ 8                   ; 12 -> 8 (architect, 9 Nov: P1 option, -12K T per update)
         IFNDEF B_MAXSH
-        DEFINE B_MAXSH 3        ; F8c: balance (see combat.asm)
+        DEFINE B_MAXSH 2        ; F8c: balance (see combat.asm)
         ENDIF
         IFNDEF B_SPAWN
-        DEFINE B_SPAWN 31       ; spawn chance frames/(B_SPAWN+1) per update
+        DEFINE B_SPAWN 255      ; spawn chance frames/(B_SPAWN+1) per update
                                 ; (31 or 255)
         ENDIF
 MAXSH   equ B_MAXSH             ; ships the spawner keeps alive (M2)
@@ -70,10 +70,10 @@ SPMAX   equ 40                  ; our top speed (10 units per frame)
         DEFINE B_RLIM 24        ; F8c: trial override
         ENDIF
         IFNDEF B_PLIM
-        DEFINE B_PLIM 8
+        DEFINE B_PLIM 24
         ENDIF
         IFNDEF B_PKNEE
-        DEFINE B_PKNEE 0        ; 0, or pitch rate above which it grows
+        DEFINE B_PKNEE 8        ; 0, or pitch rate above which it grows
         ENDIF                   ; only every (B_PSLOW+1)th frame
         IFNDEF B_PSLOW
         DEFINE B_PSLOW 3
@@ -83,6 +83,8 @@ RUP     equ 1                   ;  ramp while the rate grows (per frame)
 RDN     equ 8                   ;  ramp while it shrinks or reverses
 PLIM    equ B_PLIM                   ; pitch: 1/3 of roll (11 Nov: pitch moves the whole view, roll only spins it; Elite: pitch max 8 vs roll 31)
 PUP     equ 1
+PKNEE   equ B_PKNEE             ; (for the tests: KEYFR's knee)
+PSLOW   equ B_PSLOW
 PDN     equ 8
 DMAX    equ 256                 ; summed rates per update kept below this
         IFNDEF JOY

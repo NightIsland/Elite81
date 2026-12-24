@@ -136,6 +136,7 @@ def check(name, ok, info=''):
 # ---- set-up ------------------------------------------------------------------------
 call('MKSQ', guard=False)
 call('MKRECIP', guard=False)
+call('GINIT', guard=False)              # F8d: DASH's alert prints tokens
 for t in range(4):
     p = S['CTYP'] + 3 * t
     CTYP[t] = tuple(m.memory[p + i] for i in range(3))
@@ -303,7 +304,7 @@ check('laser cooldown', m.memory[S['CLCD']] == S['LASRATE'])
 check('laser flag in its buffer', m.memory[S['CBWS'] + m.memory[S['DRAWBUF']]] == 1)
 cb()                                       # cooling down: no second shot
 check('cooldown: no shot', get(0, 'S_ENRG') == e0[0] - LD)
-for k in range(2):                                  # hit until it dies
+for k in range(-(-e0[0] // LD) - 1):                # hit until it dies (F8d: energy / LDMG hits)
     m.memory[S['CLCD']] = 0
     cb()
 check('dies at 0 energy', get(0, 'S_ENRG') == 0 and get(0, 'S_EXPL') == 1, (get(0, 'S_ENRG'), get(0, 'S_EXPL')))
@@ -437,6 +438,22 @@ for sh, en, d in ((100, 200, 24), (10, 100, 24), (0, 30, 12), (5, 3, 64), (255, 
     een = en - max(d - sh, 0) if d > sh else en
     check('OUCH', (m.memory[S['DSHLD']], m.memory[S['DENRG']]) == (esh, max(een, 0)),
           (sh, en, d, m.memory[S['DSHLD']], m.memory[S['DENRG']]))
+    check('OUCH: Red Alert for RHOLD frames (F8d)', m.memory[S['CRED']] == S['RHOLD'])
+# F8d: CBUPD marks a live hostile in CPEND bit 7 (DASH's Yellow Alert); CBIDLE clears it
+for name, ships, want in (('pirate', [(T_SW, 1, 0)], True), ('trader', [(T_COBRA, 0, 0)], False),
+                          ('trader hit (hostile)', [(T_COBRA, 0x80, 0)], True),
+                          ('exploding pirate', [(T_VIP, 3, 9)], False), ('nothing', [], False),
+                          ('station, trader and a breaking-away pirate', [(T_COR, 0, 0), (T_COBRA, 0, 0), (T_COBRA, 0x41, 0)], True)):
+    reset()
+    for i, (typ, role, ex) in enumerate(ships):
+        put_ship(i, [800 * i - 800, 300, 3000 + 500 * i], typ=typ, role=role, expl=ex,
+                 energy=0 if typ == T_COR else None)
+    m.memory[S['UFR']] = 4
+    call('CBUPD')
+    got = bool(m.memory[S['CPEND']] & 0x80)
+    check('Yellow: CPEND bit 7 for ' + name, got == want, (got, m.memory[S['CPEND']]))
+    call('CBIDLE')
+    check('CBIDLE clears CPEND (bit 7 too)', m.memory[S['CPEND']] == 0)
 reset()
 m.memory[S['DSHLD']], m.memory[S['DENRG']] = 250, 254
 m.memory[S['UFR']] = 7
@@ -628,6 +645,7 @@ for case, (p, planet) in enumerate((([300, 150, 1500], False), ([-420, -90, 1200
             break
     check('beam: the enemy fires', fired is not None and m.memory[S['EFIRE']] == 1, case)
     check('beam: it hit us', m.memory[S['DSHLD']] < 255, case)
+    check('beam: Red Alert (F8d)', m.memory[S['CRED']] > 0, case)
     sn = snapshot()
     m.memory[S['EFIRE']] = 0                    # control: the same shot, no beam
     ctrl = []

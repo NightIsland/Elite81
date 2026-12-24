@@ -38,7 +38,7 @@ TOKENS = [
     ('', 'COMMUNIST'), ('', 'CONFEDERACY'), ('', 'DEMOCRACY'), ('', 'CORPORATE STATE'),
     ('HUM', 'HUMAN COLONIALS'),
     ('ADJ1', 'LARGE '), ('', 'FIERCE '), ('', 'SMALL '),
-    ('ADJ2', 'GREEN '), ('', 'RED '), ('', 'YELLOW '), ('', 'BLUE '), ('', 'BLACK '),
+    ('ADJ2', 'GREEN '), ('RED', 'RED '), ('YEL', 'YELLOW '), ('', 'BLUE '), ('', 'BLACK '),
     ('HARML', 'HARMLESS '),
     ('ADJ3', 'SLIMY '), ('', 'BUG-EYED '), ('', 'HORNED '), ('', 'BONY '), ('', 'FAT '),
     ('', 'FURRY '),
@@ -77,6 +77,8 @@ TOKENS = [
     ('', 'DOCKING COMPUTERS'),            # F15b
     ('OWN', 'OWNED'),
     ('EQH', '{NL}{NL}[EQP]MENT: '),
+    # F8d: Yellow / Red Alert on the dashboard (dash.asm: [RED] or [YEL], then this)
+    ('ALRT', '{NL}ALERT'),
 ]
 NAMES = {n: i for i, (n, _) in enumerate(TOKENS) if n}
 END = 96

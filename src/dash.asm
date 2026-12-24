@@ -5,7 +5,8 @@
 ; panels split by vertical rules (LDIV, RDIV), labels in the 4x5 font
 ; (SCHR), rows ROWn 6 lines apart (label 5 lines, bar on its middle 3):
 ;   left    FS (our one shield; P2e: AS dropped), FU (fuel) (S1: the CT LT
-;           labels dropped: nothing behind them): bars from LBX, 0-BARW px
+;           labels dropped: nothing behind them): bars from LBX, 0-BARW px;
+;           F8d: below them YELLOW / RED and ALERT (4x5 tokens, lines ALY..)
 ;   centre  scanner: ellipse SCA x SCB at SCX,SCY with a 45-degree view V;
 ;           one blip per slot: 2x2 head on a 1-px stick (Elite's SCAN);
 ;           compass circle top right with a dot toward the target (2x2 in
@@ -21,6 +22,11 @@
 ; ink or shrinks in paper; markers, compass dot and blips are EOR'd off at
 ; their old place and on at the new one, so the frame under them is restored
 ; exactly.
+; F8d alert: Red while CRED (frames, set to RHOLD by OUCH: any hit) is not 0,
+; counted down here by UFR; else Yellow while CPEND bit 7 (CBUPD: a live
+; hostile, not exploding); else none.  The state (0, TK_YEL, TK_RED) is the
+; last byte of each buffer's DSTA; on a change the old words are EORed off
+; and the new on (text is EOR), so an unchanged alert costs ~120 T.
 ;
 ; Scanner mapping (word high bytes h of x, y, z, valid -64..63; a slot whose
 ; 24-bit coordinate is outside -16384..16383 is not shown):
@@ -32,7 +38,8 @@
 ; d = c*CDOT/len (recomputed only when the scaled vector changes).
 ;
 ; Inputs: USPEED, KR+KRATE (roll), KP+KRATE (pitch) from F5/F8b; DENRG, DSHLD
-; (0-255, F8; DINIT sets 255); FUEL (F11, 0-FUELMX); DCPTR = block with 24-bit
+; (0-255, F8; DINIT sets 255); CRED, CPEND (F8, F8d: the alert; DASH counts
+; CRED down; GINIT's token table for the words); FUEL (F11, 0-FUELMX); DCPTR = block with 24-bit
 ; S_X,S_Y,S_Z and S_TYPE ($FF = none), 0 = none (F7 points it at the planet).
 ;
 ; Entry points (none touch IX, IY or AF'; MKSQ must have run)
@@ -71,12 +78,14 @@ BKROW   equ VIEWH+20            ; energy banks: tops BKROW, +3, +6, +9
 MRKX    equ RBX+14              ; roll / pitch marker centre (even)
 MRKH    equ 14                  ; marker offset at full rate
 MRKL    equ 5                   ; marker lines
+ALY     equ VIEWH+16            ; F8d: alert words, lines ALY..+4, +6..+10
 KOF     macro full              ; bar K: full value -> BARW
         db (BARW*256+full-1)/full
         endm
 RLK     equ (MRKH*128+RLIM-1)/RLIM      ; marker offset = |rate|*K/128
 PLK     equ (MRKH*128+PLIM-1)/PLIM
         ASSERT NLINES-VIEWH == 32 && BKROW+11 <= NLINES && ROW4+5 <= NLINES
+        ASSERT (ALY-TXMY) % 6 == 0 && ALY > ROW1+5 && ALY+11 <= NLINES && TXMX == LX
         ASSERT RLK < 256 && PLK < 256 && (MRKX & 1) == 0
         ASSERT LBX+BARW < LDIV && RBX+BARW < 256 && MRKX+MRKH+1 < 256
         ASSERT SCX+48+2 < CPX-CPR && CPX+CPR < RDIV && CPY-CPR > VIEWH
@@ -93,9 +102,10 @@ DEAB    equ DASHWS+20           ; ellipse: b, a, cy, cx
 DFIT    equ DASHWS+24           ; compass work: 3 x 24-bit
 DCRAW   equ DASHWS+33           ; target position of the last DCN (9)
 DSTA    equ DASHWS+$40          ; per buffer: values drawn by the bars FS,
-DSTSZ   equ 32                  ; FU, SP, then DENRG, banks 1-4 (bottom first),
-NBARS   equ 8                   ; then 3-byte objects: RL, DC, compass, blips
-        ASSERT NBARS+3*(3+NSLOT) <= DSTSZ && DSTA+2*DSTSZ <= DASHWS+256
+DSTSZ   equ 33                  ; FU, SP, then DENRG, banks 1-4 (bottom first),
+NBARS   equ 8                   ; then 3-byte objects: RL, DC, compass, blips,
+                                ; then the alert (F8d: 0, TK_YEL or TK_RED)
+        ASSERT NBARS+3*(3+NSLOT)+1 == DSTSZ && DSTA+2*DSTSZ <= DASHWS+256
         ASSERT (DSTA+2*DSTSZ-1)>>8 == DASHWS>>8     ; inc l over the state
         ASSERT (DASHWS & $FF) == 0
 
@@ -324,7 +334,37 @@ DASH:   ld a,(DRAWBUF)
         add hl,de
         pop bc
         djnz .sl
-        ret
+        ld de,CRED              ; ---- F8d: Red / Yellow Alert, left panel
+        ld hl,UFR               ; Red: hit (OUCH) within RHOLD frames
+        ld a,(de)
+        sub (hl)
+        jr nc,$+3
+        xor a
+        ld (de),a
+        ld a,TK_RED
+        jr nz,.as
+        ld a,(CPEND)            ; Yellow: a live hostile (bit 7, CBUPD)
+        add a,a
+        sbc a,a
+        and TK_YEL
+.as:    ld hl,(DOP)             ; this buffer's alert byte (after the blips)
+        cp (hl)
+        ret z
+        ld b,(hl)
+        ld (hl),a
+        push af
+        ld a,b                  ; text is EOR: the old words off, the new on
+        call .pr
+        pop af
+.pr:    or a
+        ret z
+        push af
+        ld bc,(ALY-TXMY)/6      ; TXAT: x TXMX (= LX), line ALY
+        call TXAT
+        pop af
+        call TPRINT
+        ld a,TK_ALRT            ; "ALERT" on the next row
+        jp TPRINT
 
 ; BARV: A = value, (HL) = value drawn (updated), C = top line, DE = bar
 ; (K, x, lines): length = value*K/256 from x, drawing only the difference

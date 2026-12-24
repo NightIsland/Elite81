@@ -5,7 +5,7 @@
 ;=============================================================================
 
 TEND     equ 96
-NTOK     equ 108
+NTOK     equ 109
 CC_END    equ 96
 CC_NL     equ 97
 CC_NAME   equ 98
@@ -35,6 +35,8 @@ TK_GOV    equ 142
 TK_HUM    equ 150
 TK_ADJ1   equ 151
 TK_ADJ2   equ 154
+TK_RED    equ 155
+TK_YEL    equ 156
 TK_HARML  equ 159
 TK_ADJ3   equ 160
 TK_SPC    equ 166
@@ -55,6 +57,7 @@ TK_EQP    equ 228
 TK_EQN    equ 229
 TK_OWN    equ 234
 TK_EQH    equ 235
+TK_ALRT   equ 236
 
 TEXT_START:
 PAIRS:
@@ -293,6 +296,8 @@ TOKTAB:
         db 52,60,51,88,96
 ; 235: {NL}{NL}[EQP]MENT: 
         db 97,97,228,50,82,57,14,0,96
+; 236: {NL}ALERT
+        db 97,64,80,57,96
 TEXT_END:
 
 ; F9c font (4x5 only): 42 glyphs (:()>-/.0123456789ABCDEFGHIKLMNOPQRSTUVWXYZ), space skipped

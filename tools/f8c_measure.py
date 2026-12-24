@@ -116,7 +116,7 @@ def reset(planet=False):
     m.memory[S['DRAWBUF']] = SCR[0] >> 8
     for b in SCR:
         m.set_memory_block(b, bytes([S['BG']]) * SSIZE)
-    call('MKSQ'); call('MKRECIP')
+    call('MKSQ'); call('MKRECIP'); call('GINIT')   # F8d: GINIT (DASH's alert prints tokens)
     call('FLINIT'); call('DINIT'); call('CBINIT')
     m.memory[S['PLON']] = 1 if planet else 0
     m.memory[S['PLSAFE']] = 0
