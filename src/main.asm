@@ -13,6 +13,13 @@
 ;=============================================================================
 
         INCLUDE "config.asm"
+        IFDEF BUILD_INTRO
+        IFDEF INTRO_B
+        OUTPUT  "build/intro_b.p"       ; tools/build.sh: X5 title, layout B (the drawing)
+        ELSE
+        OUTPUT  "build/intro.p"         ; tools/build.sh: X5 title program
+        ENDIF
+        ELSE
         IFDEF BUILD_CARD
         OUTPUT  "build/card.p"          ; tools/build.sh: F2 test card build
         ELSE
@@ -27,6 +34,7 @@
                                         ; test.asm and demo.asm at $C000 in build/test_ext.bin (T1)
         ELSE
         OUTPUT  "build/elite81.p"       ; the game alone (sizes and free RAM are measured on this)
+        ENDIF
         ENDIF
         ENDIF
         ENDIF
@@ -92,6 +100,9 @@ L1TXT   db $EA                  ; REM
 
 MAIN_START:
 START:
+        IFDEF BUILD_INTRO
+        jp INTRO                ; X5: title, then LOAD "ELITE81" (intro.asm)
+        ELSE
         IFDEF BUILD_CARD
         jp INIT                 ; F2 test card (test.asm)
         ELSE
@@ -105,8 +116,19 @@ START:
         ENDIF
         ENDIF
         ENDIF
+        ENDIF
 MAIN_END:
 
+        IFDEF BUILD_INTRO       ; X5: a separate program, intro.p (not size-checked)
+        INCLUDE "display.asm"
+        INCLUDE "maths.asm"
+        INCLUDE "gfx.asm"
+        INCLUDE "ship.asm"
+        INCLUDE "demo.asm"      ; SHIP, ORIENT, ADVANCE
+        INCLUDE "intro.asm"
+        INCLUDE "blueprints.asm"
+        INCLUDE "text.asm"      ; FPACK (the 4x5 font)
+        ELSE
         INCLUDE "display.asm"
         INCLUDE "maths.asm"
         INCLUDE "gfx.asm"
@@ -129,6 +151,7 @@ MAIN_END:
         ENDIF
         INCLUDE "blueprints.asm"
         INCLUDE "text.asm"      ; F9 tokens (tools/mktext.py)
+        ENDIF
 
         db $76                  ; end of REM line
 L1END:
@@ -142,14 +165,19 @@ L2END:
 DFILE   db $76                  ; collapsed display file
         ds 24,$76
 VARSA   db $80
+        IFNDEF BUILD_INTRO
 CMDR    ds CMSZ,0               ; F13: commander slot (save.asm), saved and
                                 ; loaded with the program; E_LINE follows it
+        ENDIF
 ELINE:
 
 ;---- memory map checks ------------------------------------------------------
 FREE_LO  equ ELINE+5+32         ; ROM calculator stack margin above E_LINE
 FREE_HI  equ SCREEN             ; $8000: code and static data end here (stack in upper RAM)
         ASSERT FREE_LO <= FREE_HI
+        IFDEF BUILD_INTRO
+        ASSERT FREE_LO <= BGBUF         ; X5: room for the calculator stack (LOAD's NAME)
+        ENDIF
         ASSERT (SCREEN & $FF) == 0 && (SCREEN_B & $FF) == 0
         ASSERT SCREEN_B+NLINES*32 <= SQLO
         ASSERT SQHI+$100 <= RECIP && RECIP+$100 <= SHIPWS && SHIPWS+$100 <= $C000
